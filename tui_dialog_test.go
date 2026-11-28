@@ -425,6 +425,17 @@ func TestModalBackdropTracksTerminalColors(t *testing.T) {
 	}
 }
 
+func TestFormClickAfterWideCharacter(t *testing.T) {
+	m := plainConfirmModel()
+	m.confirmHasInput = true
+	h := newTUIHarness(t, openPlainConfirm(t, m))
+	const wide = "\u5c71"
+	const draft = wide + "ab"
+
+	h.Wait(m.confirmPrompt).Paste(draft).Wait(draft)
+	h.Locate(reel.Contains(draft)).Offset(2, 0).LeftClick().Paste("!").Wait(wide + "!ab")
+}
+
 func TestFormResizePreservesDraft(t *testing.T) {
 	m := plainConfirmModel()
 	m.confirmHasInput = true
