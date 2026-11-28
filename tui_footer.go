@@ -22,7 +22,7 @@ func (m tuiModel) footerRoot() *bloom.Root {
 	if reader := m.activeReviewViewport(); reader != nil {
 		return reader.root
 	}
-	if m.screen != nil && m.listScrollbarActive() &&
+	if m.screen != nil && m.listMouseActive() &&
 		(m.filterInput.Focused() || m.canOpenPresetMenu(m.listSeparatorY())) {
 		return m.screen.root
 	}
@@ -176,7 +176,7 @@ func (m tuiModel) filterHints(maxRows int) (bloom.WrapNode, bloom.WrapNode, int)
 	render := func(binding, desc string) string {
 		return renderer.Render([]key.Hint{{Key: binding, Desc: desc}})
 	}
-	enabled := m.listScrollbarActive()
+	enabled := m.listMouseActive()
 	applyText, exitText := render(key.Enter, "apply"), render(key.Esc, "exit")
 	if m.width < method.StringWidth(applyText) ||
 		(maxRows == 1 && m.width < method.StringWidth(applyText+exitText)+gap) {

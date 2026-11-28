@@ -227,6 +227,14 @@ func (m *tuiModel) toggleStack(key prKey) {
 
 type listRowClick struct {
 	pr, stack prKey
+	open      bool
+}
+
+func (s *tuiScreen) openRow(pr prKey) on.Handler {
+	return on.DoubleClick(func() tea.Cmd {
+		s.listClick.open = s.listClick.pr == pr
+		return nil
+	})
 }
 
 // The handler belongs to the painted row. A refresh can reorder the model

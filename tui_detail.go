@@ -46,6 +46,14 @@ func (m tuiModel) reviewReadFresh(key prKey, fetchedAt time.Time) bool {
 	return time.Since(fetchedAt) < visibleStatusInterval
 }
 
+func (m *tuiModel) openCurrentDetail() tea.Cmd {
+	if m.currentPR() == nil {
+		return nil
+	}
+	m.refreshTerminalSize()
+	return tea.Batch(requestWindowSizeCmd(), m.openDetail(m.cursor, 0))
+}
+
 func (m *tuiModel) openDetail(idx int, from fx.Direction) tea.Cmd {
 	m.stopDetailRefresh(false)
 	pr := m.rows[idx].Item.PR

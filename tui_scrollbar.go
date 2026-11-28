@@ -55,7 +55,7 @@ func (s *tuiScreen) listScrollbar() bloom.Child {
 		})
 }
 
-func (m tuiModel) listScrollbarActive() bool {
+func (m tuiModel) listMouseActive() bool {
 	return m.view == tuiViewList && !m.confirmUsesDialog() && m.help == nil && !m.showOptions &&
 		!m.presetMenu.open
 }

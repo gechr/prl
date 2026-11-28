@@ -1013,9 +1013,11 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case m.view == tuiViewList || m.confirmUsesDialog():
 		s := m.ensureScreen()
 		s.listOffset = -1
-		s.listClick = listRowClick{}
+		if _, pressed := msg.(tea.MouseClickMsg); pressed {
+			s.listClick = listRowClick{}
+		}
 		inputCmd = s.pointer.update(s.root, msg)
-		if s.listOffset >= 0 && m.listScrollbarActive() {
+		if s.listOffset >= 0 && m.listMouseActive() {
 			m.setListScrollOffset(s.listOffset)
 		}
 	}
@@ -1063,7 +1065,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			tm.presetMenu.open = false
 		}
 	}
-	if !tm.listScrollbarActive() || tm.detailLoading || tm.diffLoading {
+	if !tm.listMouseActive() || tm.detailLoading || tm.diffLoading {
 		tm.showPresetHover = false
 	}
 	state, kind := tm.programStatus()
@@ -1213,6 +1215,14 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.MouseReleaseMsg:
 		m.touchInteraction()
+		if m.view == tuiViewList {
+			click := m.screen.listClick
+			m.screen.listClick = listRowClick{}
+			if click.open && m.listMouseActive() && !m.detailLoading && !m.diffLoading {
+				cmd := m.applyListClick(click)
+				return m, cmd
+			}
+		}
 		if m.confirmUsesDialog() && !m.confirmHasInput {
 			return m.updateConfirmDialog(msg)
 		}
@@ -1695,13 +1705,8 @@ func (m tuiModel) updateListView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, cmd
 
 	case key.Enter:
-		pr := m.currentPR()
-		if pr == nil {
-			return m, nil
-		}
-		m.refreshTerminalSize()
-		cmd := m.openDetail(m.cursor, 0)
-		return m, tea.Batch(requestWindowSizeCmd(), cmd)
+		cmd := m.openCurrentDetail()
+		return m, cmd
 
 	case tuiKeybindVimDown, key.Down:
 		if next, ok := m.nextVisible(1); ok {
@@ -2004,7 +2009,12 @@ func (m tuiModel) viewList() tea.View {
 			// Hover belongs to the screen row when scrolling changes the PR underneath it.
 			node = node.ID(bloom.ID("pr-row/" + strconv.Itoa(pos-m.offset))).HoverStyle(rowHover)
 		}
-		return node.On(screen.clickRow(rowKey, entry.stackKey, stackHeader, treeX))
+		node = node.On(screen.clickRow(rowKey, entry.stackKey, stackHeader, treeX))
+		if stackHeader {
+			return node
+		}
+		// Hover follows the screen row, but both clicks must land on the same PR.
+		return bloom.Auto(node).ID(bloom.ID("pr/" + string(rowKey))).On(screen.openRow(rowKey))
 	}).Offset(m.offset).ID(prListID)
 	if len(visible) > viewport {
 		body = bloom.Row(
@@ -3211,24 +3221,30 @@ func (m tuiModel) sortHeader(line string, start, width int) bloom.Child {
 	return bloom.Row(bloom.Fixed(width, bloom.Overlay(bloom.Row(cells...), label)))
 }
 
-func (m *tuiModel) applyListClick(click listRowClick) {
+func (m *tuiModel) applyListClick(click listRowClick) tea.Cmd {
 	if click == (listRowClick{}) {
-		return
+		return nil
 	}
 	lines := m.listLines()
 	for pos, line := range lines {
 		if click.stack != "" && click.stack == line.stackKey {
 			m.toggleStack(click.stack)
-			return
+			return nil
 		}
 		if click.pr != "" && click.pr == m.rowKeyAt(line.row) {
 			m.cursor = line.row
 			if pos < m.offset || pos >= m.offset+m.listViewportFor(lines) {
 				m.offset = m.scrolledOffset()
 			}
-			return
+			if click.open {
+				// Details never has a focused filter (Ctrl+C/Ctrl+D would stop quitting).
+				m.filterInput.Blur()
+				return m.openCurrentDetail()
+			}
+			return nil
 		}
 	}
+	return nil
 }
 
 // toggleSort cycles a column through: default direction -> reverse -> off.

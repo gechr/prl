@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"bloomfx.dev/bloom"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
@@ -361,6 +362,104 @@ func TestRowClickUsesDisplayedPR(t *testing.T) {
 	click := tea.MouseClickMsg{X: body.Min.X, Y: body.Min.Y, Button: tea.MouseLeft}
 	m, _ = updateModel(t, m, click)
 	require.Equal(t, want, m.rowKeyAt(m.cursor))
+}
+
+func TestDoubleClickOpensOnlyTheClickedPR(t *testing.T) {
+	for _, row := range []int{0, 2} {
+		t.Run(fmt.Sprintf("row %d", row), func(t *testing.T) {
+			m := listTUIModel(approvalTestPR(1), approvalTestPR(2), approvalTestPR(3))
+			m.applyWindowSize(100, 20)
+			m.ensureScreen().root = bloom.New(
+				bloom.WithClock(func() time.Time { return time.Unix(1, 0) }),
+			)
+			m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeySpace})
+			m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+			m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeySpace})
+			selected := prKeys{m.rowKeyAt(0): true, m.rowKeyAt(1): true}
+			require.Equal(t, selected, m.selected)
+			m.View()
+			body, ok := m.screen.root.Frame().Rect(prListID)
+			require.True(t, ok)
+			want := m.rowKeyAt(row)
+			click := func() {
+				press := tea.MouseClickMsg{
+					X:      body.Min.X + 3,
+					Y:      body.Min.Y + row,
+					Button: tea.MouseLeft,
+				}
+				m, _ = updateModel(t, m, press)
+				m.View()
+				m, _ = updateModel(t, m, tea.MouseReleaseMsg(press))
+				m.View()
+			}
+			click()
+			require.Equal(t, row, m.cursor)
+			require.False(t, m.detailLoading)
+			click()
+			require.Equal(t, want, m.detailAwaitKey)
+			require.Equal(t, prKeys{want: true}, m.detailInFlight)
+			m, _ = updateModel(t, m, detailFetchedMsg{
+				key: want, reviewVersion: m.reviewVersion(m.rows[row].Item.PR),
+			})
+			require.Equal(t, tuiViewDetail, m.view)
+			require.Equal(t, want, m.detailKey)
+			require.Equal(t, selected, m.selected)
+			m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+			require.Equal(t, tuiViewList, m.view)
+			require.Equal(t, selected, m.selected)
+		})
+	}
+}
+
+func TestDoubleClickBlursFilter(t *testing.T) {
+	m := listTUIModel(approvalTestPR(1), approvalTestPR(2))
+	m.applyWindowSize(100, 20)
+	m.ensureScreen().root = bloom.New(bloom.WithClock(func() time.Time { return time.Unix(1, 0) }))
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: '/', Text: "/"})
+	require.True(t, m.filterInput.Focused())
+	m.View()
+	body, ok := m.screen.root.Frame().Rect(prListID)
+	require.True(t, ok)
+	press := tea.MouseClickMsg{X: body.Min.X + 3, Y: body.Min.Y, Button: tea.MouseLeft}
+	for range 2 {
+		m, _ = updateModel(t, m, press)
+		m.View()
+		m, _ = updateModel(t, m, tea.MouseReleaseMsg(press))
+		m.View()
+	}
+	want := m.rowKeyAt(0)
+	require.Equal(t, want, m.detailAwaitKey)
+	require.False(t, m.filterInput.Focused())
+	m, _ = updateModel(t, m, detailFetchedMsg{
+		key: want, reviewVersion: m.reviewVersion(m.rows[0].Item.PR),
+	})
+	require.Equal(t, tuiViewDetail, m.view)
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})
+	require.True(t, m.quitting)
+}
+
+func TestDoubleClickDoesNotFollowAReplacedRow(t *testing.T) {
+	first, second := approvalTestPR(1), approvalTestPR(2)
+	m := listTUIModel(first, second)
+	m.applyWindowSize(100, 20)
+	m.ensureScreen().root = bloom.New(bloom.WithClock(func() time.Time { return time.Unix(1, 0) }))
+	m.View()
+	body, ok := m.screen.root.Frame().Rect(prListID)
+	require.True(t, ok)
+	press := tea.MouseClickMsg{X: body.Min.X, Y: body.Min.Y, Button: tea.MouseLeft}
+	m, _ = updateModel(t, m, press)
+	m, _ = updateModel(t, m, tea.MouseReleaseMsg(press))
+	original := m.rowKeyAt(m.cursor)
+	m, _ = updateModel(
+		t,
+		m,
+		refreshResultMsg{items: buildPRRowModels([]PullRequest{second, first}, "", nil)},
+	)
+	m.View()
+	m, _ = updateModel(t, m, press)
+	m, _ = updateModel(t, m, tea.MouseReleaseMsg(press))
+	require.NotEqual(t, original, m.rowKeyAt(m.cursor))
+	require.False(t, m.detailLoading)
 }
 
 func TestHeaderSortWithRepeatedColumn(t *testing.T) {
