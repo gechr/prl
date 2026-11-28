@@ -847,6 +847,25 @@ func TestRenderPRStatusLineSpacesPills(t *testing.T) {
 	require.Equal(t, want, m.renderPRStatusLine(pr))
 }
 
+func TestDetailViewLinksHeadBranch(t *testing.T) {
+	pr := approvalTestPR(1)
+	pr.HeadRepoNWO = "contributor/fork"
+	pr.HeadRefName = "feature/issue#7"
+	const want = "https://github.com/contributor/fork/tree/feature/issue%237"
+	m := actionViewTestModel(tuiViewDetail, pr)
+	m.syncDetailView()
+	content := m.View().Content
+	lines := strings.Split(ansi.Strip(content), nl)
+	row := slices.IndexFunc(lines, func(line string) bool {
+		return strings.Contains(line, "Branch: "+pr.HeadRefName)
+	})
+	require.NotEqual(t, -1, row)
+	col := strings.Index(lines[row], pr.HeadRefName)
+	screen := canvas.Parse(content, m.reviewWidthMethod())
+	require.Equal(t, want, screen.CellAt(col, row).Link.URL)
+	require.Equal(t, want, screen.CellAt(col+len(pr.HeadRefName)-1, row).Link.URL)
+}
+
 func TestDiffHeaderTruncatesTitleBeforeStatus(t *testing.T) {
 	const title = "owner/repo#1 » a long title that keeps going"
 	require.Equal(

@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -2413,6 +2414,17 @@ func (m *tuiModel) applyWindowSize(width, height int) {
 	}
 }
 
+func renderHeadBranch(pr PullRequest) string {
+	label := styleText.Render(pr.HeadRefName)
+	if pr.HeadRepoNWO == "" {
+		return label
+	}
+	link := url.URL{
+		Scheme: "https", Host: "github.com", Path: "/" + pr.HeadRepoNWO + "/tree/" + pr.HeadRefName,
+	}
+	return xansi.Force().Hyperlink(link.String(), label)
+}
+
 // renderDetailContent builds the detail view lines from the PR and its detail data.
 func (m tuiModel) renderDetailContent() []string {
 	idx := m.resolveIndex(m.detailKey, -1)
@@ -2446,6 +2458,9 @@ func (m tuiModel) renderDetailContent() []string {
 		)),
 	)
 	lines = append(lines, detailIndent+labelStyle.Render(" Author: ")+styledAuthor)
+	if pr.HeadRefName != "" {
+		lines = append(lines, detailIndent+labelStyle.Render(" Branch: ")+renderHeadBranch(pr))
+	}
 	styledURL := xansi.Force().Hyperlink(pr.URL, styleText.Render(pr.URL))
 	lines = append(lines, detailIndent+labelStyle.Render("    URL: ")+styledURL)
 	if len(m.detail.Reviews) > 0 {
