@@ -18,6 +18,17 @@ type prSlide struct {
 	progress anim.Value
 }
 
+func navigationMotion() anim.Value {
+	return anim.NewValue(0, anim.Duration(prSlideDuration), anim.Ease(anim.InOutQuad))
+}
+
+func (m *tuiModel) stopNavigationMotion() {
+	m.slide = prSlide{}
+	if v := m.diffView; v != nil && v.fileScroll.Animating() {
+		v.fileScroll.Set(v.fileScroll.Float())
+	}
+}
+
 func (m *tuiModel) startPRSlide(from fx.Direction, vp *reviewViewport) tea.Cmd {
 	if m.cfg != nil && !m.cfg.TUI.Animations.Enabled {
 		return nil
@@ -28,7 +39,7 @@ func (m *tuiModel) startPRSlide(from fx.Direction, vp *reviewViewport) tea.Cmd {
 	m.slide = prSlide{
 		previous: vp.snapshot(),
 		from:     from,
-		progress: anim.NewValue(0, anim.Duration(prSlideDuration), anim.Ease(anim.InOutQuad)),
+		progress: navigationMotion(),
 	}
 	return m.slide.progress.To(1)
 }

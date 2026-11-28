@@ -13,8 +13,10 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	getsteep.dev/steep v0.0.0-alpha.18
 	getsteep.dev/steep/reel v0.0.0-alpha.18
+	github.com/alecthomas/chroma/v3 v3.0.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/atotto/clipboard v0.1.4
+	github.com/aymanbagabas/go-udiff v0.4.2
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/cli/cli/v2 v2.106.0
@@ -25,7 +27,7 @@ require (
 	github.com/gechr/conductor v0.2.0
 	github.com/gechr/forge v0.0.10
 	github.com/gechr/gorules v0.0.5
-	github.com/gechr/primer v0.2.17
+	github.com/gechr/primer v0.3.0
 	github.com/gechr/x v0.7.2
 	github.com/goccy/go-yaml v1.19.2
 	github.com/gofrs/flock v0.13.2
@@ -35,6 +37,7 @@ require (
 	github.com/knadh/koanf/providers/file v1.2.1
 	github.com/knadh/koanf/v2 v2.4.1
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23
+	github.com/sourcegraph/go-diff v0.11.0
 	github.com/stretchr/testify v1.12.1
 )
 
@@ -77,7 +80,6 @@ require (
 	github.com/ashanbrown/forbidigo/v2 v2.3.1 // indirect
 	github.com/ashanbrown/makezero/v2 v2.2.1 // indirect
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
-	github.com/aymanbagabas/go-udiff v0.4.2 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/bkielbasa/cyclop v1.2.3 // indirect
@@ -243,7 +245,6 @@ require (
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/sivchari/containedctx v1.0.3 // indirect
 	github.com/sonatard/noctx v0.5.1 // indirect
-	github.com/sourcegraph/go-diff v0.9.0 // indirect
 	github.com/spf13/afero v1.15.0 // indirect
 	github.com/spf13/cast v1.10.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect

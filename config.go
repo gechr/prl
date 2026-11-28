@@ -175,13 +175,14 @@ type TUIStacksConfig struct {
 	Enabled bool `koanf:"enabled" yaml:"enabled"`
 }
 
-// TUIAnimationsConfig controls transitions between PRs.
+// TUIAnimationsConfig controls PR transitions and diff navigation.
 type TUIAnimationsConfig struct {
 	Enabled bool `koanf:"enabled"`
 }
 
 // TUIConfig holds TUI-specific configuration.
 type TUIConfig struct {
+	Diff         TUIDiffConfig        `koanf:"diff"`
 	Animations   TUIAnimationsConfig  `koanf:"animations"`
 	AutoRefresh  TUIAutoRefreshConfig `koanf:"refresh"`
 	Review       TUIReviewConfig      `koanf:"review"`
@@ -367,6 +368,10 @@ func loadConfig() (*Config, error) {
 				cfg.Default.Match,
 			)
 		}
+	}
+
+	if err := cfg.TUI.Diff.validate(); err != nil {
+		return nil, err
 	}
 
 	// Validate tui.filters.*
@@ -623,12 +628,8 @@ func indentBlock(content string, indent int) string {
 
 // mergeIntoAncestor finds the top-level ancestor of a dotted key in the YAML
 // AST, unmarshals it, deep-sets the missing suffix, re-marshals only that
-// top-level subtree, and splices it back via ReplaceWithReader. The rest of
-// the document's comments and formatting are left untouched.
-//
-// We only replace at depth=1 (top-level keys) because ReplaceWithReader does
-// not re-indent replacement content to match the column offset of the replaced
-// node - operating on nested nodes produces progressively wrong indentation.
+// top-level subtree, and splices it back into the AST. Other sections retain
+// their comments and formatting.
 func mergeIntoAncestor(f *goyamlast.File, key string, value any) bool {
 	parts := strings.Split(key, ".")
 	if len(parts) < 2 { //nolint:mnd // need at least key + one ancestor
@@ -639,7 +640,8 @@ func mergeIntoAncestor(f *goyamlast.File, key string, value any) bool {
 	if pErr != nil {
 		return false
 	}
-	if _, aErr := ancestorPath.ReadNode(f); aErr != nil {
+	original, aErr := ancestorPath.FilterFile(f)
+	if aErr != nil {
 		return false
 	}
 
@@ -674,17 +676,28 @@ func mergeIntoAncestor(f *goyamlast.File, key string, value any) bool {
 		return false
 	}
 
-	updated, mErr := goyaml.Marshal(ancestorMap)
+	updated, mErr := goyaml.Marshal(map[string]any{parts[0]: ancestorMap})
 	if mErr != nil {
 		return false
 	}
-	if rErr := ancestorPath.ReplaceWithReader(
-		f,
-		strings.NewReader(string(updated)),
-	); rErr != nil {
+	// Parse the complete section so its children already have the correct indentation.
+	// ReplaceWithReader shifts columns using the first child's colon, which can move
+	// shorter keys before column one when the first child's name changes.
+	section, err := goyamlparser.ParseBytes(updated, 0)
+	if err != nil {
 		return false
 	}
-	return true
+	replacement, err := ancestorPath.FilterFile(section)
+	if err != nil {
+		return false
+	}
+	for _, n := range goyamlast.FilterFile(goyamlast.MappingValueType, f) {
+		if entry, ok := n.(*goyamlast.MappingValueNode); ok && entry.Value == original {
+			entry.Value = replacement
+			return true
+		}
+	}
+	return false
 }
 
 var defaultConfigYAML = func() string {
@@ -760,8 +773,25 @@ features:
 # mirrors this tui: subtree and takes precedence over it. This keeps your
 # version-controlled config stable while remembering your last session.
 tui:
+  diff:
+    # Auto uses split when the diff pane has enough columns, unified otherwise.
+    layout: auto
+    split_min_width: 160
+    word_wrap: true # Set false to clip long lines at the edge of each pane.
+    line_numbers: true
+    # auto follows the terminal background. Set dark or light to override.
+    theme: auto
+    dark:
+      syntax_theme: github-dark
+      added_bg: "#173322"
+      removed_bg: "#3c1e21"
+    light:
+      syntax_theme: github
+      added_bg: "#e4f0e7"
+      removed_bg: "#f9e4e6"
+
   animations:
-    # Slide between PRs in detail and diff views.
+    # Animate PR navigation and jumps to diff file headers.
     enabled: true
 
   refresh:

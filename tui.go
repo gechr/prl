@@ -29,6 +29,7 @@ import (
 	"github.com/gechr/primer/scrollbar"
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/diff"
 	xansi "github.com/gechr/x/ansi"
 	"github.com/gechr/x/human"
 	xslices "github.com/gechr/x/slices"
@@ -343,6 +344,7 @@ type detailFetchedMsg struct {
 
 // diffFetchedMsg is sent when a diff has been fetched.
 type diffFetchedMsg struct {
+	patch            *diff.Document
 	index            int
 	key              prKey // stable lookup after refresh
 	diff             string
@@ -451,6 +453,7 @@ type tuiModel struct {
 	slide                prSlide
 	view                 tuiView
 	diff                 string
+	patch                *diff.Document
 	diffKey              prKey
 	diffView             *reviewViewport
 	detail               PRDetail
@@ -991,19 +994,22 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.slide.progress.Animating() {
 			m.slide = prSlide{}
 		}
-		return m, cmd
+		return m, tea.Batch(cmd, m.diffView.updateFileScroll(e))
 	case tea.MouseMotionMsg:
 		if e.Button != tea.MouseNone {
-			m.slide = prSlide{}
+			m.stopNavigationMotion()
 		}
 	case tea.KeyMsg, tea.MouseMsg, scrollwheel.Msg[wheelTarget], tea.WindowSizeMsg, tea.BlurMsg:
-		m.slide = prSlide{}
+		m.stopNavigationMotion()
 	}
 	previousState, previousKind := m.programStatus()
 	reader := m.activeReviewViewport()
 	var inputCmd tea.Cmd
 	switch {
 	case reader != nil:
+		if mouse, ok := msg.(tea.MouseMsg); ok && reader.projection != nil {
+			reader.projection.TrackSelection(reader.root.Frame(), reviewBodyID, mouse)
+		}
 		inputCmd = reader.pointer.update(reader.root, msg)
 		if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == key.CtrlC {
 			if copyCmd := reader.root.CopySelection(); copyCmd != nil {
@@ -2291,13 +2297,13 @@ func (m tuiModel) renderFullScreenView(
 	hints []key.Hint,
 ) tea.View {
 	if vp == nil {
-		vp = m.reviewViewport(nil, "", "", bloom.WrapNone, 0)
+		vp = m.reviewViewport(nil, "", "", nil, bloom.WrapNone, 0, 0)
 	}
 	chrome := 1 + m.helpLines(hints) // separator and footer
 	if header != nil {
 		chrome += 2 // header and separator
 	}
-	vp.height = max(0, m.height-chrome)
+	horizontalTarget, horizontal := vp.sizeBody(m.height - chrome)
 	geo := vp.geometry()
 	status := ""
 	if m.flash.Msg != "" {
@@ -2306,15 +2312,20 @@ func (m tuiModel) renderFullScreenView(
 		end := min(geo.Row+geo.Rows, geo.TotalRows)
 		pct := int(math.Round(geo.Percent() * 100)) //nolint:mnd // percent
 		status = m.styles.statusOK.Render(
-			fmt.Sprintf("%d-%d/%d (%d%%)", geo.Row+1, end, geo.TotalRows, pct),
+			fmt.Sprintf(
+				"%s-%s/%s (%d%%)",
+				human.FormatNumber(int64(geo.Row+1), ","),
+				human.FormatNumber(int64(end), ","),
+				human.FormatNumber(int64(geo.TotalRows), ","),
+				pct,
+			),
 		)
 	}
 
-	var body bloom.Child = vp.node()
+	body := vp.node()
 	if m.slide.progress.Animating() && vp.width > 0 && vp.height > 0 {
 		body = m.slide.layout(vp.width, vp.height, body)
 	}
-	bar := bloom.ScrollbarOf(reviewBodyID).Style(reviewBarStyle())
 	separator := bloom.Fixed(
 		1,
 		bloom.Text(m.styles.separator.Render(layout.Separator(max(0, m.width), -1))).NoWrap(),
@@ -2323,10 +2334,20 @@ func (m tuiModel) renderFullScreenView(
 	if header != nil {
 		rows = append(rows, bloom.Fixed(1, header), separator)
 	}
-	rows = append(rows,
-		bloom.Fixed(vp.height, bloom.Row(bloom.Fill(body), bloom.Fixed(tuiScrollbarWidth, bar))),
-		separator, bloom.Fill(m.shortcutFooter(hints, status)),
-	)
+	rows = append(rows, bloom.Fixed(vp.height, vp.withScrollbar(body)))
+	if horizontal {
+		style := reviewBarStyle()
+		style.Track = "━"
+		bar := bloom.ScrollbarOf(horizontalTarget).Horizontal().Style(style)
+		rows = append(
+			rows,
+			bloom.Fixed(
+				1,
+				bloom.Row(bloom.Fill(bar), bloom.Fixed(vp.barGap+tuiScrollbarWidth, bloom.Space())),
+			),
+		)
+	}
+	rows = append(rows, separator, bloom.Fill(m.shortcutFooter(hints, status)))
 	var page bloom.Child = bloom.Column(rows...)
 	root := vp.root
 	if m.confirmUsesDialog() && m.screen != nil && m.screen.dialog != nil {
@@ -2527,8 +2548,8 @@ func (m tuiModel) renderDetailContent() []string {
 			default:
 				prefix = styleYellow.Bold(true).Render("M")
 			}
-			stat := styleAdd.Render(fmt.Sprintf("+%d", f.Additions)) +
-				" " + styleDelete.Render(fmt.Sprintf("-%d", f.Deletions))
+			stat := styleAdd.Render("+"+human.FormatNumber(int64(f.Additions), ",")) +
+				" " + styleDelete.Render("-"+human.FormatNumber(int64(f.Deletions), ","))
 			lines = append(
 				lines,
 				fmt.Sprintf("%s%s %s  %s", detailIndent, prefix, f.Filename, stat),
@@ -3083,20 +3104,6 @@ func (m tuiModel) clearConfirm() tuiModel {
 func styledRef(pr *PullRequest) string {
 	ref := styleRef.Bold(true).Render(pr.Ref())
 	return xansi.Force().Hyperlink(pr.URL, ref)
-}
-
-// highlightDiff highlights a unified diff using delta if available,
-// falling back to Chroma syntax highlighting.
-func highlightDiff(raw, prURL, headSHA string) string {
-	repoURL, _, ok := strings.Cut(prURL, "/pull/")
-	if !ok {
-		return render.DiffStyled(raw, render.DiffOptions{Dark: !paletteIsLight})
-	}
-	return render.DiffStyled(raw, render.DiffOptions{
-		RepoURL:   repoURL,
-		CommitSHA: headSHA,
-		Dark:      !paletteIsLight,
-	})
 }
 
 type (

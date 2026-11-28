@@ -44,7 +44,7 @@ func TestDiffSlideKeepsFrameStationary(t *testing.T) {
 	oldLine := strings.Repeat("A", bodyWidth)
 	newLine := "short"
 	m.diff = strings.Repeat(oldLine+nl, 30)
-	m.applyWindowSize(bodyWidth+1, 12)
+	m.applyWindowSize(bodyWidth+2, 12)
 	dest := makePRKey(second)
 	m.diffCache = map[prKey]diffFetchedMsg{
 		dest: {key: dest, diff: strings.Repeat(newLine+nl, 30), fetchedAt: time.Now()},
@@ -296,15 +296,15 @@ func TestDiffHeadEventRefreshesOnlyChangedContent(t *testing.T) {
 	m, _ = pressKey(t, m, tuiKeybindPrev)
 	require.Equal(t, k1, m.diffKey)
 	require.False(t, m.diffLoading)
-	require.Equal(t, "+first"+nl, ansi.Strip(m.diff))
+	require.Equal(t, "+first", m.diff)
 	m, _ = pressKey(t, m, tuiKeybindNext)
 	m, _ = updateModel(t, m, diffFetchedMsg{key: k1, headGen: m.diffHeadGen[k1], diff: "+updated"})
 	require.Equal(t, k2, m.diffKey)
 	m, _ = pressKey(t, m, tuiKeybindPrev)
-	require.Equal(t, "+updated"+nl, ansi.Strip(m.diff))
+	require.Equal(t, "+updated", m.diff)
 	m.exitDiffView()
 	m.openDiff(k1, 0)
-	require.Equal(t, "+updated"+nl, ansi.Strip(m.diff))
+	require.Equal(t, "+updated", m.diff)
 	require.Empty(t, m.diffInFlight)
 }
 
@@ -383,7 +383,7 @@ func TestFailedDiffNavigationKeepsRefreshedPatch(t *testing.T) {
 	m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(second), err: errApproveTest})
 	require.False(t, m.diffLoading)
 	require.Equal(t, active, m.diffKey)
-	require.Equal(t, "+fresh"+nl, ansi.Strip(m.diff))
+	require.Equal(t, "+fresh", m.diff)
 }
 
 func TestFailedDetailNavigationResumesStaleRefresh(t *testing.T) {
@@ -445,13 +445,50 @@ func TestFailedDiffNavigationResumesStaleRefresh(t *testing.T) {
 	m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(second), err: errApproveTest})
 	require.False(t, m.diffLoading)
 	require.Equal(t, active, m.diffKey)
-	require.Equal(t, "+old"+nl, ansi.Strip(m.diff))
+	require.Equal(t, "+old", m.diff)
 	require.True(t, m.diffInFlight[active])
 	m, _ = updateModel(
 		t,
 		m,
 		diffFetchedMsg{key: active, headGen: m.diffHeadGen[active], diff: "+current"},
 	)
-	require.Equal(t, "+current"+nl, ansi.Strip(m.diff))
+	require.Equal(t, "+current", m.diff)
 	require.False(t, m.reviewOutdated())
+}
+
+func TestFileJumpDurationAndInterruption(t *testing.T) {
+	m := nativeDiffModel(t, 100, TUIDiffConfig{})
+	v := m.diffView
+	v.animations = true
+	now := time.Unix(0, 0)
+	v.fileScroll = anim.NewValue(
+		0,
+		anim.Duration(prSlideDuration),
+		anim.Ease(anim.InOutQuad),
+		anim.Clock(func() time.Time { return now }),
+	)
+	for _, distance := range []int{4, 24} {
+		v.setOffset(0)
+		next := v.jumpToFile(distance)
+		require.NotNil(t, next)
+		frame := next()
+		now = now.Add(prSlideDuration / 2)
+		m, next = updateModel(t, m, frame)
+		require.NotNil(t, next)
+		require.Equal(t, distance/2, v.offset())
+		frame = next()
+		now = now.Add(prSlideDuration / 2)
+		m, _ = updateModel(t, m, frame)
+		require.Equal(t, distance, v.offset())
+		require.False(t, v.fileScroll.Animating())
+	}
+	next := v.jumpToFile(0)
+	require.NotNil(t, next)
+	frame := next()
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	interrupted := v.offset()
+	now = now.Add(prSlideDuration)
+	_, _ = updateModel(t, m, frame)
+	require.False(t, v.fileScroll.Animating())
+	require.Equal(t, interrupted, v.offset())
 }

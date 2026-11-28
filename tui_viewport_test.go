@@ -175,12 +175,12 @@ func TestInterruptedScrollbarDragKeepsLastPosition(t *testing.T) {
 			m, _ = updateModel(
 				t,
 				m,
-				tea.MouseClickMsg{X: body.Max.X, Y: body.Min.Y, Button: tea.MouseLeft},
+				tea.MouseClickMsg{X: m.width - 1, Y: body.Min.Y, Button: tea.MouseLeft},
 			)
 			m, _ = updateModel(
 				t,
 				m,
-				tea.MouseMotionMsg{X: body.Max.X, Y: body.Max.Y - 3, Button: tea.MouseLeft},
+				tea.MouseMotionMsg{X: m.width - 1, Y: body.Max.Y - 3, Button: tea.MouseLeft},
 			)
 			for _, event := range events[:len(events)-1] {
 				m.View()

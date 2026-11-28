@@ -6,6 +6,7 @@ import (
 
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // fetchDiffCmd shares a single outstanding read per PR across review queues.
@@ -21,20 +22,33 @@ func (m *tuiModel) fetchDiffCmd(key prKey) tea.Cmd {
 	pr := m.rows[idx].Item.PR
 	actions := m.actions
 	headGen := m.diffHeadGen[key]
+	palette, _ := m.diffConfig().palette()
+	cached := m.diffCache[key]
 	return m.trackRead(func() tea.Msg {
 		owner, repo := prOwnerRepo(pr)
-		diff, headSHA, err := actions.fetchDiff(owner, repo, pr.Number)
-		return diffFetchedMsg{
+		raw, headSHA, err := actions.fetchDiff(owner, repo, pr.Number)
+		msg := diffFetchedMsg{
 			headGen:          headGen,
 			baseRef:          pr.BaseRefName,
 			updatedAt:        pr.UpdatedAt,
 			index:            idx,
 			key:              key,
-			diff:             diff,
+			diff:             raw,
 			headSHA:          headSHA,
 			requestedHeadSHA: pr.HeadSHA,
 			err:              err,
 		}
+		if err == nil {
+			if raw == cached.diff && cached.patch != nil {
+				msg.patch = cached.patch
+			} else {
+				msg.patch = palette.parse(raw, pr.URL)
+			}
+			if msg.patch == nil {
+				msg.diff = ansi.Strip(raw)
+			}
+		}
+		return msg
 	})
 }
 
@@ -99,16 +113,16 @@ func (m *tuiModel) showDiff(msg diffFetchedMsg, from fx.Direction) tea.Cmd {
 	m.diffCache[msg.key] = msg
 	m.diffKey = msg.key
 	m.diffQueuePos = m.diffQueueTotal - len(m.diffQueue)
-	m.setDiffContent(msg.diff)
+	m.setDiffContent(msg)
 	m.diffView.setOffset(0)
 	m.view = tuiViewDiff
 	m.flash.Msg = ""
 	return tea.Batch(slide, m.statusCmd(msg.key), m.prefetchNext())
 }
 
-func (m *tuiModel) setDiffContent(diff string) {
+func (m *tuiModel) setDiffContent(msg diffFetchedMsg) {
 	m.contentRevision++
-	m.diff = diff
+	m.diff, m.patch = msg.diff, msg.patch
 	m.syncDiffView()
 }
 
@@ -143,11 +157,10 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 			m.diffCache = make(map[prKey]diffFetchedMsg)
 		}
 		msg.fetchedAt = time.Now()
-		msg.diff = highlightDiff(msg.diff, pr.URL, msg.headSHA)
 		msg.visited = visible || m.diffCache[msg.key].visited
 		m.diffCache[msg.key] = msg
 		if visible && !awaited {
-			m.setDiffContent(msg.diff)
+			m.setDiffContent(msg)
 		}
 	}
 	if !awaited {

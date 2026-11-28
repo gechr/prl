@@ -268,7 +268,7 @@ func TestResumedReviewWaitsForLiveContent(t *testing.T) {
 			require.False(t, m.reviewOutdated())
 			switch tc.view {
 			case tuiViewDiff:
-				require.Equal(t, "+live patch"+nl, cansi.Strip(m.diff))
+				require.Equal(t, "+live patch", m.diff)
 			case tuiViewDetail:
 				require.Equal(t, "Live description", m.detail.Body)
 			case tuiViewList:

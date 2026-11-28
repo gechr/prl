@@ -1098,8 +1098,8 @@ func TestViewDiffShowsWrappedContinuationRows(t *testing.T) {
 		t,
 		"owner/repo#42 »                                                          Unknown\n"+
 			"────────────────────────────────────────────────────────────────────────────────\n"+
-			"+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"+
-			"aaaaaaa\n\n"+
+			"+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"+
+			"aaaaaaaa\n\n"+
 			"────────────────────────────────────────────────────────────────────────────────\n"+
 			" ↕ scroll  automerge  Draft  approve  Approve/merge  unsubscribe  comment  Close\n"+
 			footer,

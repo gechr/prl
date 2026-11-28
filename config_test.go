@@ -368,3 +368,46 @@ func TestLoadConfigReadsPresetWhen(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "!scope:self", configuredPresets(cfg)[0].When)
 }
+
+func TestLoadDiffConfig(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	cp, err := configPath()
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(filepath.Dir(cp), 0o755))
+	const settings = "tui:\n  diff:\n"
+	require.NoError(
+		t,
+		os.WriteFile(
+			cp,
+			[]byte(
+				settings+"    layout: unified\n    theme: light\n    split_min_width: 120\n    line_numbers: false\n    word_wrap: false\n    light:\n      added_bg: '#e0eedd'\n      syntax_theme: github\n",
+			),
+			0o600,
+		),
+	)
+	cfg, err := loadConfig()
+	require.NoError(t, err)
+	d := cfg.TUI.Diff
+	require.Equal(t, "unified", d.Layout)
+	require.Equal(t, "light", d.Theme)
+	require.Equal(t, 120, d.SplitMinWidth)
+	require.False(t, d.options().LineNumbers)
+	require.True(t, d.options().NoWrap)
+	p, _ := d.palette()
+	require.Equal(
+		t,
+		TUIDiffPalette{AddedBG: "#e0eedd", RemovedBG: "#f9e4e6", SyntaxTheme: "github"},
+		p,
+	)
+	for _, tc := range []struct{ field, message string }{
+		{"theme: dusk", `invalid tui.diff.theme "dusk" (expected auto, dark or light)`},
+		{"layout: left", `invalid tui.diff.layout "left" (expected auto, split or unified)`},
+		{"split_min_width: -1", "tui.diff.split_min_width must not be negative"},
+		{"dark: {syntax_theme: missing-style}", `unknown tui.diff.dark.syntax_theme "missing-style"`},
+		{"light: {removed_bg: unknown}", `tui.diff.light.removed_bg: unknown colour "unknown"`},
+	} {
+		require.NoError(t, os.WriteFile(cp, []byte(settings+"    "+tc.field+"\n"), 0o600))
+		_, err = loadConfig()
+		require.EqualError(t, err, tc.message)
+	}
+}

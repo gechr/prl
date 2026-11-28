@@ -64,13 +64,13 @@ var (
 )
 
 // paletteIsLight records the background initPalette was last built for, so
-// renderers outside the palette (glamour, chroma, delta, spinner) can adapt.
+// renderers outside the palette (glamour, chroma, spinner) can adapt.
 var paletteIsLight bool
 
 // markdownStyle returns the glamour style name for the active background.
 func markdownStyle() string {
 	if paletteIsLight {
-		return "light"
+		return themeLight
 	}
 	return "dracula"
 }

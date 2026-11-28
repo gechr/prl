@@ -31,9 +31,10 @@ type tuiSession struct {
 }
 
 type sessionContent struct {
-	PRs    []cachedPullRequest `json:"prs"`
-	Diff   string              `json:"diff"`
-	Detail PRDetail            `json:"detail"`
+	PRs     []cachedPullRequest `json:"prs"`
+	Diff    string              `json:"diff"`
+	RawDiff bool                `json:"rawDiff,omitempty"`
+	Detail  PRDetail            `json:"detail"`
 }
 
 type sessionPosition struct {
@@ -248,6 +249,7 @@ func (m *tuiModel) saveSession() {
 		switch m.view {
 		case tuiViewDiff:
 			content.Diff = m.diff
+			content.RawDiff = m.patch != nil
 		case tuiViewDetail:
 			content.Detail = m.detail
 		case tuiViewList:
@@ -351,6 +353,9 @@ func (s *savedSession) restore(m *tuiModel) {
 	switch s.View {
 	case tuiViewDiff:
 		m.view, m.diffKey, m.diff = tuiViewDiff, s.Active, s.Diff
+		if s.RawDiff {
+			m.patch = m.diffConfig().parse(s.Diff, m.prForKey(s.Active).URL)
+		}
 		m.diffQueue, m.diffHistory, m.diffQueueTotal = s.DiffQueue, s.DiffHistory, s.DiffQueueTotal
 		m.diffQueuePos = m.diffQueueTotal - len(m.diffQueue)
 		m.syncDiffView()

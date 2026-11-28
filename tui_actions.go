@@ -1217,10 +1217,10 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.diffView.scroll(-1)
 		return m, nil
 	case key.CtrlF, key.Space:
-		m.diffView.scroll(m.diffView.geometry().Rows)
+		m.diffView.scroll(m.diffView.pageRows())
 		return m, nil
 	case key.CtrlB:
-		m.diffView.scroll(-m.diffView.geometry().Rows)
+		m.diffView.scroll(-m.diffView.pageRows())
 		return m, nil
 	case tuiKeybindTop:
 		m.diffView.setOffset(0)
