@@ -50,8 +50,6 @@ func main() {
 		ConfigureLog:  configureClog,
 	})
 
-	prl := New()
-
 	cfg, err := loadConfig()
 	if err != nil {
 		clog.Fatal().Err(err).Msg("Failed to load config")
@@ -59,13 +57,22 @@ func main() {
 	mode, _ := parseIconMode(cfg.Icons)
 	useIcons(iconsFor(resolveIconMode(mode)))
 
-	root := CLI{prl: prl, cfg: cfg}
+	root := CLI{cfg: cfg}
 	prog, err := cli.New(app, &root,
 		// prl renders its own config-aware help, overriding conductor's
 		// default help wiring.
-		cli.WithKongOptions(kong.Help(prl.helpPrinter(cfg))),
+		cli.WithKongOptions(kong.Help(func(options kong.HelpOptions, ctx *kong.Context) error {
+			// Kong prints help before applying parsed flags to root.
+			var mode string
+			for _, step := range ctx.Path {
+				if step.Flag != nil && step.Flag.Name == "theme" {
+					mode, _ = ctx.FlagValue(step.Flag).(string)
+				}
+			}
+			return newPRL(mode).helpPrinter(cfg)(options, ctx)
+		})),
 		cli.WithCompletionHandler(func(shell, kind string, _ []string) {
-			if completeErr := prl.handleComplete(shell, kind, cfg); completeErr != nil {
+			if completeErr := New().handleComplete(shell, kind, cfg); completeErr != nil {
 				clog.Error().Msg(completeErr.Error())
 			}
 		}),
@@ -106,6 +113,7 @@ func configureClog() {
 // completion preflight, parsing, standard-flag application and the passive
 // update check.
 func (c *CLI) Run(app *conductor.Runtime) error {
+	c.prl = newPRL(c.Theme)
 	if c.Version {
 		return c.run(app)
 	}

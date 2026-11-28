@@ -7,9 +7,35 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alecthomas/kong"
 	clib "github.com/gechr/clib/cli/kong"
 	"github.com/stretchr/testify/require"
 )
+
+func TestThemeFlag(t *testing.T) {
+	for _, tc := range []struct {
+		args            []string
+		diffTheme, want string
+	}{
+		{nil, "", "auto"},
+		{[]string{"--theme", themeLight}, "", themeLight},
+		{[]string{"--theme", themeDark}, themeLight, themeLight},
+		{[]string{"--theme", "auto"}, themeDark, themeDark},
+		{[]string{"--theme", themeDark}, "auto", themeLight},
+	} {
+		var c CLI
+		parser, err := kong.New(&c)
+		require.NoError(t, err)
+		_, err = parser.Parse(tc.args)
+		require.NoError(t, err)
+		m := tuiModel{
+			cli: &c,
+			p:   &prl{terminalTheme: themeLight},
+			cfg: &Config{TUI: TUIConfig{Diff: TUIDiffConfig{Theme: tc.diffTheme}}},
+		}
+		require.Equal(t, tc.want, m.diffConfig().Theme)
+	}
+}
 
 func TestNormalize_NegatedTeamImpliesAuthorAny(t *testing.T) {
 	c := &CLI{Team: CSVFlag{Values: []string{"!ops"}}}

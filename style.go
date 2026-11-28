@@ -235,7 +235,8 @@ func initPalette(isLight bool) {
 
 // prl holds shared dependencies for the application.
 type prl struct {
-	theme *theme.Theme
+	theme         *theme.Theme
+	terminalTheme string
 
 	// entityAssigner hands out stable, distinct colors per entity key.
 	entityAssigner *xpalette.Assigner
@@ -249,8 +250,17 @@ type prl struct {
 // New creates a new prl with a background-adaptive theme. theme.Auto detects
 // the terminal background (falling back to dark) and selects clib's matching
 // preset; initPalette aligns prl's own palette to the same background.
-func New() *prl {
-	th := theme.Auto()
+func New() *prl { return newPRL("auto") }
+
+func newPRL(mode string) *prl {
+	detected := theme.Auto()
+	th := detected
+	switch mode {
+	case themeLight:
+		th = theme.Light()
+	case themeDark:
+		th = theme.Dark()
+	}
 	initPalette(th.Background == theme.BackgroundLight)
 
 	entityPalette := xpalette.TrueColorDark()
@@ -258,6 +268,7 @@ func New() *prl {
 		entityPalette = xpalette.TrueColorLight()
 	}
 	return &prl{
+		terminalTheme:  detected.Background.String(),
 		theme:          th.With(theme.WithEnumStyle(theme.EnumStyleHighlightBoth)),
 		entityAssigner: xpalette.NewAssigner(entityPalette...),
 		grapheme:       false,

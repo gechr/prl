@@ -779,8 +779,8 @@ tui:
     split_min_width: 160
     word_wrap: true # Set false to clip long lines at the edge of each pane.
     line_numbers: true
-    # auto follows the terminal background. Set dark or light to override.
-    theme: auto
+    # Inherits --theme when omitted. Set auto to follow the terminal background.
+    # theme: auto
     dark:
       syntax_theme: github-dark
       added_bg: "#173322"

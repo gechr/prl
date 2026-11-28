@@ -191,6 +191,7 @@ For flags that accept a GitHub user, `copilot` is an alias for `copilot-pull-req
 | ----------- | ----- | --------------------------------------------------- |
 | `--init`    |       | Write the default config file                       |
 | `--color`   |       | `auto`, `always`, or `never`                        |
+| `--theme`   |       | Color theme: `auto` (terminal), `light`, or `dark`  |
 | `--debug`   |       | Log HTTP requests to stderr                         |
 | `--quick`   | `-Q`  | Skip enrichment such as merge status and auto-merge |
 | `--verbose` | `-v`  | Enable verbose logging                              |
@@ -205,7 +206,7 @@ For flags that accept a GitHub user, `copilot` is an alias for `copilot-pull-req
 - Left/Right or click a stack header: collapse/expand stacks.
 - In detail view, `n`/Right and `p`/Left browse the next and previous PR in the filtered list. In diff view, the same keys browse the selected queue. Both views prefetch the next PR and keep fetched content in memory for the session, so you can revisit a PR immediately. A known-outdated diff stays readable while it refreshes. Approval and merge become available when the current diff arrives.
 - When the PR list overflows, click or drag its scrollbar to browse the filtered rows.
-- Diffs show the old and new code side by side when the body is at least 160 columns wide. Resizing to a narrower terminal switches to a unified diff. Set `tui.diff.layout` to `split` or `unified` to pin a layout, or change `tui.diff.split_min_width` to move the breakpoint. The diff follows the terminal's light or dark theme by default.
+- Diffs show the old and new code side by side when the body is at least 160 columns wide. Resizing to a narrower terminal switches to a unified diff. Set `tui.diff.layout` to `split` or `unified` to pin a layout, or change `tui.diff.split_min_width` to move the breakpoint. Set `tui.diff.theme` to `light`, `dark`, or `auto` (terminal background) to choose a theme for the diff alone. When omitted, the diff follows `--theme`, which defaults to the terminal background.
 - The current filename stays at the top as you scroll through a diff. Click a file header to jump to its start. To pan across long lines with the horizontal scrollbar, set `tui.diff.word_wrap: false`.
 - In a diff or detail view, drag to select text. Hold the pointer above or below the content to keep scrolling, then press `Ctrl+c` to copy the selection.
 - `a`: approve, or unapprove your own approval. Unapprove opens a reason editor prefilled with "Approval withdrawn by reviewer." In diff view, approving advances to the next PR.
@@ -308,8 +309,8 @@ tui:
     split_min_width: 160
     word_wrap: true # Set false to clip long lines at the edge of each pane.
     line_numbers: true
-    # auto follows the terminal background. Set dark or light to override.
-    theme: auto
+    # Inherits --theme when omitted. Set auto to follow the terminal background.
+    # theme: auto
     dark:
       syntax_theme: github-dark
       added_bg: "#173322"

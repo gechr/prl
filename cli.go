@@ -123,11 +123,12 @@ type CLI struct {
 
 	// Miscellaneous
 	Init    bool           `help:"Initialize config with defaults"            clib:"terse='Initialize config',group='Miscellaneous/0'"`
-	Color   clog.ColorMode `help:"When to use color"                          clib:"terse='Color mode',group='Miscellaneous/1'"        default:"auto" enum:"auto,always,never"`
+	Color   clog.ColorMode `help:"When to use color"                          clib:"terse='Color mode',group='Miscellaneous/1'"                                    default:"auto" enum:"auto,always,never"`
+	Theme   string         `help:"Choose the color theme"                     clib:"terse='Color theme',complete='values=auto light dark',group='Miscellaneous/1'" default:"auto" enum:"auto,light,dark"   placeholder:"<theme>"`
 	Debug   bool           `help:"Log HTTP requests to stderr"                clib:"terse='Debug mode',group='Miscellaneous/1'"`
-	Quick   bool           `help:"Skip enrichment (merge status, auto-merge)" clib:"terse='Skip enrichment',group='Miscellaneous/1'"                                           short:"Q"`
-	Verbose bool           `help:"Enable verbose logging"                     clib:"terse='Verbose',group='Miscellaneous/1'"                                                   short:"v"`
-	Version bool           `help:"Print version"                              clib:"terse='Version',group='Miscellaneous/2'"                                                   short:"V"`
+	Quick   bool           `help:"Skip enrichment (merge status, auto-merge)" clib:"terse='Skip enrichment',group='Miscellaneous/1'"                                                                                             short:"Q"`
+	Verbose bool           `help:"Enable verbose logging"                     clib:"terse='Verbose',group='Miscellaneous/1'"                                                                                                     short:"v"`
+	Version bool           `help:"Print version"                              clib:"terse='Version',group='Miscellaneous/2'"                                                                                                     short:"V"`
 
 	archivedExplicit bool `kong:"-"`
 	ciExplicit       bool `kong:"-"`

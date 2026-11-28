@@ -36,12 +36,12 @@ type TUIDiffPalette struct {
 
 func (c TUIDiffConfig) validate() error {
 	switch c.Layout {
-	case "", "auto", "split", "unified":
+	case "", valueAuto, "split", "unified":
 	default:
 		return fmt.Errorf("invalid tui.diff.layout %q (expected auto, split or unified)", c.Layout)
 	}
 	switch c.Theme {
-	case "", "auto", themeDark, themeLight:
+	case "", valueAuto, themeDark, themeLight:
 	default:
 		return fmt.Errorf("invalid tui.diff.theme %q (expected auto, dark or light)", c.Theme)
 	}
@@ -67,10 +67,17 @@ func (c TUIDiffConfig) validate() error {
 }
 
 func (m tuiModel) diffConfig() TUIDiffConfig {
-	if m.cfg == nil {
-		return TUIDiffConfig{}
+	var cfg TUIDiffConfig
+	if m.cfg != nil {
+		cfg = m.cfg.TUI.Diff
 	}
-	return m.cfg.TUI.Diff
+	switch {
+	case cfg.Theme == "" && m.cli != nil:
+		cfg.Theme = m.cli.Theme
+	case cfg.Theme == valueAuto && m.p != nil:
+		cfg.Theme = m.p.terminalTheme
+	}
+	return cfg
 }
 
 func (c TUIDiffConfig) palette() (TUIDiffPalette, bool) {

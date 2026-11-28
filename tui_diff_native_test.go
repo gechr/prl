@@ -140,7 +140,16 @@ func TestNativeDiffTheme(t *testing.T) {
 			previous := paletteIsLight
 			initPalette(tc.terminalLight)
 			t.Cleanup(func() { initPalette(previous) })
-			h := newTUIHarness(t, nativeDiffModel(t, 100, TUIDiffConfig{Theme: tc.theme}))
+			m := nativeDiffModel(t, 100, TUIDiffConfig{Theme: tc.theme})
+			p := *m.p
+			p.terminalTheme = themeDark
+			if tc.terminalLight {
+				p.terminalTheme = themeLight
+			}
+			m.p = &p
+			m.diffView = nil
+			m.syncDiffView()
+			h := newTUIHarness(t, m)
 			for _, line := range []struct{ label, bg string }{{"new version", tc.added}, {"old version", tc.removed}, {"shared context", tc.base}} {
 				at := h.Locate(reel.Contains(line.label))
 				requireScreenColor(t, cellStyle(h, at.Offset(5, 0)).Bg, lg.Color(line.bg))
