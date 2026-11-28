@@ -461,7 +461,7 @@ func TestFileJumpDurationAndInterruption(t *testing.T) {
 	v := m.diffView
 	v.animations = true
 	now := time.Unix(0, 0)
-	v.fileScroll = anim.NewValue(
+	v.scrollMotion = anim.NewValue(
 		0,
 		anim.Duration(prSlideDuration),
 		anim.Ease(anim.InOutQuad),
@@ -469,7 +469,7 @@ func TestFileJumpDurationAndInterruption(t *testing.T) {
 	)
 	for _, distance := range []int{4, 24} {
 		v.setOffset(0)
-		next := v.jumpToFile(distance)
+		next := v.jumpToRow(distance)
 		require.NotNil(t, next)
 		frame := next()
 		now = now.Add(prSlideDuration / 2)
@@ -480,15 +480,15 @@ func TestFileJumpDurationAndInterruption(t *testing.T) {
 		now = now.Add(prSlideDuration / 2)
 		m, _ = updateModel(t, m, frame)
 		require.Equal(t, distance, v.offset())
-		require.False(t, v.fileScroll.Animating())
+		require.False(t, v.scrollMotion.Animating())
 	}
-	next := v.jumpToFile(0)
+	next := v.jumpToRow(0)
 	require.NotNil(t, next)
 	frame := next()
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 	interrupted := v.offset()
 	now = now.Add(prSlideDuration)
 	_, _ = updateModel(t, m, frame)
-	require.False(t, v.fileScroll.Animating())
+	require.False(t, v.scrollMotion.Animating())
 	require.Equal(t, interrupted, v.offset())
 }

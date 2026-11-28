@@ -5,12 +5,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"bloomfx.dev/bloom"
 	"bloomfx.dev/bloom/on"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/x/human"
 )
 
 const (
@@ -28,15 +30,33 @@ type Options struct {
 	Layout                      string
 	SplitMinWidth               int
 	LineNumbers                 bool
+	Light                       bool
 	NoWrap                      bool
+	Commentable                 bool
 	Base, Panel, Header, Number lg.Style
 	Added, Removed              ChangeStyle
+	Comment, Selected           lg.Style
+	ThreadPanel, ThreadRail     lg.Style
+	ThreadTitle                 lg.Style
+	ReplyButton, ReplyHover     lg.Style
+	ThreadAuthor                func(login string) (string, lg.Style)
+	ThreadTime                  func(time.Time) string
+	Threads                     []Thread
+	Drafts                      map[Anchor]Draft
+	DraftMark                   lg.Style
+	Composer                    *Composer
 }
 
 type headerRow struct {
-	text  string
-	style lg.Style
-	file  bool
+	text          string
+	style         lg.Style
+	file          bool
+	thread, reply string
+	createdAt     time.Time
+	commentURL    string
+	editorStart   bool
+	discussion    threadRow
+	old           bool
 }
 
 type pane struct {
@@ -52,16 +72,22 @@ type pane struct {
 }
 
 type View struct {
-	OnFileClick    func(row int) tea.Cmd
-	selectionFloor int // first visible row when a drag ends on the pinned header
-	left, right    pane
-	Split          bool
-	options        Options
-	links          map[string]string
-	digits         int
-	column         int               // shared horizontal offset in an unwrapped diff
-	headers        map[int]headerRow // full-width labels by visual row
-	fileRows       []int             // sorted visual rows at which a new file begins
+	composerFirst, composerLast int // inclusive source IDs in unified diff order
+	OnFileClick                 func(row int) tea.Cmd
+	OnReply                     func(string) tea.Cmd
+	comment                     commentSelection
+	threads                     []threadPosition
+	editorRow                   int
+	replyTo                     *LineRange // live anchor while the reply editor is attached to its thread
+	selectionFloor              int        // first visible row when a drag ends on the pinned header
+	left, right                 pane
+	Split                       bool
+	options                     Options
+	links                       map[string]string
+	digits                      int
+	column                      int               // shared horizontal offset in an unwrapped diff
+	headers                     map[int]headerRow // full-width labels by visual row
+	fileRows                    []int             // sorted visual rows at which a new file begins
 }
 
 // Project rebuilds only geometry on resize. Both layouts reference the same source lines.
@@ -72,7 +98,14 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 	}
 	v := &View{
 		Split:   opts.Layout == "split" || (opts.Layout != "unified" && width >= minWidth),
-		options: opts, links: d.links,
+		options: opts, links: d.links, editorRow: -1,
+	}
+	if e := opts.Composer; e != nil && e.Thread == "" {
+		first, _ := d.reviewLine(e.Range.Start)
+		last, _ := d.reviewLine(e.Range.End)
+		if first != nil && last != nil {
+			v.composerFirst, v.composerLast = first.ID, last.ID
+		}
 	}
 	// Each pane needs a content cell even if the user explicitly requests split.
 	v.Split = v.Split && width >= minSplitWidth
@@ -88,6 +121,9 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 	v.headers = make(map[int]headerRow)
 	v.digits = len(strconv.Itoa(d.maxLine))
 	gutter := 1 + signWidth // rail, sign and space
+	if opts.Commentable {
+		gutter += len(commentMark) - 1
+	}
 	if opts.LineNumbers {
 		gutter += v.digits + 1
 		if !v.Split {
@@ -98,6 +134,42 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 	v.right.gutter = min(gutter, max(0, v.right.width-1))
 	headers := make(map[int]headerRow)
 	var left, right []sourceLine
+	discussions := discussionLayout{
+		view:    v,
+		method:  method,
+		threads: opts.Threads,
+		after:   make(map[Anchor][]int),
+		placed:  make(map[int]bool),
+		editor:  opts.Composer,
+	}
+	fileThreads := make(map[string][]int)
+	discussions.replyUnloaded = opts.Composer != nil && opts.Composer.Thread != ""
+	for i, t := range opts.Threads {
+		if opts.Composer != nil && t.ID == opts.Composer.Thread {
+			discussions.replyUnloaded = false
+		}
+		if t.Outdated || t.Range.End.Line == 0 {
+			path := t.Range.End.Path
+			fileThreads[path] = append(fileThreads[path], i)
+		} else {
+			discussions.after[t.Range.End] = append(discussions.after[t.Range.End], i)
+		}
+	}
+	appendHeader := func(h headerRow, source int) {
+		headers[len(left)] = h
+		left = append(left, sourceLine{ID: source})
+		if v.Split {
+			right = append(right, sourceLine{ID: source})
+		}
+	}
+	discussionEnd := -1
+	discussions.emit = func(h headerRow, source int) {
+		if h.thread != "" && len(left) == discussionEnd {
+			appendHeader(headerRow{style: opts.Base}, source)
+		}
+		appendHeader(h, source)
+		discussionEnd = len(left)
+	}
 	// A missing final newline belongs to its source side. Pair the code first,
 	// then show the annotation on the affected side without a review anchor.
 	appendRow := func(l, r sourceLine) {
@@ -105,27 +177,30 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 		if v.Split {
 			right = append(right, r)
 		}
-		if !l.noNewline && !r.noNewline {
-			return
-		}
-		annotation := func(c sourceLine) sourceLine {
-			note := sourceLine{ID: c.ID}
-			if c.noNewline {
-				note.Text = missingNewline
+		if l.noNewline || r.noNewline {
+			annotation := func(c sourceLine) sourceLine {
+				note := sourceLine{ID: c.ID}
+				if c.noNewline {
+					note.Text = missingNewline
+				}
+				return note
 			}
-			return note
+			left = append(left, annotation(l))
+			if v.Split {
+				right = append(right, annotation(r))
+			}
 		}
-		left = append(left, annotation(l))
-		if v.Split {
-			right = append(right, annotation(r))
+		discussions.afterLine(l.Anchor, l.ID)
+		discussions.afterLine(r.Anchor, r.ID)
+		if l.oldLine > 0 {
+			discussions.afterLine(Anchor{Path: l.Path, Line: l.oldLine, Old: true}, l.ID)
 		}
 	}
 	for _, b := range d.blocks {
 		if b.id != 0 {
-			headers[len(left)] = b.heading(width, method, opts)
-			left = append(left, sourceLine{ID: b.id})
-			if v.Split {
-				right = append(right, sourceLine{ID: b.id})
+			appendHeader(b.heading(width, method, opts), b.id)
+			for _, i := range fileThreads[b.filePath] {
+				discussions.thread(i, b.id)
 			}
 			continue
 		}
@@ -162,6 +237,15 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 		}
 	}
 
+	// Threads whose file or line disappeared from the patch remain readable.
+	for i := range opts.Threads {
+		if !discussions.placed[i] {
+			discussions.thread(i, 0)
+		}
+	}
+	if opts.Composer != nil && !discussions.editorPlaced {
+		discussions.composer(0)
+	}
 	lh := v.left.heights(left, method)
 	var rh []int
 	if v.Split {
@@ -171,8 +255,13 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 	for i, l := range left {
 		if header, ok := headers[i]; ok {
 			v.headers[row] = header
-			if header.file {
+			switch {
+			case header.file:
 				v.fileRows = append(v.fileRows, row)
+			case header.thread != "":
+				v.threads = append(v.threads, threadPosition{id: header.thread, row: row})
+			case header.editorStart:
+				v.editorRow = row
 			}
 		}
 		n := lh[i]
@@ -204,12 +293,15 @@ func (b block) heading(width int, method ansi.Method, opts Options) headerRow {
 			text:  strings.Repeat("─", max(0, width)),
 			style: opts.Panel.Foreground(opts.Number.GetForeground()).Faint(true),
 		}
-	case b.counts == "":
+	case b.filePath == "":
 		return headerRow{text: "▌" + b.meta, style: opts.Header}
 	}
-	add, remove, _ := strings.Cut(b.counts, " ")
+	add := lg.NewStyle().Foreground(opts.Added.Gutter.GetForeground())
+	remove := lg.NewStyle().Foreground(opts.Removed.Gutter.GetForeground())
+	counts := LineStats(b.added, b.removed, add, remove)
+	countWidth := method.StringWidth(counts)
 	const headerPadding = 1
-	titleWidth := max(0, width-len(b.counts)-headerPadding-1)
+	titleWidth := max(0, width-countWidth-headerPadding-1)
 	var suffix string
 	if b.mode != "" && titleWidth > method.StringWidth(b.mode)+1 {
 		suffix = " " + b.mode
@@ -221,11 +313,20 @@ func (b block) heading(width int, method ansi.Method, opts Options) headerRow {
 		titleWidth -= 1 + len(newLabel)
 	}
 	title := lg.NewStyle().Bold(true).Render(method.Truncate(" "+b.meta, titleWidth, "…")) + suffix
-	gap := max(1, width-method.StringWidth(title)-len(b.counts)-headerPadding)
-	addStyle := lg.NewStyle().Foreground(opts.Added.Gutter.GetForeground())
-	removeStyle := lg.NewStyle().Foreground(opts.Removed.Gutter.GetForeground())
-	counts := addStyle.Render(add) + " " + removeStyle.Render(remove)
+	gap := max(1, width-method.StringWidth(title)-countWidth-headerPadding)
 	return headerRow{text: title + strings.Repeat(" ", gap) + counts, style: opts.Panel, file: true}
+}
+
+// LineStats formats file counts. An additions-only file keeps its zero deletion count.
+func LineStats(added, removed int64, add, remove lg.Style) string {
+	var counts []string
+	if added > 0 {
+		counts = append(counts, add.Render("+"+human.FormatNumber(added, ",")))
+	}
+	if removed > 0 || added > 0 {
+		counts = append(counts, remove.Render("-"+human.FormatNumber(removed, ",")))
+	}
+	return strings.Join(counts, " ")
 }
 
 func (p *pane) maxColumn() int {
@@ -399,6 +500,9 @@ func (v *View) pane(
 			if i < 0 || i >= len(p.cells) {
 				return nil
 			}
+			if v.selected(p.cells[i]) {
+				return nil
+			}
 			var marks []bloom.Mark
 			for _, span := range p.cells[i].emphasis {
 				marks = append(
@@ -411,6 +515,9 @@ func (v *View) pane(
 		LineStyle(func(i int) lg.Style {
 			if i < 0 || i >= len(p.cells) {
 				return lg.Style{}
+			}
+			if v.selected(p.cells[i]) {
+				return v.options.Selected
 			}
 			switch sign := p.cells[i].Sign; sign {
 			case '+', '-':
@@ -435,11 +542,35 @@ func (v *View) gutter(p *pane, r bloom.GutterRow) string {
 		return v.options.Panel.Render(strings.Repeat(" ", p.gutter))
 	}
 	c := p.cells[r.Line]
+	if v.Split && c.Sign == 0 && c.Text == "" {
+		return v.options.Header.Render(strings.Repeat(" ", p.gutter))
+	}
 	style := v.options.Number
 	if c.Sign == '+' || c.Sign == '-' {
 		style = v.change(c.Sign).Gutter
 	}
-	rail := v.options.Panel.Foreground(style.GetForeground()).Render("▌")
+	railStyle := v.options.Panel.Foreground(style.GetForeground())
+	if v.selected(c) {
+		style = style.Background(v.options.Selected.GetBackground())
+		railStyle = style.Foreground(v.options.Comment.GetBackground())
+	}
+	rail := railStyle.Render("▌")
+	markStyle := v.options.Comment
+	_, saved := v.draftAt(c)
+	if saved {
+		markStyle = v.options.DraftMark
+	}
+	mark := v.options.Commentable && (saved || v.buttonAt(c, p)) &&
+		p.gutter >= len(commentMark)+signWidth
+	if r.Continued && mark {
+		return rail + style.Render(
+			strings.Repeat(" ", p.gutter-len(commentMark)-signWidth),
+		) + markStyle.Render(
+			commentMark,
+		) + style.Render(
+			" ",
+		)
+	}
 	if c.Line == 0 || r.Continued {
 		return rail + style.Render(strings.Repeat(" ", max(0, p.gutter-1)))
 	}
@@ -470,7 +601,14 @@ func (v *View) gutter(p *pane, r bloom.GutterRow) string {
 			numbers = num(old, true) + gap + num(newLine, false) + gap
 		}
 	}
-	return rail + numbers + style.Render(string(c.Sign)+" ")
+	sign := style.Render(string(c.Sign) + " ")
+	if v.options.Commentable {
+		sign = style.Render(" " + string(c.Sign) + "  ")
+		if mark {
+			sign = markStyle.Render(commentMark) + gap
+		}
+	}
+	return rail + numbers + sign
 }
 
 const (
@@ -490,12 +628,22 @@ func (v *View) pinnedHeader(top, height int) (int, bool) {
 	return v.fileRows[i-1], true
 }
 
+func (v *View) discussionRect(old bool) image.Rectangle {
+	if v.Split && !old {
+		return image.Rect(v.left.width, 0, v.left.width+v.right.width, 1)
+	}
+	return image.Rect(0, 0, v.left.width, 1)
+}
+
 func (v *View) headerLayer(row, y int, pinned bool) bloom.LayerNode {
 	label := v.headers[row]
-	text := bloom.Text(label.text).Truncate().Style(label.style).Selectable()
+	var content bloom.Child = bloom.Text(label.text).Truncate().Style(label.style).Selectable()
+	if label.discussion != 0 {
+		content = v.discussionRow(label, content)
+	}
 	// Inline SGR resets leave transparent spaces. Paint the panel beneath them
 	// so neither pane's line-number gutter shows through the heading.
-	box := bloom.Box(lg.NewStyle().Background(label.style.GetBackground()), text)
+	box := bloom.Box(lg.NewStyle().Background(label.style.GetBackground()), content)
 	if label.file && v.OnFileClick != nil {
 		box = box.ID(bloom.ID("diff-file-" + strconv.Itoa(row))).On(on.Click(func() tea.Cmd {
 			v.column = 0
@@ -506,7 +654,11 @@ func (v *View) headerLayer(row, y int, pinned bool) bloom.LayerNode {
 	if pinned {
 		layer = layer.ID(pinnedHeaderID)
 	}
-	return layer.Place(image.Rect(0, y, v.left.width+v.right.width, y+1))
+	bounds := image.Rect(0, 0, v.left.width+v.right.width, 1)
+	if label.discussion != 0 {
+		bounds = v.discussionRect(label.old)
+	}
+	return layer.Place(bounds.Add(image.Pt(0, y)))
 }
 
 func (v *View) Node(
@@ -533,12 +685,27 @@ func (v *View) Node(
 		)
 	}
 	var labels []bloom.LayerNode
+	if e := v.options.Composer; e != nil && v.editorRow >= 0 && v.editorRow < top+height &&
+		v.editorRow+e.Height > top {
+		lines := e.Range
+		if v.replyTo != nil {
+			lines = *v.replyTo
+		}
+		rect := v.discussionRect(lines.End.Old)
+		rect.Min.Y = v.editorRow - top
+		rect.Max.Y = rect.Min.Y + e.Height
+		labels = append(labels, bloom.Layer(e.Render(rect.Dx(), e.Height, v.replyTo)).Place(rect))
+	}
 	start := 0
 	if pinned {
 		labels = append(labels, v.headerLayer(pinnedRow, 0, true))
 		start = 1
 	}
 	for y := start; y < min(height, total-top); y++ {
+		if e := v.options.Composer; e != nil && top+y >= v.editorRow &&
+			top+y < v.editorRow+e.Height {
+			continue
+		}
 		if _, ok := v.headers[top+y]; ok {
 			labels = append(labels, v.headerLayer(top+y, y, false))
 		}

@@ -226,21 +226,31 @@ func TestConfirmButtonHover(t *testing.T) {
 				h := newTUIHarness(t, openPlainConfirm(t, plainConfirmModel()))
 				yes := h.Locate(reel.Contains(" Yes ")).Offset(1, 0)
 				no := h.Locate(reel.Contains(" No ")).Offset(1, 0)
-				for _, at := range []steep.Location{yes, no} {
-					base := cellStyle(h, at)
-					at.Hover()
-					waitCellStyle(t, h, at, func(s reel.CellStyle) bool { return s.Bg != base.Bg })
-					requireScreenColor(t, cellStyle(h, at).Bg, colorSelectionBG)
-					requireScreenColor(t, cellStyle(h, at).Fg, colorText)
-					requireScreenColor(t, cellStyle(h, at.Offset(-1, 0)).Bg, colorSelectionBG)
-					if mode == IconNerd {
-						requireScreenColor(t, cellStyle(h, at.Offset(-2, 0)).Fg, colorSelectionBG)
-					}
-					at.Offset(0, -1).Hover()
-					waitCellStyle(t, h, at, func(s reel.CellStyle) bool { return s == base })
-				}
+				defaultYes, defaultNo := cellStyle(h, yes), cellStyle(h, no)
+				requireScreenColor(t, defaultYes.Bg, colorOK)
 				no.Hover()
-				h.Key("enter").Wait("Approving")
+				waitCellStyle(t, h, no, func(s reel.CellStyle) bool { return s != defaultNo })
+				requireScreenColor(t, cellStyle(h, no).Bg, colorDanger)
+				requireScreenColor(t, cellStyle(h, yes).Fg, colorOK)
+				require.NotEqual(t, defaultYes.Bg, cellStyle(h, yes).Bg)
+				if mode == IconNerd {
+					requireScreenColor(t, cellStyle(h, no.Offset(-2, 0)).Fg, colorDanger)
+				}
+				no.Offset(0, -1).Hover()
+				waitCellStyle(t, h, no, func(s reel.CellStyle) bool { return s == defaultNo })
+				require.Equal(t, defaultYes, cellStyle(h, yes))
+				h.KeyLeft()
+				waitCellStyle(t, h, no, func(s reel.CellStyle) bool { return s != defaultNo })
+				yes.Hover()
+				waitCellStyle(t, h, yes, func(s reel.CellStyle) bool { return s == defaultYes })
+				require.Equal(t, defaultNo, cellStyle(h, no))
+				yes.Offset(0, -1).Hover()
+				waitCellStyle(t, h, no, func(s reel.CellStyle) bool { return s != defaultNo })
+				yes.Hover()
+				waitCellStyle(t, h, yes, func(s reel.CellStyle) bool { return s == defaultYes })
+				no.Hover()
+				waitCellStyle(t, h, yes, func(s reel.CellStyle) bool { return s != defaultYes })
+				h.Key("enter").WaitNot("Approve owner/repo#42?").AssertNot("Approving")
 			})
 		}
 	}

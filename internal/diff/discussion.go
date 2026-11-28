@@ -1,0 +1,259 @@
+package diff
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"bloomfx.dev/bloom"
+	"bloomfx.dev/bloom/canvas"
+	"bloomfx.dev/bloom/on"
+	tea "charm.land/bubbletea/v2"
+	lg "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/markdown"
+)
+
+// LineRange uses GitHub file coordinates, inclusive at both ends.
+type LineRange struct {
+	Start Anchor `json:"start"`
+	End   Anchor `json:"end"`
+}
+
+func (r LineRange) Label() string {
+	line := func(a Anchor) string {
+		side := "R"
+		if a.Old {
+			side = "L"
+		}
+		return fmt.Sprintf("%s%d", side, a.Line)
+	}
+	label := clean(r.End.Path)
+	if r.End.Line == 0 {
+		return label
+	}
+	if r.Start.Line != 0 && r.Start != r.End {
+		return label + " · " + line(r.Start) + "-" + line(r.End)
+	}
+	return label + " · " + line(r.End)
+}
+
+type Comment struct {
+	Author, Body, URL string
+	CreatedAt         time.Time
+}
+
+type Thread struct {
+	Range                        LineRange
+	ID                           string
+	RootID                       int64
+	Comments                     []Comment
+	Outdated, Resolved, CanReply bool
+}
+
+// Draft identifies the line whose gutter button reopens a saved comment.
+type Draft struct {
+	Range  LineRange
+	Thread string
+}
+
+// Composer follows its line range when the panes reflow.
+type Composer struct {
+	Range  LineRange
+	Thread string
+	Height int
+	Render func(width, height int, replyTo *LineRange) bloom.Child
+}
+
+// MinComposerFrameHeight leaves room for a border, input and actions.
+const MinComposerFrameHeight = 5
+
+// ComposerFrameFits reports whether the editor has room for its titled border.
+func ComposerFrameFits(width, height int) bool {
+	const minWidth = 8
+	return width >= minWidth && height >= MinComposerFrameHeight
+}
+
+const discussionIndent = 2 // rail and space on each side of a conversation
+
+type threadRow uint8
+
+const (
+	threadBody threadRow = iota + 1
+	threadHeading
+	threadFooter
+)
+
+// discussionLayout keeps paired code aligned around inline conversations.
+// These rows have no code anchor, so copying a patch omits discussion text.
+type discussionLayout struct {
+	view          *View
+	method        ansi.Method
+	mixer         canvas.Mixer
+	threads       []Thread
+	after         map[Anchor][]int
+	placed        map[int]bool
+	editor        *Composer
+	editorPlaced  bool
+	replyUnloaded bool
+	emit          func(headerRow, int)
+}
+
+func (l *discussionLayout) afterLine(a Anchor, source int) {
+	if a.Line == 0 {
+		return
+	}
+	for _, i := range l.after[a] {
+		l.thread(i, source)
+	}
+	if e := l.editor; e != nil && (e.Thread == "" || l.replyUnloaded) && e.Range.End == a {
+		l.composer(source)
+	}
+}
+
+func (l *discussionLayout) composer(source int) {
+	l.editorPlaced = true
+	for i := range l.editor.Height {
+		l.emit(headerRow{editorStart: i == 0}, source)
+	}
+}
+
+func (l *discussionLayout) author(c Comment) headerRow {
+	panel := l.view.options.ThreadPanel
+	login := clean(c.Author)
+	if login == "" {
+		login = "Ghost"
+	}
+	name, suffix := "@"+login, ""
+	style := panel
+	if resolve := l.view.options.ThreadAuthor; resolve != nil {
+		display, author := resolve(login)
+		if display = clean(display); display != "" && display != login {
+			name, suffix = display, " ("+login+")"
+		}
+		const tint = 0.13
+		style = author.Background(l.mixer.Mix(panel.GetBackground(), author.GetForeground(), tint))
+	}
+	label := style.Bold(true).Render(name) + style.Render(suffix)
+	return headerRow{text: label, style: style, createdAt: c.CreatedAt, commentURL: clean(c.URL)}
+}
+
+func (l *discussionLayout) thread(i, source int) {
+	if l.placed[i] {
+		return
+	}
+	l.placed[i] = true
+	t := l.threads[i]
+	rect := l.view.discussionRect(t.Range.End.Old)
+	width := max(1, rect.Dx()-2*discussionIndent)
+	emit := func(h headerRow) {
+		if h.discussion == 0 {
+			h.discussion = threadBody
+		}
+		h.old = t.Range.End.Old
+		l.emit(h, source)
+	}
+	title := t.Range.Label()
+	if t.Outdated {
+		title += " · outdated"
+	}
+	if t.Resolved {
+		title += " · resolved"
+	}
+	if over := l.method.StringWidth(title) - width; over > 0 {
+		title = l.method.TruncateLeft(title, over+1, "…")
+	}
+	panel := l.view.options.ThreadPanel
+	emit(
+		headerRow{
+			text:       title,
+			style:      l.view.options.ThreadTitle,
+			thread:     t.ID,
+			discussion: threadHeading,
+		},
+	)
+	for j, c := range t.Comments {
+		emit(headerRow{style: panel})
+		emit(l.author(c))
+		lines := markdown.Lines(t.ID+"/"+strconv.Itoa(j), c.Body, width, l.view.options.Light)
+		for len(lines) > 0 && strings.TrimSpace(ansi.Strip(lines[0])) == "" {
+			lines = lines[1:]
+		}
+		for len(lines) > 0 && strings.TrimSpace(ansi.Strip(lines[len(lines)-1])) == "" {
+			lines = lines[:len(lines)-1]
+		}
+		if len(lines) != 0 {
+			emit(headerRow{style: panel})
+		}
+		for _, line := range lines {
+			for wrapped := range strings.SplitSeq(l.method.Hardwrap(line, width, true), "\n") {
+				emit(headerRow{text: wrapped, style: panel})
+			}
+		}
+	}
+	if l.editor != nil && l.editor.Thread == t.ID {
+		l.view.replyTo = &l.threads[i].Range
+		if !ComposerFrameFits(rect.Dx(), l.editor.Height) {
+			emit(headerRow{style: panel, discussion: threadFooter})
+		}
+		l.composer(source)
+		return
+	}
+	footer := headerRow{style: panel, discussion: threadFooter}
+	if t.CanReply {
+		emit(headerRow{style: panel})
+		footer.reply = t.ID
+	}
+	emit(footer)
+}
+
+func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
+	rail := v.options.ThreadRail
+	edge := func(glyphs string) bloom.SlotNode {
+		return bloom.Fixed(
+			discussionIndent,
+			bloom.Box(v.options.ThreadPanel, bloom.Text(glyphs).NoWrap().Style(rail)),
+		)
+	}
+	if label.discussion == threadBody {
+		if !label.createdAt.IsZero() && v.options.ThreadTime != nil {
+			stamp := v.options.ThreadTime(label.createdAt)
+			if label.commentURL != "" {
+				stamp = ansi.SetHyperlink(label.commentURL) + stamp + ansi.ResetHyperlink()
+			}
+			timestamp := bloom.Text(stamp).Truncate().Selectable().Style(label.style.Bold(false))
+			text = bloom.Row(bloom.Fill(text), bloom.Auto(timestamp)).Gap(1)
+		}
+		bar := bloom.Fixed(
+			1,
+			bloom.Text("│").Style(rail.Background(v.options.ThreadPanel.GetBackground())),
+		)
+		pad := bloom.Fixed(1, bloom.Space())
+		return bloom.Row(bar, pad, bloom.Fill(text), pad, bar)
+	}
+	rule := lg.NewStyle().Border(lg.NormalBorder(), true, false, false, false).
+		BorderForeground(rail.GetForeground())
+	if label.discussion == threadFooter {
+		if label.reply == "" {
+			return bloom.Row(edge("╰─"), bloom.Fill(bloom.Box(rule, nil)), edge("─╯"))
+		}
+		button := bloom.Text("Reply").NoWrap().ID(bloom.ID("diff-reply-" + label.reply)).
+			Style(v.options.ReplyButton).HoverStyle(v.options.ReplyHover)
+		if v.OnReply != nil {
+			button = button.On(on.Click(func() tea.Cmd { return v.OnReply(label.reply) }))
+		}
+		return bloom.Row(
+			edge("╰─"),
+			bloom.Fill(bloom.Box(rule.MarginRight(1), nil)),
+			bloom.Auto(button),
+			edge(" ╯"),
+		)
+	}
+	return bloom.Row(
+		edge("╭ "),
+		bloom.Auto(text),
+		bloom.Fill(bloom.Box(rule.MarginLeft(1), nil)),
+		edge("─╮"),
+	)
+}

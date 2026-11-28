@@ -346,10 +346,7 @@ func resolveGroupAuthorNames(
 	for i := range nodes {
 		if key == groupAuthor && nodes[i].Value != groupNoneValue {
 			login := nodes[i].Value
-			display := buildAuthorModel(
-				PullRequest{Author: Author{Login: login}},
-				resolver,
-			).Display
+			display := buildAuthorModel(login, resolver).Display
 			if display != login {
 				nodes[i].Value = display
 				nodes[i].colorKey = login

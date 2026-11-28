@@ -104,6 +104,7 @@ func (m *tuiModel) showDiff(msg diffFetchedMsg, from fx.Direction) tea.Cmd {
 	m.refreshTerminalSize()
 	var slide tea.Cmd
 	if m.view == tuiViewDiff && m.diffKey != msg.key {
+		m.closeInlineEditor(true)
 		slide = m.startPRSlide(from, m.diffView)
 	}
 	if m.view == tuiViewDetail {
@@ -117,7 +118,7 @@ func (m *tuiModel) showDiff(msg diffFetchedMsg, from fx.Direction) tea.Cmd {
 	m.diffView.setOffset(0)
 	m.view = tuiViewDiff
 	m.flash.Msg = ""
-	return tea.Batch(slide, m.statusCmd(msg.key), m.prefetchNext())
+	return tea.Batch(slide, m.statusCmd(msg.key), m.prefetchNext(), m.refreshThreads())
 }
 
 func (m *tuiModel) setDiffContent(msg diffFetchedMsg) {
@@ -160,7 +161,11 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 		msg.visited = visible || m.diffCache[msg.key].visited
 		m.diffCache[msg.key] = msg
 		if visible && !awaited {
-			m.setDiffContent(msg)
+			m.refreshVisibleDiff(msg)
+			if !m.diffLoading {
+				cmd := m.refreshThreads()
+				return m, cmd
+			}
 		}
 	}
 	if !awaited {
@@ -181,6 +186,15 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(flashCmd, m.resumeOpenReview())
 	}
 	return m, m.showDiff(msg, from)
+}
+
+func (m *tuiModel) refreshVisibleDiff(msg diffFetchedMsg) {
+	if e := m.inline; e != nil && e.target.thread == "" && e.target.head != msg.headSHA {
+		// Keep the original lines behind the draft until its author can reselect.
+		e.err = errInlineHeadChanged.Error()
+		return
+	}
+	m.setDiffContent(msg)
 }
 
 // advanceDiffQueue pops the next PR from the diff queue and opens it. It

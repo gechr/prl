@@ -66,7 +66,7 @@ func buildPRRowModels(
 			Number:    pr.Number,
 			Title:     pr.Title,
 			Labels:    labels,
-			Author:    buildAuthorModel(pr, resolver),
+			Author:    buildAuthorModel(pr.Author.Login, resolver),
 			CreatedAt: pr.CreatedAt,
 			UpdatedAt: pr.UpdatedAt,
 			URL:       pr.URL,
@@ -85,9 +85,8 @@ func (item *PRRowModel) setPR(pr PullRequest) {
 	item.Review = deriveReviewStatus(pr)
 }
 
-// buildAuthorModel resolves author information from a PullRequest.
-func buildAuthorModel(pr PullRequest, resolver *AuthorResolver) AuthorModel {
-	login := pr.Author.Login
+// buildAuthorModel resolves the display name and account status for a GitHub login.
+func buildAuthorModel(login string, resolver *AuthorResolver) AuthorModel {
 	isBot := strings.HasSuffix(strings.ToLower(login), BotSuffix)
 
 	am := AuthorModel{Login: login, URL: authorURL(login, isBot), IsBot: isBot}

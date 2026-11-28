@@ -2185,3 +2185,32 @@ func TestApplyFilterOptionsKeepsUnrepresentedCIExpression(t *testing.T) {
 	require.True(t, bm.cli.Archived)
 	require.Equal(t, "pending,!success", bm.cfg.TUI.Filters.CI)
 }
+
+func TestDetailCodeBlockFitsBesideScrollbar(t *testing.T) {
+	m := actionViewTestModel(tuiViewDetail, testReviewPullRequest())
+	m.detail.Body = "~~~go\nsun := 4\n~~~"
+	m.detail.Files = []PRFile{
+		{Filename: "arrival.txt", Status: valueAdded, Additions: 2456},
+		{Filename: "past.txt", Status: valueRemoved, Deletions: 64},
+		{Filename: "name.txt", Status: valueRenamed},
+	}
+	m.detailLines = m.renderDetailContent()
+	m.syncDetailView()
+	h := newTUIHarness(t, m)
+	for _, width := range []int{90, 52} {
+		header := "╭─ go " + strings.Repeat(
+			"─",
+			width-tuiScrollbarWidth-2-ansi.StringWidth("╭─ go ╮"),
+		) + "╮"
+		h.Resize(width, 40).Wait(header).Assert("A arrival.txt  +2,456 -0").
+			Assert("D past.txt  -64").Assert("R name.txt").AssertNot("+0")
+		top := h.Locate(reel.Contains("╭─ go "))
+		for dy, edge := range []string{"╮", "│", "╯"} {
+			require.Equal(
+				t,
+				edge,
+				h.Session().Screen().Cells[top.Y+dy][width-tuiScrollbarWidth-1].Content,
+			)
+		}
+	}
+}

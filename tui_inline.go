@@ -1,0 +1,645 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"image"
+	"slices"
+	"strings"
+
+	"bloomfx.dev/bloom"
+	"bloomfx.dev/bloom/flex"
+	"bloomfx.dev/bloom/on"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
+	lg "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/primer/key"
+	"github.com/gechr/primer/titlebox"
+	"github.com/gechr/prl/internal/diff"
+)
+
+const (
+	inlineKey            = "i"
+	inlineDraftKey       = "I"
+	inlinePrevThreadKey  = "["
+	inlineNextThreadKey  = "]"
+	inlineButtonGap      = 2
+	inlineMinFieldHeight = 5
+	inlineContextRows    = 2 // sticky file header and the selected source line
+	inlinePostKey        = "ctrl+s"
+	inlineEditorHeight   = 11
+)
+
+var errInlineHeadChanged = errors.New(
+	"diff changed, press Esc and select the lines again to use this draft",
+)
+
+type inlineTarget struct {
+	key    prKey
+	head   string
+	lines  diff.LineRange
+	thread string
+	rootID int64
+}
+
+// The editor is owned by the selected range or thread, independently of the
+// viewport projection. Reflowing the patch preserves the text and cursor.
+type inlineComposer struct {
+	target    inlineTarget
+	input     textarea.Model
+	palette   diff.Options
+	frame     lg.Style
+	hovered   bloom.ID
+	saved     string
+	selecting bool
+	err       string
+	sending   bool
+}
+
+func (m tuiModel) draftTargets(key prKey) []inlineTarget {
+	var targets []inlineTarget
+	for t := range m.inlineDrafts {
+		if t.key == key {
+			targets = append(targets, t)
+		}
+	}
+	slices.SortFunc(targets, func(a, b inlineTarget) int {
+		return cmp.Or(
+			strings.Compare(a.lines.End.Path, b.lines.End.Path),
+			cmp.Compare(a.lines.End.Line, b.lines.End.Line),
+			cmp.Compare(
+				a.lines.Start.Line,
+				b.lines.Start.Line,
+			),
+			strings.Compare(a.lines.Label(), b.lines.Label()),
+			strings.Compare(a.thread, b.thread),
+			strings.Compare(a.head, b.head),
+		)
+	})
+	return targets
+}
+
+func (m tuiModel) diffDrafts(key prKey) map[diff.Anchor]diff.Draft {
+	targets := m.draftTargets(key)
+	if len(targets) == 0 {
+		return nil
+	}
+	marks := make(map[diff.Anchor]diff.Draft, len(targets))
+	for _, t := range targets {
+		lines := t.lines
+		if t.thread != "" {
+			thread := m.findThread(t.thread)
+			if thread == nil || thread.Outdated {
+				continue
+			}
+			lines = thread.Range
+		} else if t.head != m.diffCache[key].headSHA {
+			continue
+		}
+		marks[lines.End] = diff.Draft{Range: lines, Thread: t.thread}
+	}
+	return marks
+}
+
+func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.Cmd, bool) {
+	if (m.inline != nil && m.inline.sending) || !m.inlineAvailable() || m.help != nil {
+		return nil, false
+	}
+	d, handled := reader.projection.CommentMouse(reader.root.Frame(), reviewBodyID, mouse)
+	if !handled {
+		return nil, false
+	}
+	if _, pressed := mouse.(tea.MouseClickMsg); pressed {
+		reader.root.ClearSelection()
+	}
+	m.touchInteraction()
+	return m.showInlineEditor(d.Range, d.Thread), true
+}
+
+type inlineButtonMsg struct {
+	editor *inlineComposer
+	post   bool
+}
+
+type inlineReplyMsg struct {
+	key    prKey
+	thread string
+}
+
+type inlinePostedMsg struct {
+	editor *inlineComposer
+	err    error
+}
+
+type inlinePasteMsg struct {
+	editor *inlineComposer
+	msg    tea.Msg
+}
+
+func newInlineComposer(
+	target inlineTarget,
+	draft string,
+	palette diff.Options,
+	frame lg.Style,
+) *inlineComposer {
+	input := textarea.New()
+	input.Prompt = ""
+	input.ShowLineNumbers = false
+	input.EndOfBufferCharacter = ' '
+	input.MaxWidth = 0
+	input.MaxHeight = 0
+	input.Placeholder = "Write a comment…"
+	if target.thread != "" {
+		input.Placeholder = "Write a reply…"
+	}
+	styles := input.Styles()
+	styles.Focused = textarea.StyleState{
+		Base:        palette.Base,
+		Placeholder: palette.Number,
+		Selection:   palette.Selected,
+	}
+	styles.Cursor.Blink = false
+	styles.Cursor.Color = colorAccent
+	input.SetStyles(styles)
+	input.SetValue(draft)
+	input.Focus()
+	return &inlineComposer{target: target, input: input, palette: palette, frame: frame}
+}
+
+func (e *inlineComposer) button(label string, post bool) bloom.Child {
+	id := bloom.ID("inline-" + label)
+	style := pillButtonStyle(styleAccent.Padding(0, 1), colorAccent, true)
+	if e.hovered == id || (post && e.hovered == "") {
+		style = formPill(colorTitle)
+	}
+	button := bloom.Text(label).NoWrap().Style(style).ID(id)
+	if e.sending {
+		return button
+	}
+	return button.On(buttonHover(&e.hovered, id), on.Click(func() tea.Cmd {
+		return func() tea.Msg { return inlineButtonMsg{editor: e, post: post} }
+	}))
+}
+
+func (e *inlineComposer) selectText(event on.Event) tea.Cmd {
+	if e.sending {
+		return nil
+	}
+	switch {
+	case event.Done:
+		e.input.ExtendSelection(event.X, event.Y)
+		e.input.EndSelection()
+		e.selecting = false
+	case e.selecting:
+		e.input.ExtendSelection(event.X, event.Y)
+	default:
+		e.input.BeginSelection(event.X, event.Y)
+		e.selecting = true
+	}
+	return nil
+}
+
+func (e *inlineComposer) render(width, height int, replyTo *diff.LineRange) bloom.Child {
+	action := tuiActionCommented.Verb()
+	panel := e.palette.Panel
+	if e.target.thread != "" {
+		action = "Reply"
+		panel = e.palette.ThreadPanel
+	}
+	if e.sending {
+		action = "Posting…"
+	}
+	frame := e.frame
+	framed := diff.ComposerFrameFits(width, height)
+	if !framed {
+		frame = lg.NewStyle()
+	}
+	w := max(1, width-frame.GetHorizontalFrameSize())
+	h := max(1, height-frame.GetVerticalFrameSize())
+	field := panel
+	if h >= inlineMinFieldHeight && w > inlineButtonGap {
+		field = field.Padding(1)
+	}
+	bodyHeight := h
+	if h > 1 {
+		bodyHeight--
+	}
+	if e.err != "" && h > inlineContextRows {
+		bodyHeight--
+	}
+	inputWidth := max(1, w-field.GetHorizontalFrameSize())
+	bodyHeight = max(1, bodyHeight-field.GetVerticalFrameSize())
+	if e.input.Width() != inputWidth {
+		e.input.SetWidth(inputWidth)
+	}
+	if e.input.Height() != bodyHeight {
+		e.input.SetHeight(bodyHeight)
+	}
+	body := bloom.Box(e.palette.Base, bloom.Text(e.input.View()).NoWrap()).
+		ID("inline-body").
+		On(on.Drag(e.selectText))
+	var rows []bloom.Child
+	if e.err != "" && h > inlineContextRows {
+		rows = append(rows, bloom.Fixed(1, bloom.Text(e.err).Truncate().Style(styleDanger)))
+	}
+	rows = append(rows, bloom.Fill(bloom.Box(field, body)))
+	if h > 1 {
+		buttons := bloom.Row(bloom.Auto(e.button("Cancel", false)), bloom.Auto(e.button(action, true))).
+			Gap(inlineButtonGap).
+			Justify(flex.Center)
+		rows = append(rows, bloom.Fixed(1, buttons))
+	}
+	background := panel.GetBackground()
+	box := bloom.Box(
+		frame.Background(background).BorderBackground(background),
+		bloom.Column(rows...),
+	)
+	var child bloom.Child = box
+	if framed {
+		prefix := ""
+		if e.target.thread != "" {
+			prefix = "Reply to "
+		}
+		lines := e.target.lines
+		if replyTo != nil {
+			lines = *replyTo
+		}
+		title := prefix + lines.Label()
+		if over := lg.Width(title) - (width - titlebox.Chrome); over > 0 {
+			title = ansi.TruncateLeft(title, over+1, "…")
+		}
+		accent := styleAccent.Bold(true).Background(background)
+		framedTitle := titlebox.Render(
+			title,
+			"",
+			width,
+			titlebox.Styles{Border: accent, Title: accent},
+		)
+		top, _, _ := strings.Cut(framedTitle, nl)
+		if replyTo != nil {
+			top = accent.Render("├") + ansi.Cut(top, 1, width-1) + accent.Render("┤")
+		}
+		child = bloom.Overlay(
+			box,
+			bloom.Layer(bloom.Text(top).NoWrap()).Place(image.Rect(0, 0, width, 1)),
+		)
+	}
+	return bloom.Box(panel, child).ID("inline-composer")
+}
+
+func (m tuiModel) inlineAvailable() bool {
+	return m.patch != nil && m.actions != nil && m.actions.rest != nil && !m.diffLoading &&
+		m.diffCache[m.diffKey].headSHA != ""
+}
+
+func (m *tuiModel) showInlineEditor(lines diff.LineRange, thread string) tea.Cmd {
+	if !m.inlineAvailable() || m.view != tuiViewDiff || (m.inline != nil && m.inline.sending) {
+		return nil
+	}
+	target := inlineTarget{key: m.diffKey, lines: lines, thread: thread}
+	if thread == "" {
+		if lines.End.Line == 0 {
+			return nil
+		}
+		if m.reviewOutdated() || m.patch != m.diffCache[m.diffKey].patch {
+			return tea.Batch(
+				tuiFlashMessage(m, "Refreshing changed diff", false),
+				m.refreshCachedDiff(m.diffKey),
+			)
+		}
+		target.head = m.diffCache[m.diffKey].headSHA
+	} else {
+		t := m.findThread(thread)
+		if t == nil || !t.CanReply {
+			return nil
+		}
+		target.lines, target.rootID = t.Range, t.RootID
+	}
+	return m.openInlineComposer(target)
+}
+
+func (m *tuiModel) openInlineComposer(target inlineTarget) tea.Cmd {
+	var notice tea.Cmd
+	if m.inline != nil {
+		if target == m.inline.target {
+			m.revealInlineEditor()
+			return nil
+		}
+		notice = m.dismissInlineEditor(true)
+	}
+	draft := m.inlineDrafts[target]
+	if target.thread != "" {
+		for saved, body := range m.inlineDrafts {
+			if saved.key == target.key && saved.thread == target.thread {
+				draft = body
+				delete(m.inlineDrafts, saved)
+				break
+			}
+		}
+	}
+	delete(m.inlineDrafts, target)
+	if previous, ok := m.reanchorDrafts[target.key]; ok && draft.body == "" && target.thread == "" {
+		var err error
+		draft, err = m.moveInlineDraft(previous, target)
+		if err != nil {
+			return tuiFlashMessage(m, "Could not move draft: "+err.Error(), true)
+		}
+	}
+	m.inline = newInlineComposer(
+		target,
+		draft.body,
+		m.diffConfig().options(),
+		m.styles.overlayBox.Padding(0, 1),
+	)
+	m.inline.saved = draft.saved
+	m.syncDiffView()
+	m.revealInlineEditor()
+	return notice
+}
+
+func (m *tuiModel) moveInlineDraft(previous, target inlineTarget) (inlineDraft, error) {
+	draft := m.inlineDrafts[previous]
+	if previous != target {
+		if err := m.writeInlineDraft(target, "", draft.body); err != nil {
+			return inlineDraft{}, err
+		}
+		if err := m.writeInlineDraft(previous, draft.saved, ""); err == nil {
+			delete(m.inlineDrafts, previous)
+		}
+		draft.saved = draft.body
+	}
+	delete(m.reanchorDrafts, target.key)
+	return draft, nil
+}
+
+func (m *tuiModel) resumeInlineDraft(t inlineTarget) tea.Cmd {
+	if !m.inlineAvailable() || m.view != tuiViewDiff || t.key != m.diffKey {
+		return nil
+	}
+	if t.thread != "" {
+		if thread := m.findThread(t.thread); thread != nil && thread.CanReply {
+			return m.showInlineEditor(t.lines, t.thread)
+		}
+		entry := m.threadCache[t.key]
+		if t.rootID > 0 && (entry == nil || entry.snapshot == nil ||
+			entry.snapshot.head != m.diffCache[t.key].headSHA) {
+			// A reply belongs to the original comment even before the thread list arrives.
+			return tea.Batch(m.openInlineComposer(t), m.refreshThreads())
+		}
+	} else if _, ok := m.patch.ReviewRange(t.lines); ok && t.head == m.diffCache[t.key].headSHA {
+		return m.showInlineEditor(t.lines, "")
+	}
+	m.reanchorInline(t)
+	return tuiFlashMessage(m, "Draft location unavailable: select new lines to resume", false)
+}
+
+func (m *tuiModel) revealInlineEditor() {
+	if m.inline == nil || m.diffView == nil || m.diffView.projection == nil {
+		return
+	}
+	row := m.diffView.projection.EditorRow()
+	if row >= 0 {
+		m.diffView.reveal(row, row+m.diffView.editorHeight-1)
+	}
+}
+
+func (m *tuiModel) reanchorInline(t inlineTarget) {
+	if m.reanchorDrafts == nil {
+		m.reanchorDrafts = make(map[prKey]inlineTarget)
+	}
+	m.reanchorDrafts[t.key] = t
+}
+
+func (m *tuiModel) rememberInlineDraft(t inlineTarget, d inlineDraft) {
+	if m.inlineDrafts == nil {
+		m.inlineDrafts = make(map[inlineTarget]inlineDraft)
+	}
+	m.inlineDrafts[t] = d
+}
+
+func (m *tuiModel) dismissInlineEditor(keep bool) tea.Cmd {
+	e := m.inline
+	var err error
+	if keep {
+		err = m.saveInlineInput(e)
+	} else {
+		err = m.writeInlineDraft(e.target, e.saved, "")
+	}
+	m.closeInlineEditor(keep)
+	if !keep {
+		m.restoreConflictingDraft(e.target, err)
+	}
+	m.syncDiffView()
+	if err == nil {
+		return nil
+	}
+	if keep {
+		return tuiFlashMessage(m, "Draft kept in this session only: "+err.Error(), true)
+	}
+	return tuiFlashMessage(
+		m,
+		"Closed editor (saved draft could not be cleared): "+err.Error(),
+		true,
+	)
+}
+
+func (m *tuiModel) restoreConflictingDraft(t inlineTarget, err error) {
+	if conflict, ok := errors.AsType[*draftConflictError](err); ok && conflict.current != "" {
+		m.rememberInlineDraft(t, inlineDraft{body: conflict.current, saved: conflict.current})
+	}
+}
+
+func (m *tuiModel) closeInlineEditor(keep bool) {
+	e := m.inline
+	if e == nil {
+		return
+	}
+	body := e.input.Value()
+	if keep && strings.TrimSpace(body) != "" {
+		m.rememberInlineDraft(e.target, inlineDraft{body: body, saved: e.saved})
+		if e.target.thread == "" && m.diffCache[e.target.key].headSHA != e.target.head {
+			m.reanchorInline(e.target)
+		}
+	} else {
+		delete(m.inlineDrafts, e.target)
+	}
+	m.inlineDraftGen++
+	m.inline = nil
+	if cached, ok := m.diffCache[m.diffKey]; ok && cached.patch != m.patch {
+		m.setDiffContent(cached)
+	}
+}
+
+func (m *tuiModel) updateInlineInput(msg tea.Msg) tea.Cmd {
+	e := m.inline
+	m.touchInteraction()
+	if e.sending {
+		return nil
+	}
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		switch k.String() {
+		case key.Esc:
+			return m.dismissInlineEditor(true)
+		case inlinePostKey, "ctrl+enter":
+			return m.postInlineComment()
+		case "ctrl+v":
+			return func() tea.Msg { return inlinePasteMsg{editor: e, msg: textarea.Paste()} }
+		}
+	}
+	var cmd tea.Cmd
+	before := e.input.Value()
+	e.input, cmd = e.input.Update(msg)
+	if before != e.input.Value() {
+		e.err = ""
+		if err := m.saveInlineInput(e); err != nil {
+			e.err = "Could not save draft: " + err.Error()
+		}
+	}
+	return cmd
+}
+
+func (m *tuiModel) postInlineComment() tea.Cmd {
+	e := m.inline
+	if e == nil || e.sending {
+		return nil
+	}
+	body := e.input.Value()
+	if strings.TrimSpace(body) == "" {
+		e.err = "Write a comment before posting"
+		return nil
+	}
+	target := e.target
+	pr := m.prForKey(target.key)
+	if pr == nil {
+		e.err = "Pull request unavailable"
+		return nil
+	}
+	if target.thread == "" &&
+		(m.reviewOutdated() || m.diffCache[target.key].headSHA != target.head) {
+		e.err = errInlineHeadChanged.Error()
+		return m.refreshCachedDiff(target.key)
+	}
+	actions, pull := m.actions, *pr
+	lines := target.lines
+	if target.thread == "" {
+		var ok bool
+		lines, ok = m.patch.ReviewRange(lines)
+		if !ok {
+			e.err = errInlineHeadChanged.Error()
+			return nil
+		}
+	}
+	e.sending, e.err = true, ""
+	return m.trackAction(func() tea.Msg {
+		err := actions.postInline(pull, target.head, lines, target.rootID, body)
+		return inlinePostedMsg{editor: e, err: err}
+	})
+}
+
+func (m *tuiModel) finishInlinePost(msg inlinePostedMsg) tea.Cmd {
+	e := msg.editor
+	e.sending = false
+	if msg.err != nil {
+		e.err = msg.err.Error()
+		if errors.Is(msg.err, errInlineHeadChanged) {
+			m.invalidateDiffHead(e.target.key)
+			return m.refreshCachedDiff(e.target.key)
+		}
+		return nil
+	}
+	cleanupErr := m.writeInlineDraft(e.target, e.saved, "")
+	if m.inline == e {
+		m.closeInlineEditor(false)
+		m.restoreConflictingDraft(e.target, cleanupErr)
+		m.syncDiffView()
+	}
+	m.markPRChanged(e.target.key)
+	m.invalidateThreads(e.target.key)
+	status := "Comment posted"
+	if cleanupErr != nil {
+		status += " (saved draft could not be cleared)"
+	}
+	return tea.Batch(tuiFlashMessage(m, status, cleanupErr != nil), m.refreshThreads())
+}
+
+func (m tuiModel) appendThreadHints(hints []key.Hint) []key.Hint {
+	v := m.diffView
+	if v == nil || v.projection == nil || len(m.currentThreads(m.diffKey)) == 0 {
+		return hints
+	}
+	if _, _, ok := v.nextThread(-1); ok {
+		hints = append(hints, key.Hint{Key: inlinePrevThreadKey, Desc: "previous thread"})
+	}
+	if _, _, ok := v.nextThread(1); ok {
+		hints = append(hints, key.Hint{Key: inlineNextThreadKey, Desc: "next thread"})
+	}
+	if v.threadFocus != "" {
+		hints = append(hints, key.Hint{Key: key.Enter, Desc: "reply"})
+	}
+	return hints
+}
+
+func (m *tuiModel) inlineDiffKey(k tea.KeyMsg) (tea.Cmd, bool) {
+	v := m.diffView
+	if !m.inlineAvailable() || v == nil || v.projection == nil {
+		return nil, false
+	}
+	if v.projection.KeyboardComment() {
+		var row int
+		switch k.String() {
+		case key.Esc, inlineKey:
+			v.projection.ClearComment()
+		case key.Enter:
+			lines := v.projection.SelectedRange()
+			v.projection.ClearComment()
+			return m.showInlineEditor(lines, ""), true
+		case key.Down, tuiKeybindVimDown, "shift+down":
+			row = v.projection.MoveComment(1, k.String() == "shift+down", false)
+		case key.Up, tuiKeybindVimUp, "shift+up":
+			row = v.projection.MoveComment(-1, k.String() == "shift+up", false)
+		case key.Left, key.Right, tuiKeybindVimLeft, tuiKeybindVimRight:
+			row = v.projection.MoveComment(0, false, true)
+		default:
+			return nil, true
+		}
+		if v.projection.KeyboardComment() {
+			v.reveal(row, row)
+		}
+		return nil, true
+	}
+	switch k.String() {
+	case inlineDraftKey:
+		targets := m.draftTargets(m.diffKey)
+		if len(targets) == 0 {
+			return nil, true
+		}
+		target := targets[(slices.Index(targets, m.lastInlineDraft)+1)%len(targets)]
+		m.lastInlineDraft = target
+		return m.resumeInlineDraft(target), true
+	case inlineKey:
+		geo := v.geometry()
+		v.projection.SelectLine(geo.Row, geo.Rows)
+		return nil, true
+	case inlinePrevThreadKey, inlineNextThreadKey:
+		step := 1
+		if k.String() == inlinePrevThreadKey {
+			step = -1
+		}
+		if len(m.currentThreads(m.diffKey)) == 0 {
+			return m.refreshThreads(), true
+		}
+		id, row, ok := v.nextThread(step)
+		if !ok {
+			return nil, true
+		}
+		cmd := v.jumpToRow(row - 1) // Leave the pinned file header above the thread.
+		v.threadFocus, v.threadRow = id, row
+		return cmd, true
+	case key.Enter:
+		if v.threadFocus != "" {
+			return m.showInlineEditor(diff.LineRange{}, v.threadFocus), true
+		}
+	}
+	return nil, false
+}

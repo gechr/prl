@@ -281,6 +281,9 @@ func (m *tuiModel) queueReviewEvents() tea.Cmd {
 	for key, scope := range changed {
 		m.pendingEvents[key] |= scope
 		m.prEventGen[key]++
+		if scope&eventReviews != 0 {
+			m.invalidateThreads(key)
+		}
 		if scope&eventNewHead != 0 {
 			m.invalidateDiffHead(key)
 		}
@@ -329,7 +332,11 @@ func (m *tuiModel) refreshOpenReview() tea.Cmd {
 		}
 	case tuiViewDiff:
 		if !m.diffLoading {
-			return tea.Batch(m.statusCmd(m.diffKey), m.refreshCachedDiff(m.diffKey))
+			return tea.Batch(
+				m.statusCmd(m.diffKey),
+				m.refreshCachedDiff(m.diffKey),
+				m.refreshThreads(),
+			)
 		}
 	case tuiViewList:
 	}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"bloomfx.dev/bloom/flex"
 	"github.com/gechr/clog"
@@ -195,12 +196,7 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 			Name:   valueCreated,
 			Header: "CREATED",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
-				var text string
-				if layout.compact {
-					text = p.theme.RenderTimeAgoCompact(row.CreatedAt, ctx.Ansi.Terminal())
-				} else {
-					text = p.theme.RenderTimeAgo(row.CreatedAt, ctx.Ansi.Terminal())
-				}
+				text := p.renderTimeAgo(row.CreatedAt, layout.compact, ctx.Ansi.Terminal())
 				return table.TimeCell(text, row.CreatedAt)
 			},
 		},
@@ -208,12 +204,7 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 			Name:   valueUpdated,
 			Header: "UPDATED",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
-				var text string
-				if layout.compact {
-					text = p.theme.RenderTimeAgoCompact(row.UpdatedAt, ctx.Ansi.Terminal())
-				} else {
-					text = p.theme.RenderTimeAgo(row.UpdatedAt, ctx.Ansi.Terminal())
-				}
+				text := p.renderTimeAgo(row.UpdatedAt, layout.compact, ctx.Ansi.Terminal())
 				return table.TimeCell(text, row.UpdatedAt)
 			},
 		},
@@ -225,6 +216,13 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 			},
 		},
 	}
+}
+
+func (p *prl) renderTimeAgo(stamp time.Time, compact, tty bool) string {
+	if compact {
+		return p.theme.RenderTimeAgoCompact(stamp, tty)
+	}
+	return p.theme.RenderTimeAgo(stamp, tty)
 }
 
 // defaultColumns returns the default column names for standard mode.
@@ -308,11 +306,15 @@ var columnWidthEstimateCompact = map[string]int{
 // Optional columns in the order they disappear as the terminal narrows.
 var collapsibleColumns = []string{valueCreated, valueUpdated, colTitle}
 
+func compactTimeAtWidth(width int) bool {
+	return width > 0 && width < compactTimeThreshold
+}
+
 func computeLayout(termWidth int, columns []string) tableLayout {
 	if termWidth <= 0 {
 		return tableLayout{}
 	}
-	compact := termWidth < compactTimeThreshold && hasTimeColumns(columns)
+	compact := compactTimeAtWidth(termWidth) && hasTimeColumns(columns)
 	tracks := make([]flex.Track, len(columns))
 	for i, name := range columns {
 		tracks[i] = flex.Fixed(estimatedColumnWidth(name, compact))

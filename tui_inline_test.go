@@ -1,0 +1,667 @@
+package main
+
+import (
+	"net/http"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"bloomfx.dev/bloom/anim"
+	tea "charm.land/bubbletea/v2"
+	"getsteep.dev/steep/reel"
+	"getsteep.dev/steep/reel/vt"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/diff"
+	"github.com/stretchr/testify/require"
+)
+
+func inlineDiffModel(t *testing.T, width int, theme string, transport roundTripFunc) tuiModel {
+	t.Helper()
+	m := nativeDiffModel(t, width, TUIDiffConfig{Theme: theme})
+	m.applyWindowSize(width, 24)
+	m.actions = testActionRunner(t, transport)
+	m.diffCache = map[prKey]diffFetchedMsg{
+		m.diffKey: {
+			key:       m.diffKey,
+			diff:      m.diff,
+			patch:     m.patch,
+			headSHA:   "revision-one",
+			fetchedAt: time.Now(),
+		},
+	}
+	m.syncDiffView()
+	return m
+}
+
+func TestInlineGutterAndComposerGeometry(t *testing.T) {
+	const width = 171
+	for _, theme := range []string{themeDark, themeLight} {
+		t.Run(theme, func(t *testing.T) {
+			m := inlineDiffModel(t, width, theme, func(req *http.Request) (*http.Response, error) {
+				return jsonResponse(req, http.StatusNotFound, "{}"), nil
+			})
+			h := newTUIHarness(t, m)
+			for _, target := range []struct {
+				text, side  string
+				left, right int
+			}{
+				{"new version", "R1", (width - 2) / 2, width - 3},
+				{"old version", "L1", 0, (width-2)/2 - 1},
+			} {
+				code := h.Locate(reel.Contains(target.text))
+				normal := cellStyle(h, code.Offset(-1, 0)).Bg
+				code.Hover().Wait("[+]")
+				badge := h.Locate(reel.Contains("[+]"))
+				want := m.diffConfig().options().Comment
+				for x := range 3 {
+					style := cellStyle(h, badge.Offset(x, 0))
+					requireScreenColor(t, style.Fg, want.GetForeground())
+					requireScreenColor(t, style.Bg, want.GetBackground())
+				}
+				require.Equal(t, normal, cellStyle(h, badge.Offset(3, 0)).Bg)
+				require.Equal(t, code.X, h.Locate(reel.Contains(target.text)).X)
+				badge.Offset(1, 0).LeftClick().Wait("sample.txt · " + target.side)
+				title := h.Locate(reel.Contains("sample.txt · " + target.side))
+				screen := h.Session().Screen().Cells
+				require.Equal(t, "╭", screen[title.Y][target.left].Content)
+				require.Equal(t, "╮", screen[title.Y][target.right].Content)
+				for x := target.left; x <= target.right; x++ {
+					requireScreenColor(
+						t,
+						screen[title.Y][x].Style.Bg,
+						m.diffConfig().options().Panel.GetBackground(),
+					)
+				}
+				body := h.Locate(reel.Contains("Write a comment"))
+				require.Equal(t, title.Y+2, body.Y)
+				require.Equal(t, title.X+1, body.X)
+				requireScreenColor(t, cellStyle(h, title).Fg, colorAccent)
+				cancel := h.Locate(reel.Contains(" Cancel ")).Offset(1, 0)
+				post := h.Locate(reel.Contains(" Comment ")).Offset(1, 0)
+				plain, focused := cellStyle(h, cancel), cellStyle(h, post)
+				requireScreenColor(t, focused.Bg, colorTitle)
+				cancel.Hover()
+				waitCellStyle(t, h, cancel, func(s reel.CellStyle) bool { return s == focused })
+				require.Equal(t, plain, cellStyle(h, post))
+				cancel.Offset(0, -1).Hover()
+				waitCellStyle(t, h, post, func(s reel.CellStyle) bool { return s == focused })
+				require.Equal(t, plain, cellStyle(h, cancel))
+				h.KeyEsc().WaitNot("Write a comment").Wait(target.text)
+			}
+		})
+	}
+}
+
+func TestInlineRangeDraftAndPost(t *testing.T) {
+	var posts atomic.Int32
+	submitted := make(chan string, 1)
+	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet {
+			return jsonResponse(req, http.StatusOK, `{"head":{"sha":"revision-one"}}`), nil
+		}
+		if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/comments") {
+			if posts.Add(1) == 1 {
+				return jsonResponse(req, http.StatusForbidden, `{"message":"Posting paused"}`), nil
+			}
+			submitted <- readBody(t, req.Body)
+			return jsonResponse(req, http.StatusCreated, "{}"), nil
+		}
+		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+	})
+	h := newTUIHarness(t, m)
+	right := h.Locate(reel.Contains("new version"))
+	last := right.Offset(-3, 3)
+	last.LeftDrag(right.Offset(-3, 0)).Wait("sample.txt · R1-R4")
+	h.Paste("First observation").Key("enter").Paste("Another line").Resize(85, 25).
+		Wait("Another line").Assert("sample.txt · R1-R4").
+		Key(inlinePostKey).Wait("Posting paused").
+		KeyEsc().
+		WaitNot("Another line").
+		Resize(170, 24).WaitFor(reel.Matches(regexp.MustCompile(`old version.*new version`)))
+	right = h.Locate(reel.Contains("new version"))
+	right.Offset(-3, 0).
+		LeftDrag(right.Offset(-3, 3)).
+		Wait("First observation").
+		Assert("Another line")
+	h.Key(inlinePostKey).Wait("Comment posted").WaitNot("First observation")
+	select {
+	case body := <-submitted:
+		require.JSONEq(
+			t,
+			`{"body":"First observation\nAnother line","commit_id":"revision-one","path":"sample.txt","line":4,"side":"RIGHT","start_line":1,"start_side":"RIGHT"}`,
+			body,
+		)
+	default:
+		t.Fatal("missing inline comment")
+	}
+	require.EqualValues(t, 2, posts.Load())
+}
+
+func TestInlineKeyboardAndReply(t *testing.T) {
+	replied := make(chan string, 1)
+	m := inlineDiffModel(t, 170, themeLight, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodPost &&
+			strings.HasSuffix(req.URL.Path, "/comments/93/replies") {
+			replied <- readBody(t, req.Body)
+			return jsonResponse(req, http.StatusCreated, "{}"), nil
+		}
+		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+	})
+	at := diff.Anchor{Path: "sample.txt", Line: 2}
+	m.threadCache = map[prKey]*threadCacheEntry{
+		m.diffKey: {
+			snapshot: &threadSnapshot{
+				head: "revision-one",
+				threads: []diff.Thread{
+					{
+						ID:       "thread-a",
+						Range:    diff.LineRange{Start: at, End: at},
+						CanReply: true,
+						RootID:   93,
+						Comments: []diff.Comment{
+							{
+								Author: "reader",
+								Body:   "**Earlier observation** about <em>weather</em>.",
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	m.syncDiffView()
+	h := newTUIHarness(t, m)
+	h.Key(inlineKey).Wait("extend").Key(inlineKey).WaitNot("extend").AssertNot("Write a comment")
+	h.Key(inlineKey).
+		Key("shift+down").
+		Key("enter").
+		Wait("sample.txt · R1-R2").
+		Key("i").Key("n").Key("k").Wait("ink").
+		KeyEsc().
+		Wait("Earlier observation about weather.").
+		AssertNot("**Earlier").AssertNot("<em>")
+	h.Key("]").Key("enter").Wait("Reply to sample.txt · R2")
+	h.Paste("Follow-up").Key(inlinePostKey).Wait("Comment posted")
+	select {
+	case body := <-replied:
+		require.JSONEq(t, `{"body":"Follow-up"}`, body)
+	default:
+		t.Fatal("missing reply")
+	}
+}
+
+func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
+	m := inlineDiffModel(t, 120, themeDark, func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+	})
+	hints := func(previous, next bool) {
+		t.Helper()
+		screen := ansi.Strip(m.View().Content)
+		require.Equal(t, previous, strings.Contains(screen, "[ previous thread"))
+		require.Equal(t, next, strings.Contains(screen, "] next thread"))
+	}
+	hints(false, false)
+	var threads []diff.Thread
+	for i, id := range []string{"first", "middle", "last"} {
+		at := diff.Anchor{Path: "sample.txt", Line: 5 + i*8}
+		threads = append(threads, diff.Thread{
+			ID: id, Range: diff.LineRange{Start: at, End: at}, CanReply: true,
+		})
+	}
+	m.threadCache = map[prKey]*threadCacheEntry{
+		m.diffKey: {snapshot: &threadSnapshot{head: "revision-one", threads: threads}},
+	}
+	m.syncDiffView()
+	v := m.diffView
+	v.animations = true
+	now := time.Unix(0, 0)
+	v.scrollMotion = anim.NewValue(0, anim.Duration(prSlideDuration), anim.Ease(anim.InOutQuad),
+		anim.Clock(func() time.Time { return now }))
+	hints(false, true)
+	m, _ = pressKey(t, m, "[")
+	require.Empty(t, v.threadFocus)
+	require.Zero(t, v.offset())
+
+	hint, ok := v.root.Frame().Rect(footerKeyPrefix + "]")
+	require.True(t, ok)
+	mouse := tea.Mouse{X: hint.Min.X, Y: hint.Min.Y, Button: tea.MouseLeft}
+	m, next := updateModel(t, m, tea.MouseClickMsg(mouse))
+	m, _ = updateModel(t, m, tea.MouseReleaseMsg(mouse))
+	require.Equal(t, "first", v.threadFocus)
+	hints(false, true)
+	require.NotNil(t, next)
+	frame := next()
+	now = now.Add(prSlideDuration / 2)
+	m, _ = updateModel(t, m, frame)
+	require.Positive(t, v.offset())
+	require.Less(t, v.offset(), v.threadRow-1)
+
+	m, _ = pressKey(t, m, "]")
+	require.Equal(t, "middle", v.threadFocus)
+	hints(true, true)
+	m, next = pressKey(t, m, "]")
+	require.Equal(t, "last", v.threadFocus)
+	hints(true, false)
+	m, _ = pressKey(t, m, "]")
+	m, _ = updateModel(t, m, tea.KeyReleaseMsg{Code: ']'})
+	require.Equal(t, "last", v.threadFocus)
+	require.True(t, v.scrollMotion.Animating())
+	require.NotNil(t, next)
+	frame = next()
+	now = now.Add(prSlideDuration)
+	m, _ = updateModel(t, m, frame)
+	require.False(t, v.scrollMotion.Animating())
+	geo := v.geometry()
+	require.Equal(t, min(v.threadRow-1, geo.TotalRows-geo.Rows), geo.Row)
+
+	v.animations = false
+	m, _ = pressKey(t, m, "[")
+	require.Equal(t, "middle", v.threadFocus)
+	require.Equal(t, v.threadRow-1, v.offset())
+	hints(true, true)
+	m, _ = pressKey(t, m, "[")
+	m, _ = pressKey(t, m, "[")
+	require.Equal(t, "first", v.threadFocus)
+	hints(false, true)
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
+	require.Empty(t, v.threadFocus)
+	m, _ = pressKey(t, m, "G")
+	hints(true, false)
+
+	v.animations = true
+	bottom := v.offset()
+	m, next = pressKey(t, m, "[")
+	require.Equal(t, "last", v.threadFocus)
+	require.NotNil(t, next)
+	frame = next()
+	now = now.Add(prSlideDuration / 2)
+	m, _ = updateModel(t, m, frame)
+	require.Less(t, v.offset(), bottom)
+	require.Greater(t, v.offset(), v.threadRow-1)
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.NotNil(t, m.inline)
+	require.Equal(t, "last", m.inline.target.thread)
+}
+
+func TestInlineRefusesChangedHead(t *testing.T) {
+	m := inlineDiffModel(t, 90, themeDark, func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, http.MethodGet, req.Method)
+		return jsonResponse(req, http.StatusOK, `{"head":{"sha":"revised-head"}}`), nil
+	})
+	a := diff.Anchor{Path: "sample.txt", Line: 1}
+	m.showInlineEditor(diff.LineRange{Start: a, End: a}, "")
+	m.updateInlineInput(tea.PasteMsg{Content: "Keep this draft"})
+	cmd := m.postInlineComment()
+	require.NotNil(t, cmd)
+	require.Nil(t, m.postInlineComment())
+	done, ok := cmd().(actionDoneMsg)
+	require.True(t, ok)
+	result, ok := done.msg.(inlinePostedMsg)
+	require.True(t, ok)
+	require.ErrorIs(t, result.err, errInlineHeadChanged)
+	m.finishInlinePost(result)
+	require.Equal(t, "Keep this draft", m.inline.input.Value())
+	require.Equal(t, errInlineHeadChanged.Error(), m.inline.err)
+}
+
+func TestInlineDragClaimsSelectionAndShowsRail(t *testing.T) {
+	const width = 172
+	for _, old := range []bool{false, true} {
+		m := inlineDiffModel(t, width, themeDark, func(req *http.Request) (*http.Response, error) {
+			return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		})
+		h := newTUIHarness(t, m)
+		word, railX := "new version", (width-2)/2
+		if old {
+			word, railX = "old version", 0
+		}
+		code := h.Locate(reel.Contains(word))
+		// Start with an ordinary text selection so the badge press must clear it.
+		code.LeftDrag(code.Offset(4, 0))
+		badge := code.Offset(-3, 0)
+		end := code.Offset(5, 1)
+		cfg := m.diffConfig().options()
+		rail := code.Offset(railX-code.X, 0)
+		lastRail := rail.Offset(0, 1)
+		unselected := cellStyle(h, lastRail)
+		h.Mouse(vt.MousePress, vt.MouseLeft, badge.X, badge.Y).
+			Mouse(vt.MouseMotion, vt.MouseLeft, end.X, end.Y)
+		waitCellStyle(t, h, lastRail, func(s reel.CellStyle) bool { return s.Fg != unselected.Fg })
+		for offset := range 2 {
+			requireScreenColor(
+				t,
+				cellStyle(h, rail.Offset(0, offset)).Fg,
+				cfg.Comment.GetBackground(),
+			)
+			requireScreenColor(
+				t,
+				cellStyle(h, code.Offset(5, offset)).Bg,
+				cfg.Selected.GetBackground(),
+			)
+		}
+		h.Mouse(vt.MouseRelease, vt.MouseLeft, end.X, end.Y).Wait("Write a comment")
+	}
+}
+
+func TestInlineSwitchDraftFromAnotherComposer(t *testing.T) {
+	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+	})
+	h := newTUIHarness(t, m)
+	n := h.Locate(reel.Contains("new version"))
+	n.Offset(-3, 0).LeftClick().Wait("sample.txt · R1").Paste("First draft")
+	context := h.Locate(reel.Contains("shared context"))
+	context.Offset(-3, 0).LeftClick().Wait("sample.txt · L2").Paste("Second draft")
+	h.KeyEsc().Wait("2 drafts")
+	marker := h.Locate(reel.Contains("new version")).Offset(-3, 0)
+	requireScreenColor(
+		t,
+		cellStyle(h, marker).Bg,
+		m.diffConfig().options().DraftMark.GetBackground(),
+	)
+	marker.LeftClick().Wait("First draft").AssertNot("Second draft")
+	h.KeyEsc().Wait("2 drafts").Key(inlineDraftKey).Wait("First draft")
+	h.KeyEsc().Wait("2 drafts").Key(inlineDraftKey).Wait("Second draft")
+}
+
+func TestInlineComposerResumesAfterDialog(t *testing.T) {
+	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+	})
+	a := diff.Anchor{Path: "sample.txt", Line: 1}
+	m.showInlineEditor(diff.LineRange{Start: a, End: a}, "")
+	m.updateInlineInput(tea.PasteMsg{Content: "unfinished"})
+	m.showInfo("Notice")
+	m.syncConfirmDialog()
+	h := newTUIHarness(t, m)
+	h.Wait("Notice").KeyEsc().WaitNot("Notice").Assert("unfinished").KeyEsc().Wait("1 draft")
+}
+
+func TestInlineUnifiedMixedRange(t *testing.T) {
+	posted := make(chan string, 1)
+	m := inlineDiffModel(t, 94, themeLight, func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodGet {
+			return jsonResponse(r, http.StatusOK, `{"head":{"sha":"revision-one"}}`), nil
+		}
+		posted <- readBody(t, r.Body)
+		return jsonResponse(r, http.StatusCreated, "{}"), nil
+	})
+	h := newTUIHarness(t, m)
+	first, last := h.Locate(reel.Contains("old version")), h.Locate(reel.Contains("new version"))
+	last.Offset(-3, 0).LeftDrag(first.Offset(-3, 0)).Wait("sample.txt · L1-R1")
+	h.Paste("Compare these lines").
+		KeyEsc().
+		Wait("1 draft").
+		Key(inlineDraftKey).
+		Wait("Compare these lines")
+	h.Key(inlinePostKey).Wait("Comment posted")
+	require.JSONEq(
+		t,
+		`{"body":"Compare these lines","commit_id":"revision-one","path":"sample.txt","line":1,"side":"RIGHT","start_line":1,"start_side":"LEFT"}`,
+		<-posted,
+	)
+}
+
+func TestInlineConversationMarkdownReflows(t *testing.T) {
+	m := inlineDiffModel(t, 170, themeDark, func(r *http.Request) (*http.Response, error) {
+		return jsonResponse(r, http.StatusNotFound, "{}"), nil
+	})
+	at := diff.Anchor{Path: "sample.txt", Line: 1}
+	m.threadCache = map[prKey]*threadCacheEntry{
+		m.diffKey: {snapshot: &threadSnapshot{head: "revision-one", threads: []diff.Thread{
+			{
+				ID:    "thread-weather",
+				Range: diff.LineRange{Start: at, End: at},
+				Comments: []diff.Comment{
+					{
+						Author: "reader",
+						Body:   "**Weekend plans**\n\n- Outside <em>weather</em> [forecast](https://example.org/forecast).\n\n~~~python\nsky = 3\n~~~",
+					},
+				},
+			},
+		}}},
+	}
+	m.syncDiffView()
+	h := newTUIHarness(t, m)
+	for _, w := range []int{170, 88} {
+		h.Resize(w, 24).
+			Wait("Weekend plans").
+			Assert("• Outside weather forecast.").
+			AssertNot("example.org").
+			AssertNot("**Weekend").
+			AssertNot("<em>")
+		code := h.Locate(reel.Contains("sky = 3"))
+		edge := h.Locate(reel.Contains("╭─ python "))
+		require.Equal(t, edge.Y+1, code.Y)
+		require.NotZero(t, cellStyle(h, edge).Attrs&vt.AttrFaint)
+		require.NotEqual(t, cellStyle(h, code).Fg, cellStyle(h, code.Offset(6, 0)).Fg)
+		link := h.Locate(reel.Contains("forecast"))
+		require.Equal(
+			t,
+			"https://example.org/forecast",
+			h.Session().Screen().Cells[link.Y][link.X].Link.URL,
+		)
+		title := h.Locate(reel.Contains("Weekend plans"))
+		require.NotZero(t, cellStyle(h, title).Attrs&vt.AttrBold)
+		if w == 170 {
+			require.Greater(t, title.X, w/2)
+		} else {
+			require.Less(t, title.X, w/2)
+		}
+	}
+}
+
+func TestInlineThreadPresentation(t *testing.T) {
+	resetPluginCacheForTest(t)
+	plugin := writeExecutable(
+		t,
+		t.TempDir(),
+		"prl-plugin-people",
+		"#!/bin/sh\nprintf 'reader\\tRiver Finch\\n'\n",
+	)
+	resolver := NewAuthorResolver(&Config{Plugin: plugin})
+	for _, tc := range []struct {
+		theme string
+		width int
+		icons IconMode
+	}{{themeDark, 170, IconNerd}, {themeLight, 90, IconUnicode}} {
+		t.Run(tc.theme, func(t *testing.T) {
+			previous := activeIcons
+			useIcons(iconsFor(tc.icons))
+			t.Cleanup(func() { useIcons(previous) })
+			m := inlineDiffModel(
+				t,
+				tc.width,
+				tc.theme,
+				func(req *http.Request) (*http.Response, error) {
+					return jsonResponse(req, http.StatusNotFound, "{}"), nil
+				},
+			)
+			m.resolver = resolver
+			m.tty = true
+			at := diff.Anchor{Path: "sample.txt", Line: 1}
+			lines := diff.LineRange{Start: at, End: at}
+			const firstURL = "https://example.org/reviews/1"
+			const secondURL = "https://example.org/reviews/2"
+			firstAt := time.Now().Add(-37 * time.Minute)
+			secondAt := time.Now().Add(-9 * time.Hour)
+			m.threadCache = map[prKey]*threadCacheEntry{
+				m.diffKey: {snapshot: &threadSnapshot{head: "revision-one", threads: []diff.Thread{
+					{ID: "first", Range: lines, RootID: 8, CanReply: true, Comments: []diff.Comment{
+						{
+							Author:    "reader",
+							Body:      "One observation",
+							URL:       firstURL,
+							CreatedAt: firstAt,
+						},
+					}},
+					{ID: "second", Range: lines, Resolved: true, Comments: []diff.Comment{
+						{
+							Author:    "visitor",
+							Body:      "Another observation",
+							URL:       secondURL,
+							CreatedAt: secondAt,
+						},
+					}},
+				}}},
+			}
+			m.syncDiffView()
+			h := newTUIHarness(t, m)
+			h.Wait("Another observation")
+			name := h.Locate(reel.Contains("River Finch (reader)"))
+			login := h.Locate(reel.Contains("(reader)"))
+			visitor := h.Locate(reel.Contains("@visitor"))
+			body := h.Locate(reel.Contains("One observation"))
+			reply := h.Locate(reel.Contains("Reply"))
+			next := h.Locate(reel.Contains("· resolved"))
+			palette := m.diffConfig().options()
+			screen := h.Session().Screen().Cells
+			require.Equal(t, name.Y+2, body.Y)
+			require.Equal(t, body.Y+2, reply.Y)
+			require.Equal(t, reply.Y+2, next.Y)
+			for _, x := range []int{name.X, next.X - 2, next.X + 2} {
+				require.NotZero(t, screen[next.Y][x].Style.Attrs&vt.AttrBold)
+				requireScreenColor(
+					t,
+					screen[next.Y][x].Style.Fg,
+					palette.ThreadTitle.GetForeground(),
+				)
+				requireScreenColor(
+					t,
+					screen[next.Y][x].Style.Bg,
+					palette.ThreadPanel.GetBackground(),
+				)
+			}
+			require.NotEqual(t, screen[next.Y][name.X].Style.Fg, screen[next.Y][name.X-2].Style.Fg)
+			require.Equal(t, "╭", screen[name.Y-2][name.X-2].Content)
+			for _, y := range []int{name.Y - 1, name.Y + 1, reply.Y - 1} {
+				require.Equal(t, "│", screen[y][name.X-2].Content)
+				requireScreenColor(t, screen[y][name.X-2].Style.Fg, colorAccent)
+				require.Empty(t, strings.TrimSpace(screen[y][name.X].Content))
+			}
+			require.Equal(t, "─", screen[name.Y-2][tc.width-4].Content)
+			require.Equal(t, "─", screen[reply.Y][name.X-1].Content)
+			require.Equal(t, " ", screen[reply.Y][tc.width-4].Content)
+			rightCap := m.reviewWidthMethod().StringWidth(activeIcons.PillRight)
+			require.Equal(t, tc.width-3, reply.X+len("Reply")+2+rightCap)
+			for _, y := range []int{name.Y - 2, reply.Y} {
+				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, colorAccent)
+				require.Empty(t, screen[y][tc.width-3].Link.URL)
+			}
+			require.Equal(t, "╮", screen[name.Y-2][tc.width-3].Content)
+			require.Equal(t, "╯", screen[reply.Y][tc.width-3].Content)
+			end := h.Locate(reel.Contains("Another observation")).Y + 1
+			require.Equal(t, "╰", screen[end][name.X-2].Content)
+			require.Equal(t, "╯", screen[end][tc.width-3].Content)
+			for y := name.Y - 1; y < reply.Y; y++ {
+				require.Equal(t, "│", screen[y][tc.width-3].Content)
+				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, colorAccent)
+				requireScreenColor(
+					t,
+					screen[y][tc.width-3].Style.Bg,
+					palette.ThreadPanel.GetBackground(),
+				)
+			}
+			require.Equal(t, "╰", screen[reply.Y][name.X-2].Content)
+			requireScreenColor(t, screen[reply.Y][name.X-2].Style.Fg, colorAccent)
+			requireScreenColor(
+				t,
+				screen[name.Y][name.X-2].Style.Bg,
+				palette.ThreadPanel.GetBackground(),
+			)
+			for _, x := range []int{name.X - 2, name.X - 1, tc.width - 4, tc.width - 3} {
+				require.Empty(t, screen[name.Y][x].Link.URL)
+			}
+			requireScreenColor(t, cellStyle(h, body).Bg, palette.ThreadPanel.GetBackground())
+			authorStyle := m.p.authorStyle(buildAuthorModel("reader", resolver))
+			nameStyle := screen[name.Y][name.X].Style
+			requireScreenColor(t, nameStyle.Fg, authorStyle.GetForeground())
+			requireScreenColor(t, cellStyle(h, login).Fg, authorStyle.GetForeground())
+			require.NotZero(t, nameStyle.Attrs&vt.AttrBold)
+			require.Zero(t, cellStyle(h, login).Attrs&vt.AttrBold)
+			require.Empty(t, screen[name.Y][name.X].Link.URL)
+			require.Empty(t, screen[login.Y][login.X].Link.URL)
+			require.Empty(t, screen[visitor.Y][visitor.X].Link.URL)
+			for _, comment := range []struct {
+				row   int
+				stamp time.Time
+				url   string
+			}{{name.Y, firstAt, firstURL}, {visitor.Y, secondAt, secondURL}} {
+				compact := compactTimeAtWidth(tc.width - m.listPrefixWidth())
+				stampText := m.p.renderTimeAgo(comment.stamp, compact, false)
+				stamp := h.Locate(reel.Contains(stampText))
+				require.Equal(t, comment.row, stamp.Y)
+				require.Equal(t, screen[stamp.Y][name.X].Style.Fg, cellStyle(h, stamp).Fg)
+				require.Zero(t, cellStyle(h, stamp).Attrs&vt.AttrBold)
+				require.Equal(t, tc.width-4, stamp.X+len(stampText))
+				for x := stamp.X; x < stamp.X+len(stampText); x++ {
+					require.Equal(t, comment.url, screen[stamp.Y][x].Link.URL)
+				}
+				require.Empty(t, screen[stamp.Y][stamp.X-1].Link.URL)
+			}
+			require.NotEqual(t, nameStyle.Bg, cellStyle(h, body).Bg)
+			require.NotEqual(t, nameStyle.Bg, cellStyle(h, visitor).Bg)
+			for x := name.X - 1; x < tc.width-3; x++ {
+				require.Equal(t, nameStyle.Bg, screen[name.Y][x].Style.Bg, "author column %d", x)
+			}
+			require.Empty(t, screen[name.Y][tc.width-3].Link.URL)
+			require.Empty(t, strings.TrimSpace(screen[reply.Y+1][name.X-2].Content))
+			normal := cellStyle(h, reply)
+			requireScreenColor(t, normal.Bg, colorTitle)
+			reply.Hover()
+			waitCellStyle(t, h, reply, func(s reel.CellStyle) bool { return s.Bg != normal.Bg })
+			requireScreenColor(t, cellStyle(h, reply).Bg, colorAccent)
+			reply.Offset(-14, 0).LeftClick()
+			waitCellStyle(t, h, reply, func(s reel.CellStyle) bool { return s.Bg == normal.Bg })
+			h.AssertNot("Write a reply")
+			edge := reply.Offset(-1, 0)
+			if tc.icons == IconNerd {
+				h.Assert(iconsNerd.PillLeft + " Reply " + iconsNerd.PillRight)
+				edge = reply.Offset(-2, 0)
+			}
+			edge.LeftClick().Wait("Write a reply")
+			divider := h.Locate(reel.Contains("Reply to sample.txt · R1"))
+			lastBody := h.Locate(reel.Contains("One observation"))
+			screen = h.Session().Screen().Cells
+			require.Equal(t, lastBody.Y+1, divider.Y)
+			require.Equal(t, "├", screen[divider.Y][name.X-2].Content)
+			require.Equal(t, "┤", screen[divider.Y][tc.width-3].Content)
+			requireScreenColor(
+				t,
+				screen[divider.Y][divider.X].Style.Bg,
+				palette.ThreadPanel.GetBackground(),
+			)
+			requireScreenColor(
+				t,
+				screen[divider.Y+1][name.X].Style.Bg,
+				palette.ThreadPanel.GetBackground(),
+			)
+			require.Equal(t, "╯", screen[divider.Y+inlineEditorHeight-1][tc.width-3].Content)
+			h.KeyEsc().WaitNot("Write a reply").Wait("Reply")
+		})
+	}
+}
+
+func TestInlineReplyClosesThreadOnShortTerminal(t *testing.T) {
+	m := inlineDiffModel(t, 170, themeDark, func(r *http.Request) (*http.Response, error) {
+		return jsonResponse(r, http.StatusNotFound, "{}"), nil
+	})
+	at := diff.Anchor{Path: "sample.txt", Line: 1}
+	lines := diff.LineRange{Start: at, End: at}
+	m.threadCache = map[prKey]*threadCacheEntry{
+		m.diffKey: {snapshot: &threadSnapshot{head: "revision-one", threads: []diff.Thread{{
+			ID: "latest", Range: lines, RootID: 5, CanReply: true,
+			Comments: []diff.Comment{{Author: "reader", Body: "A small detail."}},
+		}}}},
+	}
+	m.applyWindowSize(170, 9)
+	m.showInlineEditor(lines, "latest")
+	h := newTUIHarness(t, m)
+	h.Wait("A small detail.")
+	field := h.Locate(reel.Contains("Write a reply"))
+	screen := h.Session().Screen().Cells
+	require.Equal(t, "╰", screen[field.Y-1][field.X].Content)
+	require.Equal(t, "╯", screen[field.Y-1][m.width-diffScrollbarGap-tuiScrollbarWidth-1].Content)
+}

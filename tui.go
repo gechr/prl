@@ -26,11 +26,11 @@ import (
 	"github.com/gechr/primer/flash"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/layout"
-	"github.com/gechr/primer/render"
 	"github.com/gechr/primer/scrollbar"
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/markdown"
 	xansi "github.com/gechr/x/ansi"
 	"github.com/gechr/x/human"
 	xslices "github.com/gechr/x/slices"
@@ -520,6 +520,14 @@ type tuiModel struct {
 	diffStatus     map[prKey]reviewStamp
 	diffInFlight   prKeys // diff fetches not yet returned
 
+	inline          *inlineComposer
+	inlineDrafts    map[inlineTarget]inlineDraft
+	inlineDraftGen  int
+	lastInlineDraft inlineTarget
+	draftDir        string
+	reanchorDrafts  map[prKey]inlineTarget
+	threadCache     map[prKey]*threadCacheEntry
+
 	// Empty overlay dismissed (esc to dismiss, then esc again to quit).
 	dismissedEmpty bool
 
@@ -883,6 +891,7 @@ func (m *tuiModel) stopDetailRefresh(clearKey bool) {
 
 // clearDiffState ends navigation. In-flight reads can still populate the cache.
 func (m *tuiModel) clearDiffState() {
+	m.closeInlineEditor(true)
 	m.diffQueue = nil
 	m.diffHistory = nil
 	m.diffAwaitFrom = 0
@@ -989,27 +998,27 @@ func (m *tuiModel) exitDiffView() tea.Cmd {
 // Update runs the real update, then reconciles the dialog stack so a dialog
 // set up (or cleared) anywhere opens or closes before the next View.
 func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch e := msg.(type) {
-	case anim.FrameMsg:
+	if e, ok := msg.(anim.FrameMsg); ok {
 		cmd := m.slide.progress.Update(msg)
 		if !m.slide.progress.Animating() {
 			m.slide = prSlide{}
 		}
-		return m, tea.Batch(cmd, m.diffView.updateFileScroll(e))
-	case tea.MouseMotionMsg:
-		if e.Button != tea.MouseNone {
-			m.stopNavigationMotion()
-		}
-	case tea.KeyMsg, tea.MouseMsg, scrollwheel.Msg[wheelTarget], tea.WindowSizeMsg, tea.BlurMsg:
-		m.stopNavigationMotion()
+		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e))
 	}
+	m.interruptNavigation(msg)
 	previousState, previousKind := m.programStatus()
 	reader := m.activeReviewViewport()
 	var inputCmd tea.Cmd
 	switch {
 	case reader != nil:
 		if mouse, ok := msg.(tea.MouseMsg); ok && reader.projection != nil {
+			if cmd, handled := m.inlineMouse(reader, mouse); handled {
+				return m, cmd
+			}
 			reader.projection.TrackSelection(reader.root.Frame(), reviewBodyID, mouse)
+		}
+		if _, blur := msg.(tea.BlurMsg); blur && reader.projection != nil {
+			reader.projection.ClearComment()
 		}
 		inputCmd = reader.pointer.update(reader.root, msg)
 		if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == key.CtrlC {
@@ -1104,6 +1113,13 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyPressMsg, tea.WindowSizeMsg:
 		m.showPresetHover = false
+	}
+	if m.inline != nil && m.view == tuiViewDiff && !m.confirmUsesDialog() && m.help == nil {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.PasteMsg:
+			cmd := m.updateInlineInput(msg)
+			return m, cmd
+		}
 	}
 	if keyMsg, ok := msg.(tea.KeyMsg); ok &&
 		(keyMsg.String() == key.CtrlC || keyMsg.String() == key.CtrlD) &&
@@ -1302,6 +1318,34 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash.Clear(msg)
 		return m, nil
 
+	case inlinePostedMsg:
+		cmd := m.finishInlinePost(msg)
+		return m, cmd
+	case inlineThreadsMsg:
+		cmd := m.receiveThreads(msg)
+		return m, cmd
+	case inlinePasteMsg:
+		if m.inline == msg.editor && !m.inline.sending {
+			cmd := m.updateInlineInput(msg.msg)
+			return m, cmd
+		}
+		return m, nil
+	case inlineReplyMsg:
+		if m.view == tuiViewDiff && m.diffKey == msg.key && !m.confirmUsesDialog() {
+			cmd := m.showInlineEditor(diff.LineRange{}, msg.thread)
+			return m, cmd
+		}
+		return m, nil
+	case inlineButtonMsg:
+		if m.inline != msg.editor || m.inline.sending || m.confirmUsesDialog() || m.help != nil {
+			return m, nil
+		}
+		if msg.post {
+			cmd := m.postInlineComment()
+			return m, cmd
+		}
+		cmd := m.dismissInlineEditor(false)
+		return m, cmd
 	case diffFetchedMsg:
 		return m.handleDiffFetched(msg)
 
@@ -1440,7 +1484,8 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.view == tuiViewList {
 			return m, m.refreshOrReschedule()
 		}
-		return m, nil
+		cmd := m.refreshThreads()
+		return m, cmd
 
 	case refreshTickMsg:
 		if !m.autoRefresh || m.view != tuiViewList || msg.id != m.refreshID || m.refreshing {
@@ -2407,6 +2452,7 @@ func (m *tuiModel) applyWindowSize(width, height int) {
 	}
 	if m.view == tuiViewDiff {
 		m.syncDiffView()
+		m.revealInlineEditor()
 	}
 	if m.view == tuiViewDetail && len(m.detailLines) > 0 {
 		m.detailLines = m.renderDetailContent()
@@ -2541,7 +2587,14 @@ func (m tuiModel) renderDetailContent() []string {
 	// Body (rendered as markdown via glamour).
 	if m.detail.Body != "" {
 		lines = append(lines, headerStyle.Render("Description"))
-		lines = append(lines, m.renderMarkdown(m.detail.Body)...)
+		lines = append(
+			lines,
+			markdown.Lines(
+				string(m.detailKey),
+				m.detail.Body,
+				m.width-tuiScrollbarWidth,
+				paletteIsLight,
+			)...)
 	} else {
 		lines = append(lines, styleDim.Render("No description provided."))
 	}
@@ -2563,12 +2616,16 @@ func (m tuiModel) renderDetailContent() []string {
 			default:
 				prefix = styleYellow.Bold(true).Render("M")
 			}
-			stat := styleAdd.Render("+"+human.FormatNumber(int64(f.Additions), ",")) +
-				" " + styleDelete.Render("-"+human.FormatNumber(int64(f.Deletions), ","))
-			lines = append(
-				lines,
-				fmt.Sprintf("%s%s %s  %s", detailIndent, prefix, f.Filename, stat),
-			)
+			line := detailIndent + prefix + " " + f.Filename
+			if stat := diff.LineStats(
+				int64(f.Additions),
+				int64(f.Deletions),
+				styleAdd,
+				styleDelete,
+			); stat != "" {
+				line += "  " + stat
+			}
+			lines = append(lines, line)
 		}
 		lines = append(lines, "")
 	}
@@ -2666,34 +2723,7 @@ func statusPrefix(glyph string) string {
 	return glyph + " "
 }
 
-const (
-	detailIndent     = "  "
-	defaultTermWidth = 80
-)
-
-func (m tuiModel) renderMarkdown(body string) []string {
-	width := m.width
-	if width <= 0 {
-		width = defaultTermWidth
-	}
-	rendered := render.Markdown(body, width, markdownStyle())
-	if rendered == "" {
-		return m.plainBodyLines(body)
-	}
-	var lines []string
-	for line := range strings.SplitSeq(rendered, nl) {
-		lines = append(lines, line)
-	}
-	return lines
-}
-
-func (m tuiModel) plainBodyLines(body string) []string {
-	var lines []string
-	for line := range strings.SplitSeq(body, nl) {
-		lines = append(lines, detailIndent+line)
-	}
-	return lines
-}
+const detailIndent = "  "
 
 // isRowHidden reports whether the row at idx is excluded from the list:
 // hidden while a refresh catches up, or outside the active filters.
@@ -2826,7 +2856,7 @@ func renderEstimatedHeader(
 	for i, col := range cols {
 		colNames[i] = col.Name
 	}
-	compact := termWidth > 0 && termWidth < compactTimeThreshold && hasTimeColumns(colNames)
+	compact := compactTimeAtWidth(termWidth) && hasTimeColumns(colNames)
 	sampleWidths := make([]int, len(cols))
 	for i, col := range cols {
 		sampleWidths[i] = estimatedColumnWidth(col.Name, compact)
@@ -2958,8 +2988,36 @@ func (m tuiModel) listHelpPairs() []key.Hint {
 }
 
 func (m tuiModel) diffHelpPairs() []key.Hint {
+	if m.inline != nil {
+		return []key.Hint{{Key: inlinePostKey, Desc: "post"}, {Key: key.Esc, Desc: "keep draft"}}
+	}
+	if m.diffView != nil && m.diffView.projection != nil &&
+		m.diffView.projection.KeyboardComment() {
+		hints := []key.Hint{
+			{Key: key.ArrowsVertical, Desc: "line"},
+			{Key: "shift+↑/↓", Desc: "extend"},
+		}
+		if m.diffView.projection.Split {
+			hints = append(hints, key.Hint{Key: "←/→", Desc: "side"})
+		}
+		return append(
+			hints,
+			key.Hint{Key: key.Enter, Desc: "write"},
+			key.Hint{Key: inlineKey, Desc: "cancel"},
+		)
+	}
 	pairs := []key.Hint{
 		{Key: key.ArrowsVertical, Desc: tuiHelpScroll},
+	}
+	if m.inlineAvailable() {
+		pairs = append(pairs, key.Hint{Key: inlineKey, Desc: "inline comment"})
+		if n := len(m.draftTargets(m.diffKey)); n > 0 {
+			pairs = append(
+				pairs,
+				key.Hint{Key: inlineDraftKey, Desc: human.Pluralize(n, "draft", "drafts")},
+			)
+		}
+		pairs = m.appendThreadHints(pairs)
 	}
 	ctx, _ := m.actionContextForKey(m.diffKey)
 	actionable := ctx.actionable
@@ -3492,6 +3550,9 @@ func runTui(
 		metadataCache:   r.cache,
 	}
 
+	if draftErr := model.loadInlineDrafts(login); draftErr != nil {
+		warnStateSaveErr(draftErr, "inline drafts")
+	}
 	model.replaceListItems(r.items)
 	model.eventStreams = newEventStreams(cfg.Features.EventStreams, clients.events)
 	defer model.eventStreams.close()

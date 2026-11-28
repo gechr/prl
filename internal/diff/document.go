@@ -21,14 +21,15 @@ import (
 
 // Anchor identifies one side of a line in the patch. Line zero is a header or spacer.
 type Anchor struct {
-	Path string
-	Line int
-	Old  bool
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Old  bool   `json:"old,omitempty"`
 }
 
 type sourceLine struct {
 	Anchor
 
+	hunk      int
 	oldLine   int // old coordinate of a context line in unified view
 	Text      string
 	Sign      byte
@@ -40,11 +41,13 @@ type sourceLine struct {
 const missingNewline = `\ No newline at end of file`
 
 type block struct {
-	left, right        []*sourceLine
-	meta, counts, mode string
-	id                 int
-	gap                bool
-	newFile            bool
+	left, right    []*sourceLine
+	meta, mode     string
+	added, removed int64
+	filePath       string
+	id             int
+	gap            bool
+	newFile        bool
 }
 
 type Document struct {
@@ -90,17 +93,13 @@ func Parse(raw, syntaxTheme string, fileLink func(string) string) *Document {
 		stat := f.Stat()
 		d.nextID++
 		d.blocks = append(d.blocks, block{
-			id:      d.nextID,
-			meta:    title,
-			mode:    mode,
-			newFile: oldName == "",
-			counts: "+" + xhuman.FormatNumber(
-				int64(stat.Added)+int64(stat.Changed),
-				",",
-			) + " -" + xhuman.FormatNumber(
-				int64(stat.Deleted)+int64(stat.Changed),
-				",",
-			),
+			id:       d.nextID,
+			meta:     title,
+			filePath: name,
+			mode:     mode,
+			newFile:  oldName == "",
+			added:    int64(stat.Added) + int64(stat.Changed),
+			removed:  int64(stat.Deleted) + int64(stat.Changed),
 		})
 		for _, meta := range metadata {
 			d.header(meta)
@@ -179,6 +178,35 @@ func clean(s string) string {
 	}, ansi.Strip(s))
 }
 
+// ReviewRange anchors unchanged context on the right, including when its old
+// coordinate was selected in the left pane. Deleted lines keep their old side.
+func (d *Document) ReviewRange(lines LineRange) (LineRange, bool) {
+	first, start := d.reviewLine(lines.Start)
+	last, end := d.reviewLine(lines.End)
+	if first == nil || last == nil || first.hunk != last.hunk || first.ID > last.ID {
+		return LineRange{}, false
+	}
+	return LineRange{Start: start, End: end}, true
+}
+
+func (d *Document) reviewLine(a Anchor) (*sourceLine, Anchor) {
+	for _, b := range d.blocks {
+		side := b.right
+		if a.Old {
+			side = b.left
+		}
+		for _, line := range side {
+			if line.Anchor == a {
+				if a.Old && line.Sign == ' ' {
+					return line, b.right[0].Anchor
+				}
+				return line, a
+			}
+		}
+	}
+	return nil, Anchor{}
+}
+
 func (d *Document) header(text string) {
 	d.nextID++
 	d.blocks = append(d.blocks, block{id: d.nextID, meta: text})
@@ -193,6 +221,7 @@ func (d *Document) hunk(name string, h *patch.Hunk, style *chroma.Style, wholeNe
 	if !wholeNewFile {
 		d.header(clean(title))
 	}
+	hunkID := d.nextID + 1
 	oldLine, newLine := int(h.OrigStartLine), int(h.NewStartLine)
 	var changes block
 	var left, right []*sourceLine
@@ -225,7 +254,7 @@ func (d *Document) hunk(name string, h *patch.Hunk, style *chroma.Style, wholeNe
 		}
 		lastSign = s[0]
 		d.nextID++
-		cell := sourceLine{Text: clean(s[1:]), ID: d.nextID, Sign: s[0], Path: name}
+		cell := sourceLine{hunk: hunkID, Text: clean(s[1:]), ID: d.nextID, Sign: s[0], Path: name}
 		switch cell.Sign {
 		case ' ', '-':
 			cell.Old, cell.Line = true, oldLine

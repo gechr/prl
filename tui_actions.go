@@ -1186,6 +1186,9 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if cmd, handled := m.inlineDiffKey(msg); handled {
+		return m, cmd
+	}
 	if result, cmd, handled := m.handleViewAction(msg); handled {
 		return result, cmd
 	}

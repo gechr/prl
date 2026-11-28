@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"image"
 	"strings"
 
@@ -357,12 +358,13 @@ func (m tuiModel) updateConfirmButtons(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.confirmDismiss()
 			}
 		case key.Enter:
-			if _, handled := s.focus.Update(k, s.root.Frame()); !handled {
-				// The frame may not have been drawn yet.
-				d.pressed = s.focus.Current()
-			}
+			d.pressed = cmp.Or(d.hovered, s.focus.Current())
 		case key.Left, "h", key.ShiftTab, key.Right, "l", key.Tab:
-			// Both directions wrap in a two-button row.
+			// Advance from the visible choice, then give control back to the keyboard.
+			if d.hovered != "" {
+				s.focus.Set(d.hovered)
+				d.hovered = ""
+			}
 			if s.focus.Next(s.root.Frame()) {
 				break
 			}

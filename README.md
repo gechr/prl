@@ -208,6 +208,8 @@ For flags that accept a GitHub user, `copilot` is an alias for `copilot-pull-req
 - When the PR list overflows, click or drag its scrollbar to browse the filtered rows.
 - Diffs show the old and new code side by side when the body is at least 160 columns wide. Resizing to a narrower terminal switches to a unified diff. Set `tui.diff.layout` to `split` or `unified` to pin a layout, or change `tui.diff.split_min_width` to move the breakpoint. Set `tui.diff.theme` to `light`, `dark`, or `auto` (terminal background) to choose a theme for the diff alone. When omitted, the diff follows `--theme`, which defaults to the terminal background.
 - The current filename stays at the top as you scroll through a diff. Click a file header to jump to its start. To pan across long lines with the horizontal scrollbar, set `tui.diff.word_wrap: false`.
+- In the diff, hover over a code line and click the blue `[+]` to comment. Drag from it to select a range in the same hunk. Press `i` to toggle line selection. Use the arrows to choose a line or side, hold Shift with Up or Down to extend the range, then press Enter to write.
+- Review conversations appear beneath their lines. File-level and outdated conversations appear under the file header, or after the diff if the file is absent. Each comment's timestamp links to it on GitHub. Use `[` and `]` to jump to the previous or next thread. The footer shows which directions are available. Press Enter on a focused thread or click **Reply** to respond. `Ctrl+s` posts immediately. Drafts save automatically to local state and survive restarts. Esc keeps the draft at its lines. Click its pink `[+]` or press `I` to resume. **Cancel** discards the active draft. With event streams enabled, incoming reviews refresh the conversation.
 - In a diff or detail view, drag to select text. Hold the pointer above or below the content to keep scrolling, then press `Ctrl+c` to copy the selection.
 - `a`: approve, or unapprove your own approval. Unapprove opens a reason editor prefilled with "Approval withdrawn by reviewer." In diff view, approving advances to the next PR.
 - `Alt+a`: approve or unapprove without confirmation, using the default reason.
@@ -321,7 +323,7 @@ tui:
       removed_bg: "#f9e4e6"
 
   animations:
-    enabled: true # Set to false for instant PR navigation and file-header jumps.
+    enabled: true # Set to false for instant PR, file-header, and thread navigation.
   refresh:
     enabled: true
   review:

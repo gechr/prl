@@ -8,6 +8,8 @@ import (
 	"bloomfx.dev/bloom/anim"
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/primer/key"
+	"github.com/gechr/primer/scrollwheel"
 )
 
 const prSlideDuration = 200 * time.Millisecond
@@ -22,10 +24,39 @@ func navigationMotion() anim.Value {
 	return anim.NewValue(0, anim.Duration(prSlideDuration), anim.Ease(anim.InOutQuad))
 }
 
-func (m *tuiModel) stopNavigationMotion() {
+func (m *tuiModel) interruptNavigation(msg tea.Msg) {
+	v := m.diffView
+	jumping := v != nil && v.scrollMotion.Animating()
+	if !jumping && !m.slide.progress.Animating() {
+		return
+	}
+	var binding string
+	switch e := msg.(type) {
+	case tea.KeyPressMsg:
+		binding = e.String()
+	case tea.MouseClickMsg:
+		if e.Button == tea.MouseLeft {
+			binding, _ = m.footerKeyAt(e.X, e.Y)
+		}
+	case tea.MouseMotionMsg:
+		if e.Button == tea.MouseNone {
+			return
+		}
+	case tea.MouseWheelMsg, scrollwheel.Msg[wheelTarget], tea.WindowSizeMsg, tea.BlurMsg:
+	default:
+		return
+	}
 	m.slide = prSlide{}
-	if v := m.diffView; v != nil && v.fileScroll.Animating() {
-		v.fileScroll.Set(v.fileScroll.Float())
+	if jumping {
+		// A second jump or an immediate reply acts on the selected thread mid-scroll.
+		if v.threadFocus != "" {
+			switch binding {
+			case inlinePrevThreadKey, inlineNextThreadKey, key.Enter:
+				return
+			}
+			v.threadFocus = ""
+		}
+		v.scrollMotion.Set(v.scrollMotion.Float())
 	}
 }
 

@@ -286,7 +286,7 @@ func TestNativeDiffNewFileHeading(t *testing.T) {
 	h := newTUIHarness(t, m)
 	name := h.Locate(reel.Contains("sample.txt"))
 	marker := h.Locate(reel.Contains("(new)"))
-	stats := h.Locate(reel.Contains("+1 -0"))
+	stats := h.Locate(reel.Contains("+1"))
 	require.NotZero(t, cellStyle(h, name).Attrs&vt.AttrBold)
 	require.Zero(t, cellStyle(h, name).Attrs&vt.AttrItalic)
 	require.NotZero(t, cellStyle(h, marker).Attrs&vt.AttrItalic)
@@ -448,4 +448,44 @@ func TestNativeDiffCopyAfterScrollingSelection(t *testing.T) {
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		assert.Equal(c, "line 00\nline 01\nline 02", h.Clipboard().Text)
 	}, steep.DefaultTimeout, 10*time.Millisecond)
+}
+
+func TestNativeDiffEmptyPaneBackground(t *testing.T) {
+	const width = 170
+	const patch = "diff --git a/fresh.txt b/fresh.txt\nnew file mode 100644\n--- /dev/null\n+++ b/fresh.txt\n@@ -0,0 +1 @@\n+arrival\n" +
+		"diff --git a/past.txt b/past.txt\ndeleted file mode 100644\n--- a/past.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-departure\n"
+	for _, theme := range []string{themeDark, themeLight} {
+		t.Run(theme, func(t *testing.T) {
+			cfg := TUIDiffConfig{Theme: theme}
+			m := nativeDiffModel(t, width, cfg)
+			m.setDiffContent(
+				diffFetchedMsg{key: m.diffKey, diff: patch, patch: cfg.parse(patch, "")},
+			)
+			h := newTUIHarness(t, m)
+			rows := strings.Split(h.View(), nl)
+			require.Equal(
+				t,
+				[]string{"fresh.txt", "(new)", "+1", "-0"},
+				strings.Fields(rows[h.Locate(reel.Contains("fresh.txt")).Y]),
+			)
+			require.Equal(
+				t,
+				[]string{"past.txt", "-1"},
+				strings.Fields(rows[h.Locate(reel.Contains("past.txt")).Y]),
+			)
+			background := cfg.options().Header.GetBackground()
+			contentWidth := width - diffScrollbarGap - tuiScrollbarWidth
+			split := contentWidth / 2
+			for _, side := range []struct {
+				line       string
+				start, end int
+			}{{"arrival", 0, split}, {"departure", split, contentWidth}} {
+				at := h.Locate(reel.Contains(side.line))
+				screen := h.Session().Screen()
+				for x := side.start; x < side.end; x++ {
+					requireScreenColor(t, screen.Cells[at.Y][x].Style.Bg, background)
+				}
+			}
+		})
+	}
 }

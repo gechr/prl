@@ -11,11 +11,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func testClientOptions(transport roundTripFunc) api.ClientOptions {
+	return api.ClientOptions{
+		AuthToken: "test", Host: "github.com", Transport: transport,
+	}
+}
+
 func testActionRunner(t *testing.T, transport roundTripFunc) *ActionRunner {
 	t.Helper()
-	rest, err := api.NewRESTClient(api.ClientOptions{
-		AuthToken: "test", Host: "github.com", Transport: transport,
-	})
+	rest, err := api.NewRESTClient(testClientOptions(transport))
 	require.NoError(t, err)
 	return NewActionRunner(rest, nil)
 }

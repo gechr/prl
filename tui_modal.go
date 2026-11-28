@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"image"
 	"image/color"
 	"sort"
@@ -52,6 +53,7 @@ type confirmDialog struct {
 	options        []filterOptionDef
 	provider       reviewProvider
 	pressed        bloom.ID
+	hovered        bloom.ID
 	position       *image.Point // nil centers a newly opened dialog
 	grab           *image.Point // pointer offset while the handle is held
 	limit          image.Point  // furthest visible top-left corner
@@ -277,11 +279,28 @@ func formFooterHint(hint form.FooterHint, label string, width int) bloom.Child {
 		var node bloom.Child = bloom.Text(line).NoWrap()
 		if hint.Enabled {
 			id := formHintID(hint) + bloom.ID("/"+strconv.Itoa(n))
-			node = footerButton(line, id, true)
+			node = bloom.Text(line).NoWrap().ID(id).HoverStyle(footerHover(cursorLineBG))
 		}
 		lines = append(lines, node)
 	}
 	return bloom.Column(lines...).Align(bloom.Start)
+}
+
+func formPill(background color.Color) lg.Style {
+	body := lg.NewStyle().Background(background).Foreground(colorBlack).Bold(true).Padding(0, 1)
+	return pillButtonStyle(body, background, false)
+}
+
+// Hover temporarily selects a button. Leaving its hit area restores the keyboard choice.
+func buttonHover(hovered *bloom.ID, id bloom.ID) on.Handler {
+	return on.Hover(func(over bool) tea.Cmd {
+		if over {
+			*hovered = id
+		} else if *hovered == id {
+			*hovered = ""
+		}
+		return nil
+	})
 }
 
 func (m tuiModel) confirmButtons() (bloom.Child, int) {
@@ -292,29 +311,19 @@ func (m tuiModel) confirmButtons() (bloom.Child, int) {
 	add := func(id bloom.ID, label string, style lg.Style) {
 		w := m.reviewWidthMethod().StringWidth(style.Render(label))
 		button := bloom.Text(label).NoWrap().Style(style).ID(id).Focusable().
-			On(on.Press(func() tea.Cmd {
+			On(buttonHover(&d.hovered, id), on.Press(func() tea.Cmd {
 				d.pressed = id
 				return nil
 			}))
-		if !d.info {
-			hover := lg.NewStyle().Foreground(colorText).Background(colorSelectionBG).
-				Bold(s.focus.Is(id)).Padding(0, 1)
-			button = button.HoverStyle(pillButtonStyle(hover, colorSelectionBG, false))
-		}
 		buttons = append(buttons, bloom.Fixed(w, button))
 		width += w
 	}
 	const gap = 2
 	if d.info {
-		style := lg.NewStyle().
-			Background(colorTitle).
-			Foreground(colorBlack).
-			Bold(true).
-			Padding(0, 1)
-		add(confirmOKID, "OK", pillButtonStyle(style, colorTitle, false))
+		add(confirmOKID, "OK", formPill(colorTitle))
 	} else {
 		no, yes := m.styles.confirmNoDim, m.styles.confirmYesDim
-		if s.focus.Is(confirmYesID) {
+		if cmp.Or(d.hovered, s.focus.Current()) == confirmYesID {
 			yes = m.styles.confirmYes
 		} else {
 			no = m.styles.confirmNo

@@ -67,14 +67,6 @@ var (
 // renderers outside the palette (glamour, chroma, spinner) can adapt.
 var paletteIsLight bool
 
-// markdownStyle returns the glamour style name for the active background.
-func markdownStyle() string {
-	if paletteIsLight {
-		return themeLight
-	}
-	return "dracula"
-}
-
 // Raw ANSI escape backgrounds for cursor-line highlighting (background-adaptive).
 var (
 	cursorLineBG         string

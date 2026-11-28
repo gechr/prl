@@ -64,11 +64,15 @@ func footerButton(text string, id bloom.ID, enabled bool) bloom.TextNode {
 	// can paint the control using the preceding frame's hit targets.
 	style := lg.NewStyle().Inline(true)
 	if enabled {
-		style = style.Transform(func(text string) string {
-			return layout.PreserveBackground(text, hoverBG)
-		})
+		style = footerHover(hoverBG)
 	}
 	return bloom.Text(text).NoWrap().ID(id).HoverStyle(style)
+}
+
+func footerHover(bg string) lg.Style {
+	return lg.NewStyle().Inline(true).Transform(func(text string) string {
+		return layout.PreserveBackground(text, bg)
+	})
 }
 
 func (m tuiModel) shortcutRenderer() key.Renderer {

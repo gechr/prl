@@ -791,7 +791,7 @@ tui:
       removed_bg: "#f9e4e6"
 
   animations:
-    # Animate PR navigation and jumps to diff file headers.
+    # Animate PR navigation and jumps to file headers and review threads.
     enabled: true
 
   refresh:

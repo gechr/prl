@@ -1256,48 +1256,23 @@ func (a *ActionRunner) unsubscribe(nodeID string) error {
 func (a *ActionRunner) fetchDiff(owner, repo string, number int) (string, string, error) {
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
 
-	var (
-		diff    string
-		diffErr error
-		headSHA string
-		shaErr  error
-	)
-
-	var wg sync.WaitGroup
-
-	wg.Go(func() {
-		diffClient, err := a.diffRESTClient()
-		if err != nil {
-			diffErr = err
-			return
-		}
-		resp, err := diffClient.Request(http.MethodGet, path, nil)
-		if err != nil {
-			diffErr = err
-			return
-		}
-		defer resp.Body.Close()
-		b, err := io.ReadAll(resp.Body)
-		diff = string(b)
-		diffErr = err
-	})
-
-	wg.Go(func() {
-		var pr struct {
-			Head struct {
-				SHA string `json:"sha"`
-			} `json:"head"`
-		}
-		shaErr = a.rest.Get(path, &pr)
-		headSHA = pr.Head.SHA
-	})
-
-	wg.Wait()
-
-	if diffErr != nil {
-		return "", "", diffErr
+	// Read the head before the patch. Inline writes recheck this SHA before
+	// posting, so a head change while the patch is in transit is caught.
+	var pr struct{ Head struct{ SHA string } }
+	if err := a.rest.Get(path, &pr); err != nil {
+		return "", "", err
 	}
-	return diff, headSHA, shaErr
+	diffClient, err := a.diffRESTClient()
+	if err != nil {
+		return "", "", err
+	}
+	resp, err := diffClient.Request(http.MethodGet, path, nil)
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	return string(b), pr.Head.SHA, err
 }
 
 // Force-merge: poll for checks, then merge with bypass.

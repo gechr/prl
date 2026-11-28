@@ -1,0 +1,110 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/diff"
+	"github.com/stretchr/testify/require"
+)
+
+func TestInlineReviewThreadPagination(t *testing.T) {
+	pr := testReviewPullRequest()
+	var calls []string
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		g := decodeGraphQLBody(t, readBody(t, req.Body))
+		require.Equal(t, 1, strings.Count(g.Query, " url createdAt "))
+		for name := range g.Variables {
+			// Every supplied variable must appear in its declaration and a field argument.
+			require.Equal(t, 2, strings.Count(g.Query, "$"+name), name)
+		}
+		var data string
+		switch {
+		case strings.Contains(g.Query, "query InlineThreadComments"):
+			require.Equal(t, "discussion", g.Variables["id"])
+			require.Equal(t, "another-comment", g.Variables[keyAfter])
+			calls = append(calls, "comments")
+			data = `{"node":{"comments":{"nodes":[{"fullDatabaseId":95,"author":{"login":"reader"},"body":"Second note","createdAt":"2022-04-09T07:30:00Z","url":"https://example.org/reviews/2"}]}}}`
+		case g.Variables[keyAfter] == nil:
+			require.Equal(t, "repo", g.Variables["repo"])
+			calls = append(calls, "first")
+			data = `{"repository":{"pullRequest":{"headRefOid":"current","reviewThreads":{"pageInfo":{"hasNextPage":true,"endCursor":"another-thread"},"nodes":[{
+			"id":"discussion","path":"sample.txt","line":5,"startLine":2,"diffSide":"RIGHT","startDiffSide":"RIGHT","viewerCanReply":true,
+			"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"another-comment"},"nodes":[{"fullDatabaseId":"9007199254740993","author":null,"body":"First note","createdAt":"2022-04-07T14:00:00Z","url":"https://example.org/reviews/1"}]}}]}}}}`
+		default:
+			require.Equal(t, "another-thread", g.Variables[keyAfter])
+			calls = append(calls, "second")
+			data = `{"repository":{"pullRequest":{"headRefOid":"current","reviewThreads":{"nodes":[{"id":"old","path":"prior.txt","diffSide":"LEFT","isOutdated":true,"isResolved":true,"originalLine":17}]}}}}`
+		}
+		return jsonResponse(req, http.StatusOK, `{"data":`+data+"}"), nil
+	})
+	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	require.NoError(t, err)
+	threads, head, err := NewActionRunner(nil, gql).fetchThreads(pr)
+	require.NoError(t, err)
+	require.Equal(t, []string{"first", "comments", "second"}, calls)
+	require.Equal(t, "current", head)
+	require.Len(t, threads, 2)
+	require.Equal(t, "sample.txt · R2-R5", threads[0].Range.Label())
+	require.EqualValues(t, 9007199254740993, threads[0].RootID)
+	require.Equal(
+		t,
+		[]diff.Comment{
+			{
+				Body:      "First note",
+				URL:       "https://example.org/reviews/1",
+				CreatedAt: time.Date(2022, 4, 7, 14, 0, 0, 0, time.UTC),
+			},
+			{
+				Author:    "reader",
+				Body:      "Second note",
+				URL:       "https://example.org/reviews/2",
+				CreatedAt: time.Date(2022, 4, 9, 7, 30, 0, 0, time.UTC),
+			},
+		},
+		threads[0].Comments,
+	)
+	require.True(t, threads[0].CanReply)
+	require.True(t, threads[1].Outdated)
+	require.True(t, threads[1].Resolved)
+	require.Equal(t, "prior.txt · L17", threads[1].Range.Label())
+}
+
+func TestInlineStreamSupersedesOutstandingThreadRead(t *testing.T) {
+	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+	})
+	key := m.diffKey
+	count := 0
+	gql, err := api.NewGraphQLClient(
+		testClientOptions(func(req *http.Request) (*http.Response, error) {
+			count++
+			return jsonResponse(
+				req,
+				http.StatusOK,
+				`{"data":{"repository":{"pullRequest":{"headRefOid":"revision-one","reviewThreads":{"nodes":[]}}}}}`,
+			), nil
+		}),
+	)
+	require.NoError(t, err)
+	m.actions.gql = gql
+	read := m.refreshThreads()
+	require.NotNil(t, read)
+	m.eventStreams = &eventStreams{
+		listeners: map[prKey]context.CancelFunc{key: func() {}},
+		pending:   prEvents{key: eventReviews},
+	}
+	m.queueReviewEvents()
+	waiting, ok := read().(readDoneMsg)
+	require.True(t, ok)
+	latest, cmd := updateModel(t, m, waiting)
+	require.NotNil(t, cmd)
+	latest, _ = updateModel(t, latest, cmd())
+	require.Equal(t, 2, count)
+	require.Nil(t, latest.refreshThreads())
+	require.Empty(t, latest.diffInFlight)
+}

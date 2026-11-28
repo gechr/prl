@@ -73,10 +73,11 @@ func TestPatchBoundaries(t *testing.T) {
 		{"insertion gap", header + "@@ -3,0 +4 @@\n+one\n@@ -6,0 +8 @@\n+two\n", "⋯ 3 unchanged lines ⋯"},
 		{"bare empty context", header + "@@ -1,3 +1,3 @@\n first\n\n-old\n+new\n", "+ new"},
 		{"missing newline", header + "@@ -1 +1 @@\n-before\n\\ No newline at end of file\n+after\n", "\\ No newline at end of file"},
-		{"mode only", "diff --git a/task.sh b/task.sh\nold mode 100644\nnew mode 100755\n", "task.sh 100644 → 100755 +0 -0"},
+		{"mode only", "diff --git a/task.sh b/task.sh\nold mode 100644\nnew mode 100755\n", "task.sh 100644 → 100755"},
 		{"executable added", "diff --git a/task.sh b/task.sh\nnew file mode 100755\n--- /dev/null\n+++ b/task.sh\n@@ -0,0 +1 @@\n+run\n", "task.sh (new) 100755 +1 -0"},
+		{"deleted", "diff --git a/log.txt b/log.txt\ndeleted file mode 100644\n--- a/log.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-entry\n", "log.txt -1"},
 		{"binary", "diff --git a/icon.bin b/icon.bin\nindex 1234567..2345678 100644\nBinary files a/icon.bin and b/icon.bin differ\n", "Binary files a/icon.bin and b/icon.bin differ"},
-		{"rename only", "diff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n", "old.txt → new.txt +0 -0"},
+		{"rename only", "diff --git a/old.txt b/new.txt\nsimilarity index 100%\nrename from old.txt\nrename to new.txt\n", "old.txt → new.txt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := diff.Parse(tc.raw, "github", nil)
@@ -264,7 +265,7 @@ func TestFileHeadersDisplaceOnScroll(t *testing.T) {
 				}
 				want := file + " +1 -1"
 				if top >= boundary {
-					want = file + " +0 -0"
+					want = file
 				}
 				require.Equal(
 					t,
@@ -275,7 +276,7 @@ func TestFileHeadersDisplaceOnScroll(t *testing.T) {
 				)
 				require.Equal(t, 1, strings.Count(strings.Join(rows, "\n"), file))
 				if top == boundary-1 {
-					require.Equal(t, "two.txt +0 -0", strings.Join(strings.Fields(rows[1]), " "))
+					require.Equal(t, "two.txt", strings.Join(strings.Fields(rows[1]), " "))
 				}
 				for _, x := range []int{3, width/2 + 3} {
 					_, found := v.AnchorAt(root.Frame(), body, image.Pt(x, 0))
@@ -289,5 +290,53 @@ func TestFileHeadersDisplaceOnScroll(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestReviewRangeUsesGitHubCoordinates(t *testing.T) {
+	const patch = "--- a/note.txt\n+++ b/note.txt\n@@ -5,2 +8,2 @@\n-old\n+new\n shared\n@@ -20 +23 @@\n-gone\n+updated\n"
+	doc := diff.Parse(patch, "", nil)
+	require.NotNil(t, doc)
+	at := func(n int, old bool) diff.Anchor {
+		return diff.Anchor{Path: "note.txt", Line: n, Old: old}
+	}
+	for _, tc := range []struct {
+		start, end, wantStart, wantEnd diff.Anchor
+		valid                          bool
+	}{
+		{at(5, true), at(5, true), at(5, true), at(5, true), true},
+		{at(6, true), at(6, true), at(9, false), at(9, false), true},
+		{at(5, true), at(6, true), at(5, true), at(9, false), true},
+		{at(8, false), at(23, false), diff.Anchor{}, diff.Anchor{}, false},
+		{at(11, true), at(11, true), diff.Anchor{}, diff.Anchor{}, false},
+	} {
+		mapped, ok := doc.ReviewRange(diff.LineRange{Start: tc.start, End: tc.end})
+		require.Equal(t, tc.valid, ok)
+		if ok {
+			require.Equal(t, diff.LineRange{Start: tc.wantStart, End: tc.wantEnd}, mapped)
+		}
+	}
+}
+
+func TestThreadHeadingKeepsRangeAndState(t *testing.T) {
+	doc := diff.Parse(sample, "github", nil)
+	require.NotNil(t, doc)
+	at := diff.Anchor{Path: strings.Repeat("routes/", 12) + "guide.go", Line: 5}
+	threads := []diff.Thread{
+		{ID: "earlier", Range: diff.LineRange{Start: at, End: at}, Outdated: true, Resolved: true},
+	}
+	for _, layout := range []string{"unified", "split"} {
+		const width, height = 80, 24
+		view := doc.Project(width, ansi.WcWidth, diff.Options{Layout: layout, Threads: threads})
+		_, row, ok := view.NextThread(-1, 1)
+		require.True(t, ok)
+		frame := bloom.New().
+			Render(width, height, view.Node("body", bloom.ViewportPos{}, height, nil))
+		heading := strings.Split(ansi.Strip(frame), "\n")[row]
+		_, suffix, found := strings.Cut(heading, "╭ …")
+		require.True(t, found)
+		_, status, found := strings.Cut(suffix, " · ")
+		require.True(t, found)
+		require.Equal(t, "R5 · outdated · resolved", strings.TrimRight(status, " ─╮"))
 	}
 }

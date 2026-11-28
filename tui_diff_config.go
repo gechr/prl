@@ -130,9 +130,26 @@ func (c TUIDiffConfig) options() diff.Options {
 			Word:   lg.NewStyle().Background(mixer.Mix(background, foreground, wordTint)),
 		}
 	}
+	threadPanel := base.Background(pick(lg.Color("#e1e9f1"), lg.Color("#303944")))
 	return diff.Options{
-		Base:          base,
-		Panel:         panel,
+		DraftMark: lg.NewStyle().
+			Bold(true).
+			Foreground(lg.Color("#ffffff")).
+			Background(pick(lg.Color("162"), lg.Color("125"))),
+		Comment: lg.NewStyle().
+			Bold(true).
+			Foreground(lg.Color("#ffffff")).
+			Background(pick(lg.Color("#0969da"), lg.Color("#1f6feb"))),
+		Selected:    base.Background(pick(lg.Color("#ddeaf9"), lg.Color("#21354f"))),
+		Light:       light,
+		Base:        base,
+		Panel:       panel,
+		ThreadPanel: threadPanel,
+		ThreadTitle: threadPanel.Bold(true).
+			Foreground(pick(lg.Color("#93466d"), lg.Color("#d59cb9"))),
+		ThreadRail:    lg.NewStyle().Foreground(colorAccent),
+		ReplyButton:   formPill(colorTitle),
+		ReplyHover:    formPill(colorAccent),
 		Layout:        c.Layout,
 		SplitMinWidth: c.SplitMinWidth,
 		LineNumbers:   c.LineNumbers == nil || *c.LineNumbers,
