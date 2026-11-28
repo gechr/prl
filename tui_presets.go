@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 
 	"bloomfx.dev/bloom"
 	tea "charm.land/bubbletea/v2"
@@ -173,10 +174,10 @@ func (m *tuiModel) openPresetMenu() {
 
 func (m *tuiModel) openFilterPresetMenu(timeFilter bool) {
 	m.presetMenu = presetMenuState{open: true, timeFilter: timeFilter}
-	presets := m.menuPresets()
+	active := m.menuSelection()
 	idx := slices.IndexFunc(
-		presets,
-		func(p TUIPresetConfig) bool { return p.Name == m.menuSelection() },
+		m.menuPresets(),
+		func(p TUIPresetConfig) bool { return p.Name == active },
 	)
 	m.presetMenu.cursor = idx + 1
 	m.movePresetMenu(0)
@@ -198,14 +199,21 @@ func (m *tuiModel) movePresetMenu(delta int) {
 	)
 }
 
-func (m tuiModel) presetMenuIndexAt(x, y int) (int, bool) {
-	if !m.screen.contains(presetRowsID, x, y) {
-		return 0, false
+func (p presetMenuState) rowPrefix() string {
+	if p.timeFilter {
+		return "time-preset-row/"
 	}
-	frame := m.screen.root.Frame()
-	rect, _ := frame.Rect(presetRowsID)
-	list, _ := frame.List(presetRowsID)
-	return list.First + y - rect.Min.Y, true
+	return "pr-preset-row/"
+}
+
+func (m tuiModel) presetMenuIndex(id bloom.ID) (int, bool) {
+	name, ok := strings.CutPrefix(string(id), m.presetMenu.rowPrefix())
+	if !ok || name == "" {
+		return 0, ok
+	}
+	// A condition can hide a preset between drawing the menu and handling input.
+	idx := slices.IndexFunc(m.menuPresets(), func(p TUIPresetConfig) bool { return p.Name == name })
+	return idx + 1, idx >= 0
 }
 
 func (m tuiModel) choosePresetMenuItem(idx int) (tea.Model, tea.Cmd) {
@@ -224,10 +232,11 @@ func (m tuiModel) updatePresetMenuClick(msg tea.MouseClickMsg) (tea.Model, tea.C
 	if msg.Button != tea.MouseLeft {
 		return m, nil
 	}
-	if idx, ok := m.presetMenuIndexAt(msg.X, msg.Y); ok {
+	id := hitID(m.screen.root, msg.X, msg.Y)
+	if idx, ok := m.presetMenuIndex(id); ok {
 		return m.choosePresetMenuItem(idx)
 	}
-	if !m.screen.contains(presetMenuID, msg.X, msg.Y) {
+	if id == "" { // Bloom masks the backdrop of a modal.
 		m.presetMenu.open = false
 	}
 	return m, nil
@@ -272,13 +281,16 @@ func (m tuiModel) presetMenuLayer(controls presetControls) bloom.LayerNode {
 	const frameWidth = 4 // borders and padding
 	const markerWidth = 2
 	width := min(m.width, labelWidth+frameWidth+markerWidth)
+	rowPrefix := m.presetMenu.rowPrefix()
 	rows := bloom.List(len(presets)+1, func(idx int) bloom.Child {
+		id := bloom.ID(rowPrefix)
 		name := m.menuAllLabel()
 		style := m.styles.separator.Faint(false)
 		active := activeName == ""
 		if idx > 0 {
 			preset := presets[idx-1]
 			name = preset.Name
+			id += bloom.ID(name)
 			active = preset.Name == activeName
 			style = m.styles.helpText
 			if m.presetMenu.timeFilter {
@@ -298,7 +310,7 @@ func (m tuiModel) presetMenuLayer(controls presetControls) bloom.LayerNode {
 		if idx == m.presetMenu.cursor {
 			label = bloom.Box(lg.NewStyle().Background(colorSelectionBG), label)
 		}
-		return bloom.Box(lg.NewStyle().Padding(0, 1), label)
+		return bloom.Box(lg.NewStyle().Padding(0, 1), label).ID(id)
 	}).Offset(m.presetMenu.offset).ID(presetRowsID)
 	box := bloom.Box(m.styles.overlayBox.Padding(0), rows)
 	anchor, label := controls.anchor(m.presetMenu.timeFilter)

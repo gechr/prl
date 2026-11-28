@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"regexp"
 	"strings"
 	"testing"
@@ -86,6 +87,40 @@ func TestPresetMenuDismissesWithoutChangingSelection(t *testing.T) {
 	tag := h.Locate(reel.Contains("Blocked ▾"))
 	tag.LeftClick().Wait("✓ Blocked").LeftClick(0, 2).WaitNot("✓ Blocked").Assert("❯ 1")
 	tag.LeftClick().Wait("✓ Blocked").KeyEsc().WaitNot("✓ Blocked").Assert("Blocked ▾")
+}
+
+func TestPresetMouseFollowsDisplayedOption(t *testing.T) {
+	for _, move := range []bool{false, true} {
+		t.Run(fmt.Sprintf("hover=%t", move), func(t *testing.T) {
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			m := listTUIModel(approvalTestPR(1))
+			m.cli.Author = &CSVFlag{Values: []string{"viewer"}}
+			m.login = ""
+			m.cfg.TUI.Presets.Filters = []TUIPresetConfig{
+				{Name: "Conditional", Filter: "draft", When: presetNotSelf},
+				{Name: "Target", Filter: "draft"},
+				{Name: "Other", Filter: "draft"},
+			}
+			m.openPresetMenu()
+			m.ensureScreen()
+			m.View()
+			rows, ok := m.screen.root.Frame().Rect(presetRowsID)
+			require.True(t, ok)
+			target := rows.Min.Add(image.Pt(0, 2))
+			m.login = "viewer" // The conditional row drops out before the next draw.
+			if move {
+				m, _ = updateModel(t, m, tea.MouseMotionMsg{X: target.X, Y: target.Y})
+				m, _ = pressKey(t, m, "enter")
+			} else {
+				m, _ = updateModel(
+					t,
+					m,
+					tea.MouseClickMsg{X: target.X, Y: target.Y, Button: tea.MouseLeft},
+				)
+			}
+			require.Equal(t, "Target", m.cli.preset)
+		})
+	}
 }
 
 func TestPresetMenuRespectsConfiguredAvailability(t *testing.T) {
@@ -326,7 +361,7 @@ func TestPresetMenuRowFitsAndKeepsClickablePadding(t *testing.T) {
 		require.Equal(t, bg, cells.CellAt(right-1, first).Style.Bg)
 		for _, x := range []int{left, right} {
 			require.NotEqual(t, bg, cells.CellAt(x, first).Style.Bg)
-			index, hit := m.presetMenuIndexAt(x, first)
+			index, hit := m.presetMenuIndex(hitID(m.screen.root, x, first))
 			require.True(t, hit)
 			require.Zero(t, index)
 		}

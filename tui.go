@@ -1208,10 +1208,9 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.showPresetHover = true
 		if m.presetMenu.open {
-			if idx, ok := m.presetMenuIndexAt(msg.X, msg.Y); ok {
+			if idx, ok := m.presetMenuIndex(hitID(m.screen.root, msg.X, msg.Y)); ok {
 				m.presetMenu.cursor = idx
 			}
-			return m, nil
 		}
 		return m, nil
 
