@@ -167,6 +167,10 @@ func (m tuiModel) confirmLayer() bloom.LayerNode {
 		footerWidth, footerHeight = size.W, size.H
 	}
 	width, total := canvas.Measure(body, method)
+	if d.form == nil && width > innerW {
+		body = method.Wrap(body, innerW, "")
+		width, total = canvas.Measure(body, method)
+	}
 	if innerH < 1+gap+footerHeight {
 		box = box.PaddingTop(0).PaddingBottom(0)
 		innerH = m.height - box.GetVerticalFrameSize()

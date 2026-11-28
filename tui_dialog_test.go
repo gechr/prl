@@ -155,6 +155,29 @@ func TestConfirmFitsShortTerminalAndGuardsHiddenActions(t *testing.T) {
 	require.Equal(t, 1, m.actionsInFlight)
 }
 
+func TestLongConfirmPromptsWrapInSplitPane(t *testing.T) {
+	m := plainConfirmModel()
+	m.width, m.height = 40, 12
+	pr := testReviewPullRequest()
+	pr.Repository.Name = "service-with-a-long-repository-name"
+	pr.Repository.NameWithOwner = "example/" + pr.Repository.Name
+	m.confirmPrompt = "Approve " + styledRef(&pr) + "?"
+	m.confirmSubject = pr.Ref()
+	h := newTUIHarness(t, openPlainConfirm(t, m))
+	h.Wait("name#42?").Assert("Approve").Assert(" No ")
+	h.Locate(reel.Contains(" Yes ")).LeftClick().Wait("Approving")
+}
+
+func TestLongInfoPromptScrollsWithPinnedButton(t *testing.T) {
+	m := plainConfirmModel()
+	m.width, m.height = 40, 10
+	m.showInfo("First item " + strings.Repeat("has details ", 30) + "last item")
+	h := newTUIHarness(t, openPlainConfirm(t, m))
+	h.Wait("First item").Assert(" OK ").AssertNot("last item")
+	h.Locate(reel.Nth(-1, reel.Contains("┃"))).LeftClick().Wait("last item").Assert(" OK ")
+	h.Locate(reel.Contains(" OK ")).LeftClick().WaitNot("last item")
+}
+
 func TestConfirmDropStaysPutWhenTerminalGrows(t *testing.T) {
 	m := openPlainConfirm(t, plainConfirmModel())
 	m.width, m.height = 100, 24

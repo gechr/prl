@@ -3075,8 +3075,6 @@ func styledRef(pr *PullRequest) string {
 	return xansi.Force().Hyperlink(pr.URL, ref)
 }
 
-// overlayCenter places a box on top of a background string, centered.
-
 // highlightDiff highlights a unified diff using delta if available,
 // falling back to Chroma syntax highlighting.
 func highlightDiff(raw, prURL, headSHA string) string {
