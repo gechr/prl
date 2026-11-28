@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"sort"
+	"strconv"
 	"strings"
 
 	"bloomfx.dev/bloom"
@@ -15,6 +16,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/primer/form"
+	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/titlebox"
 )
 
@@ -26,6 +28,7 @@ const (
 	confirmOKID     bloom.ID = "confirm-ok"
 	modalBodyID     bloom.ID = "modal-body"
 	optionsModalID  bloom.ID = "filter-options"
+	formHintPrefix           = "form-hint/"
 	modalDim                 = 0.5
 )
 
@@ -159,9 +162,9 @@ func (m tuiModel) confirmLayer() bloom.LayerNode {
 	} else {
 		d.form.SetWidth(min(innerW, m.confirmInputWidth()))
 		body = d.wrapForm(innerW, method)
-		hints := method.Wrap(d.form.Foot(), innerW, "")
-		footer = bloom.Text(hints).NoWrap()
-		footerWidth, footerHeight = canvas.Measure(hints, method)
+		footer = m.formFooter(innerW)
+		size := bloom.Measure(innerW, 0, footer)
+		footerWidth, footerHeight = size.W, size.H
 	}
 	width, total := canvas.Measure(body, method)
 	if innerH < 1+gap+footerHeight {
@@ -226,6 +229,55 @@ func (m tuiModel) confirmLayer() bloom.LayerNode {
 		max(width, footerWidth),
 		height+gap+footerHeight,
 	)
+}
+
+func formHintID(hint form.FooterHint) bloom.ID {
+	return bloom.ID(formHintPrefix + hint.Key + "/" + hint.Desc)
+}
+
+func (m tuiModel) formFooter(width int) bloom.Child {
+	message, hints := m.screen.dialog.form.Footer()
+	renderer := m.shortcutRenderer()
+	buttons := make([]bloom.Child, 0, len(hints))
+	method := m.reviewWidthMethod()
+	for i, hint := range hints {
+		labelWidth := width
+		if i == 0 {
+			labelWidth = max(1, width-1)
+		}
+		label := renderer.Render([]key.Hint{hint.Hint})
+		button := formFooterHint(hint, label, labelWidth)
+		if i == 0 {
+			button = bloom.Row(bloom.Fixed(1, bloom.Space()), button)
+		}
+		buttons = append(buttons, button)
+	}
+	flow := shortcutFlow(buttons)
+	if message == "" {
+		return flow
+	}
+	wrapped := method.Wrap(message, width, "")
+	noteWidth, _ := canvas.Measure(wrapped, method)
+	note := bloom.Row(bloom.Fixed(noteWidth, bloom.Text(wrapped).NoWrap()))
+	if len(buttons) == 0 {
+		return note
+	}
+	return bloom.Column(note, flow)
+}
+
+// Each painted line owns its hit target. The space beside a wrapped shortcut
+// stays outside the button, and hovering one line preserves the others.
+func formFooterHint(hint form.FooterHint, label string, width int) bloom.Child {
+	var lines []bloom.Child
+	for n, line := range strings.Split(lg.Wrap(label, width, ""), nl) {
+		var node bloom.Child = bloom.Text(line).NoWrap()
+		if hint.Enabled {
+			id := formHintID(hint) + bloom.ID("/"+strconv.Itoa(n))
+			node = footerButton(line, id, true)
+		}
+		lines = append(lines, node)
+	}
+	return bloom.Column(lines...).Align(bloom.Start)
 }
 
 func (m tuiModel) confirmButtons() (bloom.Child, int) {

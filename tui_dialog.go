@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -294,15 +295,28 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if d.form == nil {
 		return m.updateConfirmButtons(msg)
 	}
+	if click, ok := msg.(tea.MouseClickMsg); ok {
+		if click.Button != tea.MouseLeft || d.measuredAt != image.Pt(m.width, m.height) {
+			return m, nil
+		}
+		id, _, _ := strings.CutLast(string(hitID(m.screen.root, click.X, click.Y)), "/")
+		if !strings.HasPrefix(id, formHintPrefix) {
+			m.screen.focusFormAt(click)
+			return m, nil
+		}
+		_, hints := d.form.Footer()
+		for _, hint := range hints {
+			if hint.Enabled && string(formHintID(hint)) == id {
+				return m.updateConfirmDialog(key.Replay(hint.Key))
+			}
+		}
+		return m, nil
+	}
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		d.manualScroll = false
 		if keyMsg.String() == key.AltEnter {
 			msg = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
 		}
-	}
-	if click, ok := msg.(tea.MouseClickMsg); ok {
-		m.screen.focusFormAt(click)
-		return m, nil
 	}
 	cmd, result, _ := d.form.Update(msg)
 	switch result {

@@ -71,6 +71,34 @@ func TestOptionsOverlayClickSelectsEveryChoice(t *testing.T) {
 	}
 }
 
+func TestFilterChoiceHover(t *testing.T) {
+	for _, light := range []bool{false, true} {
+		t.Run("light="+strconv.FormatBool(light), func(t *testing.T) {
+			previous := paletteIsLight
+			initPalette(light)
+			t.Cleanup(func() { initPalette(previous) })
+			h := newTUIHarness(t, filterClickTestModel())
+			for _, target := range []struct {
+				row   filterRow
+				label string
+			}{{filterRowState, valueOpen}, {filterRowBots, tuiHelpShow}} {
+				first := filterChoiceButton(t, h, target.row, target.label)
+				last := first.Offset(len(target.label)-1, 0)
+				gap := last.Offset(1, 0)
+				base, outside := cellStyle(h, first), cellStyle(h, gap)
+				last.Hover()
+				waitCellStyle(t, h, first, func(s reel.CellStyle) bool { return s.Bg != base.Bg })
+				requireScreenColor(t, cellStyle(h, last).Bg, colorSelectionBG)
+				require.Equal(t, base.Fg, cellStyle(h, first).Fg)
+				require.Equal(t, base.Attrs, cellStyle(h, first).Attrs)
+				require.Equal(t, outside, cellStyle(h, gap))
+				gap.Hover()
+				waitCellStyle(t, h, first, func(s reel.CellStyle) bool { return s == base })
+			}
+		})
+	}
+}
+
 func TestOptionsOverlayClickChangesCLIRows(t *testing.T) {
 	m := filterClickTestModel()
 	m.cli.State, m.cli.stateExplicit = valueMerged, true

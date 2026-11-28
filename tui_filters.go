@@ -728,7 +728,8 @@ func (m tuiModel) filterRows(width int) bloom.Child {
 			case p.Defaults[i]:
 				style = s.Default
 			}
-			cell := bloom.Text(style.Render(method.Hardwrap(choice, width, true))).
+			cell := bloom.Text(method.Hardwrap(choice, width, true)).Style(style).
+				HoverStyle(style.Background(colorSelectionBG)).
 				On(on.Mouse(func(e on.Event) tea.Cmd {
 					if click, ok := e.Msg.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
 						p.Cursor, p.Values[i], p.IsReset[i] = i, j, false

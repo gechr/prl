@@ -454,3 +454,41 @@ func TestFormScrollFollowsCaretAfterResize(t *testing.T) {
 	h.Wait("last line").Key("home").Paste("edited ").Wait("edited last line")
 	h.Resize(100, 24).Wait("edited last line").KeyEsc().WaitNot(m.confirmPrompt)
 }
+
+func TestFormFooterClicksValidateAndSubmit(t *testing.T) {
+	m := plainConfirmModel()
+	m.confirmAction, m.confirmHasInput = tuiActionUnapprove, true
+	m.confirmCmd = nil
+	submitted := make(chan string, 1)
+	m.confirmCmdFn = func(s confirmSubmission) tea.Cmd {
+		submitted <- s.Input
+		return func() tea.Msg { return confirmDoneMsg{} }
+	}
+	m.width, m.height = 34, 18
+	h := newTUIHarness(t, openPlainConfirm(t, m))
+	h.Wait(m.confirmPrompt)
+	submit := h.Locate(reel.Contains("ctrl+submit"))
+	submit.LeftClick().Paste("review note").Wait("review note")
+	require.Empty(t, submitted)
+	submit = h.Locate(reel.Contains("ctrl+submit"))
+	h.RightClick(submit.X, submit.Y).Paste("!").Wait("review note!")
+	require.Empty(t, submitted)
+	h.Locate(reel.Contains("ctrl+submit")).LeftClick().WaitNot(m.confirmPrompt)
+	require.Len(t, submitted, 1)
+	require.Equal(t, "review note!", <-submitted)
+}
+
+func TestWrappedFormShortcutKeepsTextAndHitTargets(t *testing.T) {
+	m := plainConfirmModel()
+	m.confirmHasInput = true
+	m = openPlainConfirm(t, m)
+	const width = 7
+	footer := m.formFooter(width)
+	root := m.screen.root
+	base := ansi.Strip(root.Render(width, 0, footer))
+	require.Equal(t, " ctrl+s\n ubmit \nesc    \ncancel ", base)
+	require.NotEmpty(t, hitID(root, 5, 1))
+	require.Empty(t, hitID(root, 6, 1))
+	root.Update(tea.MouseMotionMsg{X: 1, Y: 0})
+	require.Equal(t, base, ansi.Strip(root.Render(width, 0, footer)))
+}
