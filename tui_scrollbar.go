@@ -8,32 +8,38 @@ import (
 const scrollbarID bloom.ID = "scrollbar"
 
 // A terminal can lose a release outside its window. End the gesture at the
-// last held cell before Bloom processes focus loss or unpressed motion.
+// last held cell before Bloom handles the event that reveals the release.
 type scrollPointer struct {
 	last tea.Mouse
 }
 
 func (p *scrollPointer) update(root *bloom.Root, msg tea.Msg) tea.Cmd {
+	last := p.last
 	var interrupted bool
 	switch e := msg.(type) {
 	case tea.BlurMsg:
 		interrupted = true
+		p.last.Button = tea.MouseNone
 	case tea.MouseClickMsg:
-		p.last = e.Mouse()
-	case tea.MouseMotionMsg:
-		if e.Button == tea.MouseNone {
+		if e.Button == tea.MouseLeft {
 			interrupted = true
-		} else {
 			p.last = e.Mouse()
+		}
+	case tea.MouseMotionMsg:
+		interrupted = e.Button == tea.MouseNone
+		p.last = e.Mouse()
+		if last.Button == tea.MouseLeft && !interrupted {
+			// Bloom delivers motion from any held button to the active drag.
+			p.last.Button = tea.MouseLeft
 		}
 	case tea.MouseReleaseMsg:
 		if e.Button == tea.MouseLeft || e.Button == tea.MouseNone {
 			p.last.Button = tea.MouseNone
 		}
 	}
-	if interrupted && p.last.Button == tea.MouseLeft {
-		p.last.Button = tea.MouseNone
-		end := root.Update(tea.MouseMotionMsg(p.last))
+	if interrupted && last.Button == tea.MouseLeft {
+		last.Button = tea.MouseNone
+		end := root.Update(tea.MouseMotionMsg(last))
 		return tea.Batch(end, root.Update(msg))
 	}
 	return root.Update(msg)

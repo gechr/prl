@@ -149,8 +149,23 @@ func TestReviewResizePreservesLogicalScrollPosition(t *testing.T) {
 }
 
 func TestInterruptedScrollbarDragKeepsLastPosition(t *testing.T) {
-	for _, end := range []tea.Msg{tea.BlurMsg{}, tea.MouseMotionMsg{X: 0, Y: 0}} {
-		t.Run(fmt.Sprintf("%T", end), func(t *testing.T) {
+	for name, events := range map[string][]tea.Msg{
+		"blur":        {tea.BlurMsg{}},
+		"motion":      {tea.MouseMotionMsg{}},
+		"fresh press": {tea.MouseClickMsg{X: 1, Y: 1, Button: tea.MouseLeft}},
+		"other button": {
+			tea.MouseClickMsg{X: 1, Y: 1, Button: tea.MouseRight},
+			tea.MouseReleaseMsg{X: 1, Y: 1, Button: tea.MouseRight},
+			tea.MouseMotionMsg{},
+		},
+		"other button motion": {
+			tea.MouseClickMsg{X: 1, Y: 1, Button: tea.MouseRight},
+			tea.MouseMotionMsg{X: 1, Y: 10, Button: tea.MouseRight},
+			tea.MouseReleaseMsg{X: 1, Y: 10, Button: tea.MouseRight},
+			tea.MouseMotionMsg{},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
 			m := diffTestModel(testReviewPullRequest())
 			m.diff = strings.Repeat("+line\n", 100)
 			m.applyWindowSize(m.width, m.height)
@@ -167,10 +182,14 @@ func TestInterruptedScrollbarDragKeepsLastPosition(t *testing.T) {
 				m,
 				tea.MouseMotionMsg{X: body.Max.X, Y: body.Max.Y - 3, Button: tea.MouseLeft},
 			)
+			for _, event := range events[:len(events)-1] {
+				m.View()
+				m, _ = updateModel(t, m, event)
+			}
 			m.View()
 			row := m.diffView.offset()
 			require.Positive(t, row)
-			m, _ = updateModel(t, m, end)
+			m, _ = updateModel(t, m, events[len(events)-1])
 			require.Equal(t, row, m.diffView.offset())
 		})
 	}
