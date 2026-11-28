@@ -12,6 +12,7 @@ import (
 
 	"bloomfx.dev/bloom/canvas"
 	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"getsteep.dev/steep/reel"
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -165,6 +166,13 @@ func TestStackLegacyRejectsAmbiguousOrUnrelatedBranches(t *testing.T) {
 	}
 }
 
+func listClickAt(m tuiModel, x, y int) listRowClick {
+	m.screen.listClick = listRowClick{}
+	m.screen.root.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	m.screen.root.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	return m.screen.listClick
+}
+
 func TestStackListIDsAndHitTesting(t *testing.T) {
 	m := newStackTestModel(t)
 	lines := m.listLines()
@@ -178,20 +186,17 @@ func TestStackListIDsAndHitTesting(t *testing.T) {
 	require.Equal(t, "1a", ansi.Strip(m.renderTuiIndexLabel("1a", false)))
 	m.ensureScreen()
 	require.Regexp(t, `(?m)^❯ 1a ├─ `, ansi.Strip(m.viewList().Content))
-	_, ok := m.rowIndexAt(1)
-	require.False(t, ok, "expanded headers are not action targets")
-	idx, ok := m.rowIndexAt(2)
-	require.True(t, ok)
-	require.Equal(t, 2, m.rows[idx].Item.Number)
+	require.Empty(t, listClickAt(m, 0, 1).pr, "expanded headers are not action targets")
+	require.Equal(t, m.rowKeyAt(0), listClickAt(m, 0, 2).pr)
 	require.Equal(t, []int{0, 3}, m.jumpIndices())
 	for y := 1; y <= 4; y++ {
 		require.Equal(
 			t,
 			m.rows[0].Item.StackKey,
-			m.stackGlyphAt(m.listPrefixWidth()-stackTreeWidth, y),
+			listClickAt(m, m.listPrefixWidth()-stackTreeWidth, y).stack,
 		)
 	}
-	require.Empty(t, m.stackGlyphAt(m.listPrefixWidth()+5, 2), "PR title clicks do not fold")
+	require.Empty(t, listClickAt(m, m.listPrefixWidth()+5, 2).stack, "PR title clicks do not fold")
 }
 
 func TestStackIndexWidthFollowsRefresh(t *testing.T) {
@@ -209,6 +214,36 @@ func TestStackIndexWidthFollowsRefresh(t *testing.T) {
 		m, _ = updateModel(t, m, refreshResultMsg{items: items})
 		require.Equal(t, tc.width, m.listIndexWidth(), "after refresh with %d entries", tc.count)
 	}
+}
+
+func TestStackClickFollowsDisplayedGroup(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	prs := []PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3), approvalTestPR(4)}
+	for i := range prs {
+		prs[i].Stack = &PRStack{ID: fmt.Sprintf("group-%d", i/2)}
+		prs[i].StackPosition = i%2 + 1
+	}
+	m := listTUIModel(prs...)
+	m.cfg.TUI.Stacks.Enabled = true
+	m.applyWindowSize(100, 20)
+	m.ensureScreen()
+	m.View()
+	first := m.listLines()[0].stackKey
+	require.NotEmpty(t, first)
+	body, ok := m.screen.root.Frame().Rect(prListID)
+	require.True(t, ok)
+	click := tea.MouseClickMsg{
+		X:      m.listPrefixWidth() - stackTreeWidth,
+		Y:      body.Min.Y,
+		Button: tea.MouseLeft,
+	}
+	items := buildPRRowModels([]PullRequest{prs[2], prs[3], prs[0], prs[1]}, "", nil)
+	m, _ = updateModel(t, m, refreshResultMsg{items: items})
+	other := m.listLines()[0].stackKey
+	require.NotEqual(t, first, other)
+	m, _ = updateModel(t, m, click)
+	require.True(t, m.collapsedStacks[first])
+	require.False(t, m.collapsedStacks[other])
 }
 
 func TestStackConnectorClickFoldsAndExpands(t *testing.T) {
@@ -307,9 +342,8 @@ func TestStackViewportAccountsForHeader(t *testing.T) {
 	require.Less(t, m.cursorLinePosition(m.listLines()), m.offset+viewport)
 	m.ensureScreen()
 	m.View()
-	idx, ok := m.rowIndexAt(m.cursorLinePosition(m.listLines()) - m.offset + 1)
-	require.True(t, ok)
-	require.Equal(t, m.cursor, idx)
+	y := m.cursorLinePosition(m.listLines()) - m.offset + 1
+	require.Equal(t, m.rowKeyAt(m.cursor), listClickAt(m, 0, y).pr)
 }
 
 func TestStackMetadataGraphQLShapeAndCache(t *testing.T) {

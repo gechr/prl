@@ -344,6 +344,25 @@ func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 	require.Equal(t, colTitle, m.sortColumn)
 }
 
+func TestRowClickUsesDisplayedPR(t *testing.T) {
+	first, middle, last := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
+	m := listTUIModel(first, middle, last)
+	m.applyWindowSize(100, 20)
+	m.cursor = 1
+	m.ensureScreen()
+	m.View()
+	body, ok := m.screen.root.Frame().Rect(prListID)
+	require.True(t, ok)
+	want := m.rowKeyAt(m.listLines()[0].row)
+	items := buildPRRowModels([]PullRequest{last, middle, first}, "", nil)
+	m, _ = updateModel(t, m, refreshResultMsg{items: items})
+	require.NotEqual(t, want, m.rowKeyAt(m.listLines()[0].row))
+	require.NotEqual(t, want, m.rowKeyAt(m.cursor))
+	click := tea.MouseClickMsg{X: body.Min.X, Y: body.Min.Y, Button: tea.MouseLeft}
+	m, _ = updateModel(t, m, click)
+	require.Equal(t, want, m.rowKeyAt(m.cursor))
+}
+
 func TestHeaderSortWithRepeatedColumn(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := numberedListTestModel(5)

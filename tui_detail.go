@@ -50,7 +50,10 @@ func (m *tuiModel) openDetail(idx int, from fx.Direction) tea.Cmd {
 	m.stopDetailRefresh(false)
 	pr := m.rows[idx].Item.PR
 	key := makePRKey(pr)
-	if cached, ok := m.detailCache[key]; ok {
+	if cached, ok := m.detailCache[key]; ok &&
+		(cached.visited || cached.reviewVersion == m.reviewVersion(pr)) {
+		cached.visited = true
+		m.detailCache[key] = cached
 		show := m.showDetail(key, cached.detail, idx, from)
 		if !m.reviewFresh(pr, cached.reviewStamp) {
 			return tea.Batch(show, m.refetchDetail())
@@ -133,6 +136,7 @@ func (m *tuiModel) handleDetailFetched(msg detailFetchedMsg) tea.Cmd {
 	if m.detailCache == nil {
 		m.detailCache = make(map[prKey]detailFetchedMsg)
 	}
+	msg.visited = awaited || visible || m.detailCache[msg.key].visited
 	m.detailCache[msg.key] = msg
 	if awaited {
 		return m.showDetail(msg.key, msg.detail, idx, from)

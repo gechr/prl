@@ -335,9 +335,10 @@ type actionMsg struct {
 type detailFetchedMsg struct {
 	reviewStamp
 
-	key    prKey
-	detail PRDetail
-	err    error
+	key     prKey
+	detail  PRDetail
+	visited bool
+	err     error
 }
 
 // diffFetchedMsg is sent when a diff has been fetched.
@@ -1012,6 +1013,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case m.view == tuiViewList || m.confirmUsesDialog():
 		s := m.ensureScreen()
 		s.listOffset = -1
+		s.listClick = listRowClick{}
 		inputCmd = s.pointer.update(s.root, msg)
 		if s.listOffset >= 0 && m.listScrollbarActive() {
 			m.setListScrollOffset(s.listOffset)
@@ -1196,13 +1198,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				_, col, _ := strings.Cut(slot, "/")
 				return m.toggleSort(col)
 			}
-			if stack := m.stackGlyphAt(msg.X, msg.Y); stack != "" {
-				m.toggleStack(stack)
-				return m, nil
-			}
-			if idx, ok := m.rowIndexAt(msg.Y); ok {
-				m.cursor = idx
-			}
+			m.applyListClick(m.screen.listClick)
 		}
 		return m, nil
 
@@ -1977,10 +1973,12 @@ func (m tuiModel) viewList() tea.View {
 	})
 	listHeight := viewport + m.listHeaderAndFilterRows()
 	hoverEnabled := m.canOpenPresetMenu(listHeight) && !m.presetMenu.open
+	treeX := m.listPrefixWidth() - stackTreeWidth
 	var body bloom.Child = bloom.List(len(visible), func(pos int) bloom.Child {
 		entry := visible[pos]
 		idx := entry.row
-		selected := m.selected[m.rowKeyAt(idx)]
+		rowKey := m.rowKeyAt(idx)
+		selected := m.selected[rowKey]
 		index := m.renderTuiIndexWidth(entry.label(), selected, indexWidth)
 		stackHeader := entry.header != ""
 		var line string
@@ -2010,7 +2008,7 @@ func (m tuiModel) viewList() tea.View {
 			// Hover belongs to the screen row when scrolling changes the PR underneath it.
 			node = node.ID(bloom.ID("pr-row/" + strconv.Itoa(pos-m.offset))).HoverStyle(rowHover)
 		}
-		return node
+		return node.On(screen.clickRow(rowKey, entry.stackKey, stackHeader, treeX))
 	}).Offset(m.offset).ID(prListID)
 	if len(visible) > viewport {
 		body = bloom.Row(
@@ -3219,32 +3217,24 @@ func (m tuiModel) sortHeader(line string, start, width int) bloom.Child {
 	return bloom.Row(bloom.Fixed(width, bloom.Overlay(bloom.Row(cells...), label)))
 }
 
-// rowIndexAt maps a screen Y coordinate to a row index.
-// Returns the index into m.rows and ok=true if y is on a visible row. Lines
-// outside the viewport (header, filter bar, separator, help) map to no row,
-// even when rows are scrolled out of view above or below them.
-func (m tuiModel) listEntryAt(y int) (tuiListLine, bool) {
-	if m.screen == nil {
-		return tuiListLine{}, false
-	}
-	frame := m.screen.root.Frame()
-	rect, _ := frame.Rect(prListID)
-	list, ok := frame.List(prListID)
-	local := y - rect.Min.Y
-	if !ok || local < 0 || local >= list.Visible || y >= rect.Max.Y {
-		return tuiListLine{}, false
+func (m *tuiModel) applyListClick(click listRowClick) {
+	if click == (listRowClick{}) {
+		return
 	}
 	lines := m.listLines()
-	pos := list.First + local
-	if pos >= len(lines) {
-		return tuiListLine{}, false
+	for pos, line := range lines {
+		if click.stack != "" && click.stack == line.stackKey {
+			m.toggleStack(click.stack)
+			return
+		}
+		if click.pr != "" && click.pr == m.rowKeyAt(line.row) {
+			m.cursor = line.row
+			if pos < m.offset || pos >= m.offset+m.listViewportFor(lines) {
+				m.offset = m.scrolledOffset()
+			}
+			return
+		}
 	}
-	return lines[pos], true
-}
-
-func (m tuiModel) rowIndexAt(y int) (int, bool) {
-	entry, ok := m.listEntryAt(y)
-	return entry.row, ok && entry.row >= 0
 }
 
 // toggleSort cycles a column through: default direction -> reverse -> off.

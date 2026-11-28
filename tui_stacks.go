@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 
+	"bloomfx.dev/bloom/on"
+	tea "charm.land/bubbletea/v2"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -223,16 +225,22 @@ func (m *tuiModel) toggleStack(key prKey) {
 	m.persistStackFolds()
 }
 
-func (m tuiModel) stackGlyphAt(x, y int) prKey {
-	entry, ok := m.listEntryAt(y)
-	if !ok {
-		return ""
-	}
-	treeX := m.listPrefixWidth() - stackTreeWidth
-	if entry.stackKey != "" && x >= treeX && (entry.header != "" || x < treeX+stackTreeWidth) {
-		return entry.stackKey
-	}
-	return ""
+type listRowClick struct {
+	pr, stack prKey
+}
+
+// The handler belongs to the painted row. A refresh can reorder the model
+// before the terminal displays its next frame.
+func (s *tuiScreen) clickRow(pr, stack prKey, header bool, treeX int) on.Handler {
+	return on.Mouse(func(e on.Event) tea.Cmd {
+		if click, ok := e.Msg.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
+			s.listClick = listRowClick{pr: pr}
+			if stack != "" && e.X >= treeX && (header || e.X < treeX+stackTreeWidth) {
+				s.listClick = listRowClick{stack: stack}
+			}
+		}
+		return nil
+	})
 }
 
 func foldedStackKeys(keys []string) prKeys {

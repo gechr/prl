@@ -243,6 +243,37 @@ func TestDetailRefreshAfterEventKeepsCachedNavigation(t *testing.T) {
 	require.False(t, m.detailInFlight[k1])
 }
 
+func TestFirstDetailVisitAfterPrefetchInvalidation(t *testing.T) {
+	m := listTUIModel(approvalTestPR(1), approvalTestPR(2))
+	first, second := m.rows[0].Item.PR, m.rows[1].Item.PR
+	k1, k2 := makePRKey(first), makePRKey(second)
+	m.eventStreams = testEventStreams(http.StatusCreated)
+	t.Cleanup(m.eventStreams.close)
+	m.eventStreams.listeners[k2] = func() {}
+	result := func(pr PullRequest, body string) detailFetchedMsg {
+		return detailFetchedMsg{
+			key: makePRKey(pr), reviewVersion: m.reviewVersion(pr),
+			fetchedAt: time.Now(), detail: PRDetail{Body: body},
+		}
+	}
+
+	m.openDetail(0, 0)
+	m, _ = updateModel(t, m, result(first, "First body"))
+	require.True(t, m.detailInFlight[k2])
+	m, _ = updateModel(t, m, result(second, "Prefetched body"))
+	m.eventStreams.pending[k2] = eventReviews
+	m, _ = updateModel(t, m, prEventsMsg{})
+	m.openDetail(1, fx.Right)
+	require.True(t, m.detailLoading)
+	require.Equal(t, k1, m.detailKey)
+	require.Equal(t, "First body", m.detail.Body)
+	require.True(t, m.detailInFlight[k2])
+	m, _ = updateModel(t, m, result(second, "Updated body"))
+	require.False(t, m.detailLoading)
+	require.Equal(t, k2, m.detailKey)
+	require.Equal(t, "Updated body", m.detail.Body)
+}
+
 func TestDiffHeadEventRefreshesOnlyChangedContent(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
 	m := diffTestModel(first, second)
