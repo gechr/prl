@@ -101,14 +101,6 @@ func hitID(root *bloom.Root, x, y int) bloom.ID {
 	return path[len(path)-1]
 }
 
-func (s *tuiScreen) contains(id bloom.ID, x, y int) bool {
-	if s == nil {
-		return false
-	}
-	rect, ok := s.root.Frame().Rect(id)
-	return ok && image.Pt(x, y).In(rect)
-}
-
 func (s *tuiScreen) focusFormAt(click tea.MouseClickMsg) {
 	rect, ok := s.root.Frame().Rect(modalBodyID)
 	point := image.Pt(click.X, click.Y)

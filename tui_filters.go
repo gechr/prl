@@ -386,17 +386,14 @@ func (m tuiModel) clickFilterOptions(msg tea.MouseClickMsg) (tea.Model, tea.Cmd)
 	if m.screen == nil || msg.Button != tea.MouseLeft {
 		return m, nil
 	}
-	rect, ok := m.screen.root.Frame().Rect(optionsModalID)
-	if !ok {
+	if _, painted := m.screen.root.Frame().Rect(optionsModalID); !painted {
 		return m, nil
 	}
-	if !image.Pt(msg.X, msg.Y).In(rect) {
+	id := hitID(m.screen.root, msg.X, msg.Y)
+	if id == "" {
 		return m.applyFilterOptions()
 	}
-	if binding, found := strings.CutPrefix(
-		string(hitID(m.screen.root, msg.X, msg.Y)),
-		optionKeyPrefix,
-	); found {
+	if binding, found := strings.CutPrefix(string(id), optionKeyPrefix); found {
 		return m.updateOptionsOverlay(key.Replay(binding))
 	}
 	return m, nil

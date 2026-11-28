@@ -98,6 +98,27 @@ func TestOptionsOverlayClickCustomCIAtDifferentWidths(t *testing.T) {
 	}
 }
 
+func TestOptionsBackdropClickRequiresDisplayedDialog(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := filterClickTestModel()
+	m.showOptions = false
+	m.cursor = 1
+	m.View()
+	body, ok := m.screen.root.Frame().Rect(prListID)
+	require.True(t, ok)
+	row := tea.MouseClickMsg{X: body.Min.X, Y: body.Min.Y, Button: tea.MouseLeft}
+	separator := tea.MouseClickMsg{Y: m.listSeparatorY(), Button: tea.MouseLeft}
+	require.NotEmpty(t, hitID(m.screen.root, row.X, row.Y))
+	require.Empty(t, hitID(m.screen.root, separator.X, separator.Y))
+	m.openOptions()
+	m, _ = updateModel(t, m, separator)
+	require.True(t, m.showOptions)
+	m.View()
+	m, _ = updateModel(t, m, row)
+	require.False(t, m.showOptions)
+	require.Equal(t, 1, m.cursor)
+}
+
 func TestOptionsOverlayIgnoresOtherClicks(t *testing.T) {
 	m := filterClickTestModel()
 	m.cursor = 1

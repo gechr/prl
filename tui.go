@@ -1189,9 +1189,6 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		}
-		if m.listScrollbarActive() && m.screen.contains(scrollbarID, msg.X, msg.Y) {
-			return m, nil
-		}
 		if m.view == tuiViewList && msg.Button == tea.MouseLeft {
 			id := hitID(m.screen.root, msg.X, msg.Y)
 			if slot, ok := strings.CutPrefix(string(id), sortHeaderPrefix); ok {
