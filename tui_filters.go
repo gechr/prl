@@ -840,10 +840,14 @@ func initialTUISearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
 	cli.Archived, cli.archivedExplicit = true, true
 	cli.CI, cli.ciExplicit = "", true
 	cli.Review, cli.reviewExplicit = "", true
+	cli.preset, cli.timePreset = "", ""
+	clearNamedPRPostFilters(cli)
+	return params, nil
+}
+
+func clearNamedPRPostFilters(cli *CLI) {
 	cli.Drift = ""
 	cli.ClosedBy, cli.MergedBy = CSVFlag{}, CSVFlag{}
-	cli.preset, cli.timePreset = "", ""
-	return params, nil
 }
 
 func applyTUIFilterDefaults(cli *CLI, cfg *Config) bool {

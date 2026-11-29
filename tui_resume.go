@@ -297,6 +297,10 @@ func (m tuiModel) sessionTimeCutoff() *time.Time {
 }
 
 func (s sessionPosition) applySettings(cli *CLI, cfg *Config) {
+	// Resume replays the original arguments. Named sessions ignore these CLI-only filters.
+	if refs, _ := parsePRRefs(cli.Query); len(refs) > 0 {
+		clearNamedPRPostFilters(cli)
+	}
 	f := s.Filters
 	cli.State, cli.Draft, cli.CI, cli.Review = f.State, f.Draft, f.CI, f.Review
 	cli.NoBot = f.Bots != nil && *f.Bots

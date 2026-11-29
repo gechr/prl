@@ -77,10 +77,8 @@ func TestResumeCachedBrowser(t *testing.T) {
 			saved := loadSession(root, id)
 			require.NotNil(t, saved)
 			require.Equal(t, m.lastRefreshAt, saved.LastRefresh)
-			var cached []PullRequest
-			for _, pr := range saved.PRs {
-				cached = append(cached, pr.pullRequest())
-			}
+			cached, at := initialTUISnapshot(&CLI{Diff: true}, nil, saved)
+			require.Equal(t, saved.LastRefresh, at)
 			restored := resumeTestModel(cached)
 			saved.applySettings(restored.cli, restored.cfg)
 			saved.restore(&restored)
@@ -312,4 +310,27 @@ func TestFailedNavigationPreservesLiveResumedDetail(t *testing.T) {
 	})
 	require.Equal(t, key, m.detailKey)
 	require.Equal(t, "Live description", m.detail.Body)
+}
+
+func TestResumedNamedSessionPreservesLocalFilterChoices(t *testing.T) {
+	cli := testCLI()
+	cli.Query = []string{"example/project#2"}
+	cli.Drift = "0"
+	cli.ClosedBy.Values = []string{"closer"}
+	cli.MergedBy.Values = []string{"merger"}
+	saved := sessionPosition{Filters: TUIFiltersConfig{State: valueClosed, CI: ciStatusFailure}}
+
+	search := *cli
+	search.Query = []string{"release"}
+	saved.applySettings(&search, &Config{})
+	require.Equal(t, "0", search.Drift)
+	require.Equal(t, []string{"closer"}, search.ClosedBy.Values)
+	require.Equal(t, []string{"merger"}, search.MergedBy.Values)
+
+	saved.applySettings(cli, &Config{})
+	require.Empty(t, cli.Drift)
+	require.Empty(t, cli.ClosedBy.Values)
+	require.Empty(t, cli.MergedBy.Values)
+	require.Equal(t, valueClosed, cli.State)
+	require.Equal(t, ciStatusFailure, cli.CI)
 }

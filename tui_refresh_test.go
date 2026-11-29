@@ -83,6 +83,7 @@ func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 			for n := 1; n <= 7; n++ {
 				prs = append(prs, approvalTestPR(n))
 			}
+			prs[1].requestedRef = "archive/project#2"
 			m := approvalTestModel("", prs...)
 			m.cli.Columns.Values = []string{colTitle, colStatus, colReview}
 			m.items = buildPRRowModels(prs, "", nil)
@@ -120,6 +121,7 @@ func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 			require.Equal(t, clog.ProgramStateIdle, state)
 			require.Equal(t, 2, *calls)
 			require.Equal(t, unchanged, m.items[0])
+			require.Equal(t, prs[1].requestedRef, m.confirmed.get(makePRKey(prs[1])).requestedRef)
 			require.Equal(t, cursorKey, m.rowKeyAt(m.cursor))
 			require.True(t, m.selected[cursorKey])
 			for _, n := range []int{2, 4} {

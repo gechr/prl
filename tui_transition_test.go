@@ -598,3 +598,29 @@ func TestFileJumpDurationAndInterruption(t *testing.T) {
 	require.False(t, v.scrollMotion.Animating())
 	require.Equal(t, interrupted, v.offset())
 }
+
+func TestNewDiffQueueBypassesListSnapshots(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(envKeyGitHubToken, "test-placeholder")
+
+	cli := testCLI()
+	cli.CI, cli.Interactive = ciStatusFailure, true
+	params := testCacheParams()
+	for _, status := range []MergeStatus{MergeStatusReady, MergeStatusCIFailed} {
+		// Cached rows may all be hidden, or may match despite having since disappeared.
+		pr := approvalTestPR(1)
+		pr.MergeStatus = status
+		require.NoError(t, saveListResultCache(cli, params, []PullRequest{pr}))
+		cached, at := initialTUISnapshot(cli, params, nil)
+		require.Len(t, cached, 1)
+		require.False(t, at.IsZero())
+
+		for _, interactive := range []bool{false, true} {
+			direct := *cli
+			direct.Diff, direct.Interactive = true, interactive
+			cached, at = initialTUISnapshot(&direct, params, nil)
+			require.Empty(t, cached)
+			require.True(t, at.IsZero())
+		}
+	}
+}

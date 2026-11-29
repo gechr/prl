@@ -197,6 +197,10 @@ func (c *CLI) run(app *conductor.Runtime) error {
 		return executeWebSearch(params)
 	}
 
+	if mode != "" && !terminal.Is(os.Stdout) {
+		return fmt.Errorf("%s requires a TTY", mode)
+	}
+
 	// Ensure GitHub authentication before any API calls
 	if err = ensureGHAuth(); err != nil {
 		return err
@@ -228,9 +232,6 @@ func (c *CLI) run(app *conductor.Runtime) error {
 
 	// Interactive TUI browser
 	if mode != "" {
-		if !tty {
-			return fmt.Errorf("%s requires a TTY", mode)
-		}
 		cli.setOutput(valueTable)
 		clog.SetLevel(clog.LevelFatal) // TUI manages its own notifications
 		return runTui(prl, clients, cli, cfg, tty, terminalEnv, s)

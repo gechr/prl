@@ -189,6 +189,8 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 			item.PR.viewerApprovalLoaded = pr.viewerApprovalLoaded
 			item.PR.viewerIsAuthor = pr.viewerIsAuthor
 		}
+		// Targeted reads use the canonical repository, even when the user named a redirect.
+		item.PR.requestedRef = pr.requestedRef
 		*display = item
 		*pr = item.PR
 		m.projectPR(key)

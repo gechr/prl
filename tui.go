@@ -3418,6 +3418,26 @@ func defaultSortAsc(column string) bool {
 	}
 }
 
+// Resumed sessions restore their own list and queue. New diff queues need live
+// membership because their navigation order is fixed when they open.
+func initialTUISnapshot(
+	cli *CLI,
+	params *SearchParams,
+	saved *savedSession,
+) ([]PullRequest, time.Time) {
+	if saved != nil {
+		return xslices.Map(saved.PRs, cachedPullRequest.pullRequest), saved.LastRefresh
+	}
+	if cli.Diff {
+		return nil, time.Time{}
+	}
+	prs, at, err := loadListResultSnapshot(cli, params, tuiListResultCacheMaxAge)
+	if err != nil {
+		clog.Debug().Err(err).Msg("list cache load failed")
+	}
+	return prs, at
+}
+
 // runTui launches the interactive TUI.
 func runTui(
 	p *prl,
@@ -3480,28 +3500,8 @@ func runTui(
 	}
 
 	cache := newListMetadataCache()
-	// Old results are misleading during the background refresh (for example,
-	// already-closed PRs remain visible), so only seed the TUI from a recent
-	// snapshot.
-	var cachedPRs []PullRequest
-	var cachedAt time.Time
-	if saved != nil {
-		cachedAt = saved.LastRefresh
-		for _, pr := range saved.PRs {
-			cachedPRs = append(cachedPRs, pr.pullRequest())
-		}
-	} else {
-		var cachedErr error
-		cachedPRs, cachedAt, cachedErr = loadListResultSnapshot(
-			cli,
-			params,
-			tuiListResultCacheMaxAge,
-		)
-		if cachedErr != nil {
-			clog.Debug().Err(cachedErr).Msg("list cache load failed")
-		}
-	}
-	cachedOK := saved != nil || (!cachedAt.IsZero() && (!cli.Diff || len(cachedPRs) > 0))
+	cachedPRs, cachedAt := initialTUISnapshot(cli, params, saved)
+	cachedOK := saved != nil || !cachedAt.IsZero()
 
 	var r fetchResult
 	if cachedOK {
@@ -3624,12 +3624,15 @@ func runTui(
 	})
 	defer sw.Stop()
 
-	program = tea.NewProgram(
-		model,
+	opts := []tea.ProgramOption{
 		tea.WithEnvironment(terminalEnv),
 		tea.WithFPS(tuiRenderFPS),
 		tea.WithFilter(sw.Filter),
-	)
+	}
+	if cli.Color == clog.ColorNever || cli.Color == clog.ColorAlways {
+		opts = append(opts, tea.WithColorProfile(lg.Writer.Profile))
+	}
+	program = tea.NewProgram(model, opts...)
 	final, err := program.Run()
 	if err != nil {
 		return fmt.Errorf("interactive TUI: %w", err)
