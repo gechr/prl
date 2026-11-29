@@ -269,7 +269,7 @@ func TestHydrateListMetadataBatchesGraphQLRequests(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(
 			t,
-			`query ListMetadata($timelineIDs: [ID!]!, $automergeIDs: [ID!]!, $mergeIDs: [ID!]!){timelineNodes:nodes(ids:$timelineIDs){... on PullRequest{id closed:timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{actor{login}}}} merged:timelineItems(itemTypes:[MERGED_EVENT],last:1){nodes{... on MergedEvent{actor{login}}}}}} automergeNodes:nodes(ids:$automergeIDs){... on PullRequest{id autoMergeRequest{enabledAt}}} mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{id headRefOid mergeStateStatus reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}} autoMergeRequest{enabledAt}}}}`,
+			`query ListMetadata($timelineIDs: [ID!]!, $automergeIDs: [ID!]!, $mergeIDs: [ID!]!){timelineNodes:nodes(ids:$timelineIDs){... on PullRequest{id closed:timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{actor{login}}}} merged:timelineItems(itemTypes:[MERGED_EVENT],last:1){nodes{... on MergedEvent{actor{login}}}}}} automergeNodes:nodes(ids:$automergeIDs){... on PullRequest{id autoMergeRequest{enabledAt}}} mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{id headRefOid mergeStateStatus reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}} autoMergeRequest{enabledAt}}}}`,
 			got.Query,
 		)
 		require.Equal(
@@ -686,7 +686,7 @@ func TestHydrateListMetadataSkipsAutomergeFieldWhenNotRequested(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(
 			t,
-			`query ListMetadata($mergeIDs: [ID!]!){mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{id headRefOid mergeStateStatus reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}}}}}`,
+			`query ListMetadata($mergeIDs: [ID!]!){mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{id headRefOid mergeStateStatus reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}}}}}`,
 			got.Query,
 		)
 		require.Equal(t, map[string][]string{"mergeIDs": {"PR_1"}}, got.Variables)
@@ -1175,6 +1175,13 @@ func TestResolveMergeStatus(t *testing.T) {
 		want             MergeStatus
 	}{
 		{"ci failed", valueCIFailure, &approved, "", MergeStatusCIFailed},
+		{
+			"clean with failed CI",
+			valueCIError,
+			&approved,
+			valueMergeStateClean,
+			MergeStatusCIFailed,
+		},
 		{"ci startup failure", valueCIStartupFailed, &approved, "", MergeStatusCIError},
 		{"ci pending", valueCIPending, &approved, "", MergeStatusCIPending},
 		{"ci success + approved", valueCISuccess, &approved, "", MergeStatusReady},
@@ -1243,6 +1250,72 @@ func TestResolveMergeStatus(t *testing.T) {
 	}
 }
 
+func TestCommitCIStateCombinesSuitesAndRollup(t *testing.T) {
+	pass := testCheckSuite(new(valueCISuccess), 1)
+	fail := testCheckSuite(new(valueCIFailure), 1)
+	pending := testCheckSuite(nil, 1)
+	phantom := testCheckSuite(new(valueCIFailure), 0)
+	startup := testCheckSuite(new(valueCIStartupFailed), 0)
+	for _, tc := range []struct {
+		name, rollup, want string
+		contexts           int
+		suites             []*listCheckSuite
+	}{
+		{"failed legacy status", valueCIFailure, valueCIFailure, 2, []*listCheckSuite{pass}},
+		{"pending legacy status", valueCIPending, valueCIPending, 2, []*listCheckSuite{pass}},
+		{"failed suite after pending suite", valueCIPending, valueCIFailure, 2, []*listCheckSuite{pending, fail}},
+		{"workflow startup failure", valueCISuccess, valueCIStartupFailed, 1, []*listCheckSuite{startup, pass}},
+		{"phantom suites", valueCISuccess, "", 0, []*listCheckSuite{phantom}},
+		{"legacy with phantom suites", valueCIFailure, valueCIFailure, 1, []*listCheckSuite{phantom}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			commit := checkStatusCommit{
+				CheckSuites:       listCheckSuites{TotalCount: len(tc.suites), Nodes: tc.suites},
+				StatusCheckRollup: &commitStatusRollup{State: tc.rollup},
+			}
+			commit.StatusCheckRollup.Contexts.TotalCount = tc.contexts
+			require.Equal(t, tc.want, commit.ciState())
+		})
+	}
+}
+
+func TestHiddenSuitesWithoutRollupUseMergeState(t *testing.T) {
+	commit := checkStatusCommit{CheckSuites: listCheckSuites{
+		TotalCount: 1,
+		Nodes:      []*listCheckSuite{nil},
+	}}
+	state := commit.ciState()
+	require.Empty(t, state)
+	require.Equal(
+		t,
+		MergeStatusReady,
+		resolveMergeStatus(state, new(valueReviewApproved), valueMergeStateClean),
+	)
+}
+
+func TestCommitCIStateUsesRollupForIncompleteSuites(t *testing.T) {
+	passes := make([]*listCheckSuite, 50)
+	for i := range passes {
+		passes[i] = testCheckSuite(new(valueCISuccess), 1)
+	}
+	for _, tc := range []struct {
+		name   string
+		suites listCheckSuites
+		want   string
+	}{
+		{"hidden and empty", listCheckSuites{TotalCount: 2, Nodes: []*listCheckSuite{nil, testCheckSuite(nil, 0)}}, valueCISuccess},
+		{"capped page", listCheckSuites{TotalCount: 60, Nodes: passes}, valueCISuccess},
+		{"observed pending", listCheckSuites{TotalCount: 2, Nodes: []*listCheckSuite{testCheckSuite(nil, 1)}}, valueCIPending},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rollup := &commitStatusRollup{State: valueCISuccess}
+			rollup.Contexts.TotalCount = 3
+			commit := checkStatusCommit{CheckSuites: tc.suites, StatusCheckRollup: rollup}
+			require.Equal(t, tc.want, commit.ciState())
+		})
+	}
+}
+
 func TestCheckSuitesCIStateIgnoresPhantomSuites(t *testing.T) {
 	suites := listCheckSuites{
 		TotalCount: 2,
@@ -1252,7 +1325,7 @@ func TestCheckSuitesCIStateIgnoresPhantomSuites(t *testing.T) {
 		},
 	}
 
-	got, ok := checkSuitesCIState(suites)
+	got, ok := checkSuitesCIState(suites, nil)
 	require.True(t, ok)
 	require.Empty(t, got)
 }
@@ -1266,7 +1339,7 @@ func TestCheckSuitesCIStateReportsStartupFailuresWithoutRuns(t *testing.T) {
 		},
 	}
 
-	got, ok := checkSuitesCIState(suites)
+	got, ok := checkSuitesCIState(suites, nil)
 	require.True(t, ok)
 	require.Equal(t, valueCIStartupFailed, got)
 }
@@ -1280,7 +1353,7 @@ func TestCheckSuitesCIStatePrefersFailureOverStartupFailure(t *testing.T) {
 		},
 	}
 
-	got, ok := checkSuitesCIState(suites)
+	got, ok := checkSuitesCIState(suites, nil)
 	require.True(t, ok)
 	require.Equal(t, valueCIFailure, got)
 }
@@ -1291,7 +1364,7 @@ func TestCheckSuitesCIStateDegradesTruncatedPassToPending(t *testing.T) {
 		Nodes:      []*listCheckSuite{testCheckSuite(new(valueCISuccess), 1)},
 	}
 
-	got, ok := checkSuitesCIState(suites)
+	got, ok := checkSuitesCIState(suites, nil)
 	require.True(t, ok)
 	require.Equal(t, valueCIPending, got)
 }
@@ -1302,7 +1375,7 @@ func TestCheckSuitesCIStatePassesWhenAllVisibleSuitesPass(t *testing.T) {
 		Nodes:      []*listCheckSuite{testCheckSuite(new(valueCISuccess), 1)},
 	}
 
-	got, ok := checkSuitesCIState(suites)
+	got, ok := checkSuitesCIState(suites, nil)
 	require.True(t, ok)
 	require.Equal(t, valueCISuccess, got)
 }

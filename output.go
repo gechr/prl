@@ -617,7 +617,7 @@ func buildMergeStatusRoot(req listMetadataRequest, includeState bool) string {
 		"headRefOid",
 		"mergeStateStatus",
 		"reviewDecision",
-		"commits(last:1){nodes{commit{statusCheckRollup{state} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}}",
+		"commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}}",
 	}
 	if !req.mergeStatus {
 		fields = []string{"id", "headRefOid", "reviewDecision"}
@@ -673,12 +673,7 @@ type listMergeStatusNode struct {
 	} `json:"autoMergeRequest"`
 	Commits struct {
 		Nodes []struct {
-			Commit struct {
-				CheckSuites       listCheckSuites `json:"checkSuites"`
-				StatusCheckRollup *struct {
-					State string `json:"state"`
-				} `json:"statusCheckRollup"`
-			} `json:"commit"`
+			Commit checkStatusCommit `json:"commit"`
 		} `json:"nodes"`
 	} `json:"commits"`
 }
@@ -752,12 +747,6 @@ func resolveMergeStatus(
 	// when a reviewer has asked for changes, so GitHub would let the merge
 	// through. Report it as blocked so the status agrees with the review column
 	// (and with --state=ready) rather than inviting a merge over the request.
-	if mergeStateStatus == valueMergeStateClean {
-		if reviewDecision != nil && *reviewDecision == valueReviewChanges {
-			return MergeStatusBlocked
-		}
-		return MergeStatusReady
-	}
 	switch {
 	case ciState == valueCIFailure || ciState == valueCIError:
 		return MergeStatusCIFailed
@@ -765,6 +754,11 @@ func resolveMergeStatus(
 		return MergeStatusCIError
 	case ciState == valueCIPending || ciState == valueCIExpected:
 		return MergeStatusCIPending
+	case mergeStateStatus == valueMergeStateClean:
+		if reviewDecision != nil && *reviewDecision == valueReviewChanges {
+			return MergeStatusBlocked
+		}
+		return MergeStatusReady
 	case ciState == valueCISuccess &&
 		reviewDecision != nil &&
 		*reviewDecision == valueReviewApproved:
@@ -777,12 +771,50 @@ func resolveMergeStatus(
 	}
 }
 
-func checkSuitesCIState(suites listCheckSuites) (string, bool) {
+type checkStatusCommit struct {
+	CheckSuites       listCheckSuites     `json:"checkSuites"`
+	StatusCheckRollup *commitStatusRollup `json:"statusCheckRollup"`
+}
+
+type commitStatusRollup struct {
+	State    string `json:"state"`
+	Contexts struct {
+		TotalCount int               `json:"totalCount"`
+		PageInfo   detailPageInfo    `json:"pageInfo"`
+		Nodes      []detailCheckNode `json:"nodes"`
+	} `json:"contexts"`
+}
+
+// The rollup includes legacy commit statuses. Suites can expose startup failures
+// and pending runs that the rollup has not picked up yet.
+func (c checkStatusCommit) ciState() string {
+	suites, readable := checkSuitesCIState(c.CheckSuites, c.StatusCheckRollup)
+	if c.StatusCheckRollup == nil ||
+		readable && suites == "" && c.StatusCheckRollup.Contexts.TotalCount == 0 {
+		return suites
+	}
+	rollup := c.StatusCheckRollup.State
+	switch {
+	case rollup == valueCIFailure || rollup == valueCIError:
+		return rollup
+	case suites == valueCIFailure || suites == valueCIStartupFailed:
+		return suites
+	case rollup == valueCIPending || rollup == valueCIExpected:
+		return rollup
+	case suites != "":
+		return suites
+	default:
+		return rollup
+	}
+}
+
+func checkSuitesCIState(suites listCheckSuites, rollup *commitStatusRollup) (string, bool) {
 	if suites.TotalCount == 0 && len(suites.Nodes) == 0 {
 		return "", false
 	}
 
 	ran := false
+	pending := false
 	startupFailed := false
 	readable := 0
 	for _, suite := range suites.Nodes {
@@ -809,7 +841,7 @@ func checkSuitesCIState(suites listCheckSuites) (string, bool) {
 		if checkSuiteRan(suite) {
 			ran = true
 			if suite.Conclusion == nil {
-				return valueCIPending, true
+				pending = true
 			}
 		}
 	}
@@ -820,11 +852,18 @@ func checkSuitesCIState(suites listCheckSuites) (string, bool) {
 	if startupFailed {
 		return valueCIStartupFailed, true
 	}
-	if !ran {
-		return "", true
+	if pending {
+		return valueCIPending, true
 	}
 	if suites.TotalCount > readable {
+		// The rollup covers the whole commit, including suites outside this page.
+		if rollup != nil && rollup.Contexts.TotalCount > 0 && rollup.State != "" {
+			return rollup.State, true
+		}
 		return valueCIPending, true
+	}
+	if !ran {
+		return "", true
 	}
 	return valueCISuccess, true
 }
@@ -931,12 +970,7 @@ func applyListMergeStatusNodes(
 		}
 		var ciState string
 		if len(node.Commits.Nodes) > 0 {
-			commit := node.Commits.Nodes[0].Commit
-			if checkState, ok := checkSuitesCIState(commit.CheckSuites); ok {
-				ciState = checkState
-			} else if rollup := commit.StatusCheckRollup; rollup != nil {
-				ciState = rollup.State
-			}
+			ciState = node.Commits.Nodes[0].Commit.ciState()
 		}
 		applyMergeStatusResult(
 			prs,

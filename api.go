@@ -811,16 +811,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 			} `json:"files"`
 			Commits struct {
 				Nodes []struct {
-					Commit struct {
-						CheckSuites       listCheckSuites `json:"checkSuites"`
-						StatusCheckRollup *struct {
-							State    string `json:"state"`
-							Contexts struct {
-								PageInfo detailPageInfo    `json:"pageInfo"`
-								Nodes    []detailCheckNode `json:"nodes"`
-							} `json:"contexts"`
-						} `json:"statusCheckRollup"`
-					} `json:"commit"`
+					Commit checkStatusCommit `json:"commit"`
 				} `json:"nodes"`
 			} `json:"commits"`
 		} `json:"node"`
@@ -868,6 +859,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 								statusCheckRollup {
 									state
 									contexts(first: 100) {
+										totalCount
 										pageInfo {
 											hasNextPage
 											endCursor
@@ -906,12 +898,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 
 	ciState := ""
 	if len(result.Node.Commits.Nodes) > 0 {
-		commit := result.Node.Commits.Nodes[0].Commit
-		if checkState, ok := checkSuitesCIState(commit.CheckSuites); ok {
-			ciState = checkState
-		} else if rollup := commit.StatusCheckRollup; rollup != nil {
-			ciState = rollup.State
-		}
+		ciState = result.Node.Commits.Nodes[0].Commit.ciState()
 	}
 	mergeStatus := resolveMergeStatus(
 		ciState,
