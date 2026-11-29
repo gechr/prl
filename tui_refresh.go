@@ -123,7 +123,7 @@ func (m *tuiModel) refreshChangedPRs() tea.Cmd {
 		prs, err := fetchPRsByRef(gql, refs)
 		if err == nil {
 			_, err = hydrateListMetadata(gql, prs, listMetadataRequest{
-				mergeStatus: true, viewerApproval: true,
+				automerge: true, mergeStatus: true, viewerApproval: true,
 			})
 		}
 		msg.err = err
@@ -191,6 +191,7 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		}
 		// Targeted reads use the canonical repository, even when the user named a redirect.
 		item.PR.requestedRef = pr.requestedRef
+		m.recordDirectLifecycle(key, item.PR)
 		*display = item
 		*pr = item.PR
 		m.projectPR(key)
@@ -213,7 +214,6 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 			m.eventStreams.followUpHead(item.PR, msg.events[key])
 		}
 	}
-	m.reconcilePendingActions(false)
 	m.rerenderList()
 	m.saveSnapshot()
 	return m.scheduleMembershipCheck()
@@ -324,7 +324,7 @@ func (m *tuiModel) queueReviewEvents() tea.Cmd {
 }
 
 func (m tuiModel) eventReadPending(key prKey) bool {
-	return m.pendingEvents[key] != 0 || m.readingEvents[key] != 0
+	return m.pendingEvents[key] != 0 || m.readingEvents[key] != 0 || m.eventStreams.hasPending(key)
 }
 
 // Disk snapshots have no live cache entry until the first successful read.
@@ -338,8 +338,12 @@ func (m tuiModel) reviewOutdated() bool {
 		pr := m.prForKey(m.diffKey)
 		return pr == nil || !m.diffCurrent(*pr, cached)
 	case tuiViewDetail:
-		_, ok := m.detailCache[m.detailKey]
-		return m.resumeRefreshPending && !ok
+		cached, ok := m.detailCache[m.detailKey]
+		if !ok {
+			return m.resumeRefreshPending
+		}
+		pr := m.prForKey(m.detailKey)
+		return pr == nil || cached.reviewVersion != m.reviewVersion(*pr)
 	case tuiViewList:
 	}
 	return false

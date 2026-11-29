@@ -379,7 +379,7 @@ func TestAutomergeMutationsUseCurrentGitHubFieldNames(t *testing.T) {
 
 	actions := NewActionRunner(rest, gql)
 
-	require.NoError(t, actions.enableAutomerge("PR_node"))
+	require.NoError(t, actions.enableAutomerge("PR_node", ""))
 	require.NoError(t, actions.disableAutomerge("PR_node"))
 	require.Equal(t, []string{"enable", "disable"}, seen)
 }

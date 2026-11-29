@@ -242,6 +242,15 @@ func (s *eventStreams) retryRead(changed prEvents, err error) time.Time {
 	return time.Now().Add(delay)
 }
 
+func (s *eventStreams) hasPending(key prKey) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pending[key] != 0
+}
+
 // takeChanges coalesces bursts and ignores events from PRs that left the list.
 func (s *eventStreams) takeChanges() prEvents {
 	if s == nil {

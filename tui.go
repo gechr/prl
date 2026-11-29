@@ -548,7 +548,8 @@ type tuiModel struct {
 	confirmURL              string  // optional URL for hyperlinking the subject in progress
 	confirmCmd              tea.Cmd // command to run on confirmation
 	confirmCmdFn            func(confirmSubmission) tea.Cmd
-	confirmOnAccept         func(*tuiModel)   // runs when the dialog is accepted
+	confirmOnAccept         func(*tuiModel) // runs when the dialog is accepted
+	confirmReview           *reviewConfirmation
 	confirmOptionValues     []int             // initially selected value for each option row
 	confirmHasInput         bool              // true when the dialog includes a text input
 	confirmInputLabel       string            // label above the textarea (default: "Comment")
@@ -1284,6 +1285,15 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			settleCmd = m.settleApprovals([]approvalResult{
 				{key: msg.key, outcome: msg.outcome, err: msg.err},
 			})
+		}
+		if errors.Is(msg.err, errReviewChanged) {
+			m.invalidateDiffHead(msg.key)
+			delete(m.diffStatus, msg.key)
+			flash := m.actionFlash(msg)
+			if m.view == tuiViewDiff && m.diffKey == msg.key {
+				return m, tea.Batch(flash, settleCmd, m.refreshOpenReview())
+			}
+			return m, tea.Batch(flash, settleCmd)
 		}
 		if msg.action == tuiActionApproved || msg.action == tuiActionUnapproved {
 			if msg.navigated || m.resolveIndex(msg.key, msg.index) < 0 {
@@ -3198,6 +3208,7 @@ func (m tuiModel) clearConfirm() tuiModel {
 	m.confirmCmd = nil
 	m.confirmCmdFn = nil
 	m.confirmOnAccept = nil
+	m.confirmReview = nil
 	m.confirmHasInput = false
 	m.confirmInputLabel = ""
 	m.confirmOptions = nil

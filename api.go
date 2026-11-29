@@ -18,6 +18,8 @@ import (
 	cfx "github.com/gechr/clog/fx"
 )
 
+var errReviewChanged = errors.New("the pull request changed, review its current revision")
+
 // HintError wraps an error with a command suggestion for the user.
 // The TUI displays the hint as an info popover instead of a hard failure.
 type HintError struct {
@@ -405,6 +407,10 @@ const (
 // When the viewer's own state can't be established, it falls back to skipping
 // PRs whose overall review decision is already APPROVED.
 func (a *ActionRunner) approvePR(pr PullRequest) (approveOutcome, error) {
+	return a.approvePRAt(pr, "")
+}
+
+func (a *ActionRunner) approvePRAt(pr PullRequest, head string) (approveOutcome, error) {
 	owner, repo := prOwnerRepo(pr)
 
 	// Re-check unless already known approved: list data can be stale (another
@@ -425,7 +431,11 @@ func (a *ActionRunner) approvePR(pr PullRequest) (approveOutcome, error) {
 	}
 
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d/reviews", owner, repo, pr.Number)
-	return approvePosted, a.rest.Post(path, jsonBody(map[string]string{"event": "APPROVE"}), nil)
+	body := map[string]string{"event": "APPROVE"}
+	if head != "" {
+		body["commit_id"] = head
+	}
+	return approvePosted, a.rest.Post(path, jsonBody(body), nil)
 }
 
 // aggregateApproved reports whether the PR's overall review decision is
@@ -503,12 +513,26 @@ func (a *ActionRunner) closePR(
 //
 // Returns the log message on success.
 func (a *ActionRunner) mergeOrAutomerge(owner, repo string, pr PullRequest) (string, error) {
-	mergeErr := a.mergePR(owner, repo, pr.Number)
+	return a.mergeOrAutomergeAt(owner, repo, pr, "")
+}
+
+func (a *ActionRunner) mergeOrAutomergeAt(
+	owner, repo string,
+	pr PullRequest,
+	head string,
+) (string, error) {
+	mergeErr := a.mergePR(owner, repo, pr.Number, head)
 	if mergeErr == nil {
 		return resultMerged, nil
 	}
+	if e, ok := errors.AsType[*api.HTTPError](
+		mergeErr,
+	); head != "" && ok &&
+		e.StatusCode == http.StatusConflict {
+		return "", fmt.Errorf("%w: %w", errReviewChanged, mergeErr)
+	}
 
-	queueErr := a.enqueuePR(pr.NodeID)
+	queueErr := a.enqueuePR(pr.NodeID, head)
 	if queueErr == nil {
 		return resultEnqueued, nil
 	}
@@ -516,7 +540,7 @@ func (a *ActionRunner) mergeOrAutomerge(owner, repo string, pr PullRequest) (str
 		queueErr = nil
 	}
 
-	autoErr := a.enableAutomerge(pr.NodeID)
+	autoErr := a.enableAutomerge(pr.NodeID, head)
 	if autoErr == nil {
 		return resultAutomerged, nil
 	}
@@ -538,9 +562,13 @@ func isNoMergeQueueError(err error) bool {
 	return strings.Contains(strings.ToLower(err.Error()), "no merge queue found")
 }
 
-func (a *ActionRunner) mergePR(owner, repo string, number int) error {
+func (a *ActionRunner) mergePR(owner, repo string, number int, head string) error {
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d/merge", owner, repo, number)
-	return a.rest.Put(path, jsonBody(map[string]string{"merge_method": "squash"}), nil)
+	body := map[string]string{"merge_method": "squash"}
+	if head != "" {
+		body["sha"] = head
+	}
+	return a.rest.Put(path, jsonBody(body), nil)
 }
 
 func (a *ActionRunner) updatePR(owner, repo string, number int, title, body string) error {
@@ -561,6 +589,7 @@ func (a *ActionRunner) fetchPRBody(owner, repo string, number int) (string, erro
 
 // PRDetail holds the full detail for a PR detail view.
 type PRDetail struct {
+	headSHA        string
 	Body           string       `json:"body"`
 	MergeableState string       `json:"mergeableState"` // clean, dirty, unstable, behind, blocked, unknown
 	MergeStatus    *MergeStatus `json:"mergeStatus"`
@@ -597,6 +626,7 @@ type detailPageInfo struct {
 }
 
 type prDetailFirstPage struct {
+	HeadSHA        string
 	Body           string
 	MergeableState string
 	MergeStatus    MergeStatus
@@ -650,6 +680,7 @@ func (a *ActionRunner) fetchPRDetail(
 	}
 
 	detail := PRDetail{
+		headSHA:        firstPage.HeadSHA,
 		Body:           firstPage.Body,
 		MergeableState: firstPage.MergeableState,
 		MergeStatus:    &firstPage.MergeStatus,
@@ -703,6 +734,7 @@ func (a *ActionRunner) fetchPRDetailREST(
 
 	var (
 		pr struct {
+			Head           struct{ SHA string }
 			Body           string `json:"body"`
 			MergeableState string `json:"mergeable_state"`
 		}
@@ -762,6 +794,7 @@ func (a *ActionRunner) fetchPRDetailREST(
 	}
 
 	detail.Body = pr.Body
+	detail.headSHA = pr.Head.SHA
 	detail.MergeableState = pr.MergeableState
 	detail.Checks = checks
 
@@ -789,6 +822,7 @@ func (a *ActionRunner) fetchPRDetailREST(
 func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage, error) {
 	var result struct {
 		Node *struct {
+			HeadRefOID       string  `json:"headRefOid"`
 			Body             string  `json:"body"`
 			MergeStateStatus string  `json:"mergeStateStatus"`
 			ReviewDecision   *string `json:"reviewDecision"`
@@ -823,6 +857,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 			node(id: $id) {
 				... on PullRequest {
 					body
+					headRefOid
 					mergeStateStatus
 					reviewDecision
 					reviews(first: 100) {
@@ -917,6 +952,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 	}
 
 	page := prDetailFirstPage{
+		HeadSHA:        result.Node.HeadRefOID,
 		Body:           result.Node.Body,
 		MergeableState: strings.ToLower(result.Node.MergeStateStatus),
 		MergeStatus:    mergeStatus,
@@ -1157,11 +1193,15 @@ func isBranchUpToDateErr(err error) bool {
 
 // doNodeMutation runs a GraphQL mutation that takes a single node ID variable.
 func (a *ActionRunner) doNodeMutation(query, nodeID string) error {
+	return a.doMutation(query, map[string]any{"id": nodeID})
+}
+
+func (a *ActionRunner) doMutation(query string, variables map[string]any) error {
 	if a.gql == nil {
 		return fmt.Errorf("GraphQL client is not configured")
 	}
 	var result map[string]any
-	return a.gql.Do(query, map[string]any{"id": nodeID}, &result)
+	return a.gql.Do(query, variables, &result)
 }
 
 func (a *ActionRunner) markReady(nodeID string) error {
@@ -1182,22 +1222,30 @@ func (a *ActionRunner) markDraft(nodeID string) error {
 		}`, nodeID)
 }
 
-func (a *ActionRunner) enableAutomerge(nodeID string) error {
-	return a.doNodeMutation(
-		`mutation EnableAutomerge($id: ID!) {
-			enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH}) {
+func (a *ActionRunner) enableAutomerge(nodeID, head string) error {
+	return a.mergeMutation(
+		`mutation EnableAutomerge($id: ID!, $head: GitObjectID) {
+			enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $head}) {
 				clientMutationId
 			}
-		}`, nodeID)
+		}`, nodeID, head)
 }
 
-func (a *ActionRunner) enqueuePR(nodeID string) error {
-	return a.doNodeMutation(
-		`mutation EnqueuePR($id: ID!) {
-			enqueuePullRequest(input: {pullRequestId: $id}) {
+func (a *ActionRunner) enqueuePR(nodeID, head string) error {
+	return a.mergeMutation(
+		`mutation EnqueuePR($id: ID!, $head: GitObjectID) {
+			enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {
 				clientMutationId
 			}
-		}`, nodeID)
+		}`, nodeID, head)
+}
+
+func (a *ActionRunner) mergeMutation(query, nodeID, head string) error {
+	variables := map[string]any{"id": nodeID}
+	if head != "" {
+		variables["head"] = head
+	}
+	return a.doMutation(query, variables)
 }
 
 func (a *ActionRunner) disableAutomerge(nodeID string) error {

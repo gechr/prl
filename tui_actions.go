@@ -21,33 +21,73 @@ type targetPR struct {
 	pr    PullRequest
 }
 
+type reviewConfirmation struct {
+	key     prKey
+	version reviewVersion
+}
+
+func (m *tuiModel) rememberReview(pr PullRequest) {
+	m.confirmReview = &reviewConfirmation{key: makePRKey(pr), version: m.reviewVersion(pr)}
+}
+
 type pendingAction struct {
-	action tuiAction
-	at     time.Time
+	state     string
+	draft     *bool
+	automerge *bool
+	at        time.Time
 }
 
 // applyPendingActions preserves confirmed writes until the search index catches up.
 // Expiration allows subsequent external changes to become authoritative.
 func (m *tuiModel) applyPendingActions() {
-	m.reconcilePendingActions(true)
-}
-
-func (m *tuiModel) reconcilePendingActions(settle bool) {
 	for key, pending := range m.pendingActions {
 		pr := m.confirmed.get(key)
 		if pr == nil || time.Since(pending.at) >= 2*time.Minute {
 			delete(m.pendingActions, key)
 			continue
 		}
-		before := *pr
-		applyKnownActionState(pr, pending.action)
+		matched := pending.apply(pr)
 		m.projectPR(key)
-		if settle && before.State == pr.State && before.IsDraft == pr.IsDraft &&
-			before.Automerge == pr.Automerge {
+		if matched {
 			delete(m.pendingActions, key)
 		}
 		m.reconcileVisibility(key)
 	}
+}
+
+// Direct PR reads carry the latest lifecycle state. Keep projecting that state
+// over lagging search results until the search index catches up.
+func (m *tuiModel) recordDirectLifecycle(key prKey, pr PullRequest) {
+	p, ok := m.pendingActions[key]
+	if !ok {
+		return
+	}
+	if p.state != "" {
+		p.state = pr.State
+	}
+	if p.draft != nil {
+		p.draft = new(pr.IsDraft)
+	}
+	if p.automerge != nil && pr.automergeLoaded {
+		p.automerge = new(pr.Automerge)
+	}
+	m.pendingActions[key] = p
+}
+
+func (p *pendingAction) apply(pr *PullRequest) bool {
+	before := *pr
+	if p.state != "" {
+		pr.State = p.state
+	}
+	if p.draft != nil {
+		pr.IsDraft = *p.draft
+	}
+	if p.automerge != nil {
+		pr.Automerge = *p.automerge
+		pr.automergeLoaded = true
+	}
+	return before.State == pr.State && before.IsDraft == pr.IsDraft &&
+		before.Automerge == pr.Automerge
 }
 
 // applyActionState updates known PR state before evaluating the active filters.
@@ -56,32 +96,34 @@ func (m *tuiModel) applyActionState(key prKey, action tuiAction) {
 	if pr == nil {
 		return
 	}
-	if applyKnownActionState(pr, action) {
+	pending := m.pendingActions[key]
+	if pending.record(action) {
 		if m.pendingActions == nil {
 			m.pendingActions = make(map[prKey]pendingAction)
 		}
-		m.pendingActions[key] = pendingAction{action: action, at: time.Now()}
+		pending.at = time.Now()
+		pending.apply(pr)
+		m.pendingActions[key] = pending
 		m.projectPR(key)
 		m.rerenderList()
 	}
 	m.reconcileVisibility(key)
 }
 
-func applyKnownActionState(pr *PullRequest, action tuiAction) bool {
+func (p *pendingAction) record(action tuiAction) bool {
 	switch action {
 	case tuiActionMerged, tuiActionForceMerged:
-		pr.State = valueMerged
+		p.state = valueMerged
 	case tuiActionClosed:
-		pr.State = valueClosed
+		p.state = valueClosed
 	case tuiActionReopened:
-		pr.State = valueOpen
+		p.state = valueOpen
 	case tuiActionMarkedDraft:
-		pr.IsDraft = true
+		p.draft = new(true)
 	case tuiActionMarkedReady:
-		pr.IsDraft = false
+		p.draft = new(false)
 	case tuiActionAutomerged:
-		pr.Automerge = true
-		pr.automergeLoaded = true
+		p.automerge = new(true)
 	case tuiActionApproved,
 		tuiActionUnapproved,
 		tuiActionBranchUpdated,
@@ -343,7 +385,7 @@ func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batc
 			var err error
 			var approval approvalResult
 			if approve {
-				result, approval, err = approveAndMerge(a, pr)
+				result, approval, err = approveAndMerge(a, pr, nil)
 			} else {
 				owner, repo := prOwnerRepo(pr)
 				result, err = a.mergeOrAutomerge(owner, repo, pr)
@@ -429,7 +471,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		// The command captures the PRs before the optimistic update.
-		cmd := approvalChangeCmd(m.actions, targets, remove)
+		cmd := approvalChangeCmd(m.actions, targets, remove, nil)
 		keys := targetKeys(targets)
 		if msg.String() == tuiKeybindApproveNoConfirm {
 			m.beginApprovalChange(keys, remove)
@@ -494,7 +536,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		setupConfirmPrompt(&m, targets, tuiActionApproveMerge, "Approve & merge")
-		m.confirmCmd = approveMergeTargetsCmd(m.actions, targets)
+		m.confirmCmd = approveMergeTargetsCmd(m.actions, targets, nil)
 		keys := targetKeys(targets)
 		m.confirmOnAccept = func(m *tuiModel) { m.beginApproval(keys) }
 		return m, nil, true
@@ -1240,6 +1282,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.approvalBlockReason(ctx.key, ctx.pr) != resultApprovalPending &&
 			msg.String() != tuiKeybindApproveNoConfirm {
 			m.confirmApprovalChange([]targetPR{{ctx.idx, ctx.pr}}, true, nil)
+			m.rememberReview(ctx.pr)
 			return m, nil
 		}
 		// Toggle approval in the background and move on straight away.
@@ -1248,7 +1291,12 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if reason != resultApprovalPending {
 			remove := isViewerApproved(ctx.pr)
 			approve = m.trackAction(
-				approvalChangeCmd(m.actions, []targetPR{{ctx.idx, ctx.pr}}, remove),
+				approvalChangeCmd(
+					m.actions,
+					[]targetPR{{ctx.idx, ctx.pr}},
+					remove,
+					m.reviewedRevision(),
+				),
 			)
 			m.beginApprovalChange([]prKey{ctx.key}, remove)
 		}
@@ -1340,9 +1388,9 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		flashPending(&m, flash, &pr)
 		actions := m.actions
+		revision := m.reviewedRevision()
 		actionCmd := m.trackAction(func() tea.Msg {
-			owner, repo := prOwnerRepo(pr)
-			result, err := actions.mergeOrAutomerge(owner, repo, pr)
+			result, err := revision.merge(actions, pr)
 			return actionMsg{
 				index:  idx,
 				key:    makePRKey(pr),
@@ -1365,7 +1413,13 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, flashResult(&m, resultApprovalPending, pr.Ref(), pr.URL, false)
 		}
 		flashPending(&m, statusApproveMerging, &pr)
-		cmd := m.trackAction(approveMergeTargetsCmd(m.actions, []targetPR{{index: idx, pr: pr}}))
+		cmd := m.trackAction(
+			approveMergeTargetsCmd(
+				m.actions,
+				[]targetPR{{index: idx, pr: pr}},
+				m.reviewedRevision(),
+			),
+		)
 		m.beginApproval([]prKey{makePRKey(pr)})
 		return m, cmd
 	}
@@ -1435,7 +1489,7 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		target := targetPR{ctx.idx, ctx.pr}
 		remove := isViewerApproved(ctx.pr)
-		cmd := approvalChangeCmd(m.actions, []targetPR{target}, remove)
+		cmd := approvalChangeCmd(m.actions, []targetPR{target}, remove, m.reviewedRevision())
 		keys := []prKey{ctx.key}
 		refreshCmd := m.exitDetailView()
 		if msg.String() == tuiKeybindApproveNoConfirm {
@@ -1444,6 +1498,7 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(refreshCmd, cmd)
 		}
 		m.confirmApprovalChange([]targetPR{target}, remove, cmd)
+		m.rememberReview(ctx.pr)
 		return m, refreshCmd
 	case tuiKeybindMerge:
 		idx := m.resolveIndex(m.detailKey, -1)
@@ -1456,6 +1511,7 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		actions := m.actions
+		revision := m.reviewedRevision()
 		refreshCmd := m.exitDetailView()
 		verb := "Automerge "
 		if pr.MergeStatus == MergeStatusReady {
@@ -1465,9 +1521,9 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.confirmSubject = pr.Ref()
 		m.confirmURL = pr.URL
 		m.confirmPrompt = verb + styledRef(&pr) + "?"
+		m.rememberReview(pr)
 		m.confirmCmd = func() tea.Msg {
-			owner, repo := prOwnerRepo(pr)
-			result, err := actions.mergeOrAutomerge(owner, repo, pr)
+			result, err := revision.merge(actions, pr)
 			return actionMsg{
 				index:  idx,
 				key:    makePRKey(pr),

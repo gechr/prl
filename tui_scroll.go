@@ -221,6 +221,14 @@ func (m tuiModel) confirmAccept() (tea.Model, tea.Cmd) {
 }
 
 func (m tuiModel) confirmAcceptWithSubmission(submission confirmSubmission) (tea.Model, tea.Cmd) {
+	if review := m.confirmReview; review != nil {
+		pr := m.prForKey(review.key)
+		if pr == nil || m.eventReadPending(review.key) || review.version != m.reviewVersion(*pr) {
+			m = m.clearConfirm()
+			cmd := tuiFlashMessage(&m, "PR changed. Open it again before reviewing.", true)
+			return m, cmd
+		}
+	}
 	var cmd tea.Cmd
 	if m.confirmHasInput && m.confirmCmdFn != nil {
 		cmd = m.confirmCmdFn(submission)

@@ -7,8 +7,75 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/clog"
 )
+
+// A diff opened without inline reviews has no verified head. Compare its displayed
+// content with a revision-checked read only when the reviewer takes an action.
+type reviewedRevision struct {
+	head       string
+	diff       string
+	verifyDiff bool
+	plain      bool
+}
+
+func (m tuiModel) reviewedRevision() *reviewedRevision {
+	if m.view == tuiViewDiff {
+		cached := m.diffCache[m.diffKey]
+		if cached.headSHA == "" {
+			return &reviewedRevision{
+				head:       cached.requestedHeadSHA,
+				diff:       m.diff,
+				verifyDiff: true,
+				plain:      m.patch == nil,
+			}
+		}
+		return &reviewedRevision{head: cached.headSHA}
+	}
+	return &reviewedRevision{head: m.detail.headSHA}
+}
+
+func (r *reviewedRevision) resolve(a *ActionRunner, pr PullRequest) (string, error) {
+	if r == nil {
+		return "", nil // List actions operate on the selected PR.
+	}
+	if !r.verifyDiff {
+		if r.head == "" {
+			return "", errReviewChanged
+		}
+		return r.head, nil
+	}
+	owner, repo := prOwnerRepo(pr)
+	raw, head, err := a.fetchDiff(owner, repo, pr.Number, true)
+	if err != nil {
+		return "", err
+	}
+	if r.plain {
+		raw = ansi.Strip(raw)
+	}
+	if head == "" || (r.head != "" && r.head != head) || raw != r.diff {
+		return "", errReviewChanged
+	}
+	return head, nil
+}
+
+func (r *reviewedRevision) approve(a *ActionRunner, pr PullRequest) (approveOutcome, error) {
+	head, err := r.resolve(a, pr)
+	if err != nil {
+		return approvePosted, err
+	}
+	return a.approvePRAt(pr, head)
+}
+
+func (r *reviewedRevision) merge(a *ActionRunner, pr PullRequest) (string, error) {
+	head, err := r.resolve(a, pr)
+	if err != nil {
+		return "", err
+	}
+	owner, repo := prOwnerRepo(pr)
+	return a.mergeOrAutomergeAt(owner, repo, pr, head)
+}
 
 // pendingApproval records an approval change that has been sent but not confirmed.
 type pendingApproval struct {
@@ -40,9 +107,9 @@ func isViewerApproved(pr PullRequest) bool {
 }
 
 // approveCmd approves a single PR in the background.
-func approveCmd(actions *ActionRunner, t targetPR) tea.Cmd {
+func approveCmd(actions *ActionRunner, t targetPR, revision *reviewedRevision) tea.Cmd {
 	return func() tea.Msg {
-		outcome, err := actions.approvePR(t.pr)
+		outcome, err := revision.approve(actions, t.pr)
 		return actionMsg{
 			index:     t.index,
 			key:       makePRKey(t.pr),
@@ -57,9 +124,13 @@ func approveCmd(actions *ActionRunner, t targetPR) tea.Cmd {
 }
 
 // approveTargetsCmd approves one PR or a batch in the background.
-func approveTargetsCmd(actions *ActionRunner, targets []targetPR) tea.Cmd {
+func approveTargetsCmd(
+	actions *ActionRunner,
+	targets []targetPR,
+	revision *reviewedRevision,
+) tea.Cmd {
 	if len(targets) == 1 {
-		return approveCmd(actions, targets[0])
+		return approveCmd(actions, targets[0], revision)
 	}
 	batch := make([]targetPR, len(targets))
 	copy(batch, targets)
@@ -80,22 +151,34 @@ func approveTargetsCmd(actions *ActionRunner, targets []targetPR) tea.Cmd {
 }
 
 // approveAndMerge keeps the approval outcome separate from the merge outcome.
-func approveAndMerge(actions *ActionRunner, pr PullRequest) (string, approvalResult, error) {
-	outcome, err := actions.approvePR(pr)
+func approveAndMerge(
+	actions *ActionRunner,
+	pr PullRequest,
+	revision *reviewedRevision,
+) (string, approvalResult, error) {
+	head, err := revision.resolve(actions, pr)
+	if err != nil {
+		return "", approvalResult{key: makePRKey(pr), err: err}, err
+	}
+	outcome, err := actions.approvePRAt(pr, head)
 	approval := approvalResult{key: makePRKey(pr), outcome: outcome, err: err}
 	if err != nil {
 		return "", approval, err
 	}
 	owner, repo := prOwnerRepo(pr)
-	result, err := actions.mergeOrAutomerge(owner, repo, pr)
+	result, err := actions.mergeOrAutomergeAt(owner, repo, pr, head)
 	return result, approval, err
 }
 
-func approveMergeTargetsCmd(actions *ActionRunner, targets []targetPR) tea.Cmd {
+func approveMergeTargetsCmd(
+	actions *ActionRunner,
+	targets []targetPR,
+	revision *reviewedRevision,
+) tea.Cmd {
 	if len(targets) == 1 {
 		t := targets[0]
 		return func() tea.Msg {
-			result, approval, err := approveAndMerge(actions, t.pr)
+			result, approval, err := approveAndMerge(actions, t.pr, revision)
 			action := parseMergeResult(result)
 			if approval.err != nil {
 				action = tuiActionApproved
@@ -315,6 +398,9 @@ func (m *tuiModel) applyPRStatus(msg prStatusMsg) {
 	_, pending := m.pendingApprovals[msg.key]
 	viewerCurrent := !pending && msg.gen == m.approvalGen[msg.key]
 	fresh := msg.pr
+	if fresh.reviewDecisionLoaded && !msg.stamp.fetchedAt.IsZero() {
+		m.recordDirectLifecycle(msg.key, fresh)
+	}
 	m.updateConfirmed(msg.key, func(pr *PullRequest) {
 		if fresh.reviewDecisionLoaded {
 			pr.State = fresh.State
@@ -337,7 +423,9 @@ func (m *tuiModel) applyPRStatus(msg prStatusMsg) {
 			pr.viewerIsAuthor = fresh.viewerIsAuthor
 		}
 	})
-	m.reconcilePendingActions(false)
+	if p, ok := m.pendingActions[msg.key]; ok {
+		m.updateConfirmed(msg.key, func(pr *PullRequest) { p.apply(pr) })
+	}
 	if !msg.stamp.fetchedAt.IsZero() {
 		m.diffStatus[msg.key] = reviewStamp{
 			reviewVersion: m.reviewVersion(*m.prForKey(msg.key)),

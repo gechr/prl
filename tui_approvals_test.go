@@ -389,6 +389,7 @@ func TestBackgroundApprovalCompletionPreservesNewDiffQueue(t *testing.T) {
 			m.actions = approveTestRunner(t, false, &posts)
 			k1, k2, k3 := m.rowKeyAt(0), m.rowKeyAt(1), m.rowKeyAt(2)
 			m.view, m.detailKey = view, k1
+			m.detail.headSHA = "reviewed"
 			m, cmd := updateModel(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModAlt})
 			require.NotNil(t, cmd)
 			completion := cmd()
@@ -545,6 +546,7 @@ func TestDiffApproveAdvancesInstantlyToPrefetchedDiff(t *testing.T) {
 	m.diffCache = map[prKey]diffFetchedMsg{
 		key: {key: key, diff: "+next change", fetchedAt: time.Now()},
 	}
+	m.cacheDiffForTest(m.diffKey, "reviewed")
 	pending, release := holdTUIRequest()
 	defer release()
 	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
@@ -573,6 +575,7 @@ func TestDiffApproveOnApprovedPRPromptsWithoutAdvancing(t *testing.T) {
 func TestDiffApproveOnLastPRReturnsToList(t *testing.T) {
 	pr := approvalTestPR(1)
 	m := diffTestModel(pr)
+	m.cacheDiffForTest(m.diffKey, "reviewed")
 	m.cfg = &Config{}
 	pending, release := holdTUIRequest()
 	defer release()

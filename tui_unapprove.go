@@ -29,9 +29,14 @@ func (m tuiModel) approvalToggleTargets() ([]targetPR, []targetPR, bool) {
 	return remove, pending, true
 }
 
-func approvalChangeCmd(actions *ActionRunner, targets []targetPR, remove bool) tea.Cmd {
+func approvalChangeCmd(
+	actions *ActionRunner,
+	targets []targetPR,
+	remove bool,
+	revision *reviewedRevision,
+) tea.Cmd {
 	if !remove {
-		return approveTargetsCmd(actions, targets)
+		return approveTargetsCmd(actions, targets, revision)
 	}
 	return unapproveTargetsCmd(actions, targets, defaultUnapproveMessage)
 }
