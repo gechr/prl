@@ -506,7 +506,7 @@ func runWatch(
 		spinnerTick int
 	)
 
-	streams := newEventStreams(cfg.Features.EventStreams, clients.events)
+	streams := newEventStreams(cfg.Features.EventStreams, pullRequestEvents, clients.events)
 	defer streams.close()
 	streams.sync(r.prs)
 

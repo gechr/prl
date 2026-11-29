@@ -212,6 +212,7 @@ For flags that accept a GitHub user, `copilot` is an alias for `copilot-pull-req
 - The current filename stays at the top as you scroll through a diff. Click a file header to jump to its start. To pan across long lines with the horizontal scrollbar, set `tui.diff.word_wrap: false`.
 - In the diff, hover over a code line and click the blue `[+]` to comment. Drag from it to select a range in the same hunk. Press `i` to toggle line selection. Use the arrows to choose a line or side, hold Shift with Up or Down to extend the range, then press Enter to write.
 - Review conversations appear beneath their lines. File-level and outdated conversations appear under the file header, or after the diff if the file is absent. Each comment's timestamp links to it on GitHub. Press `z` to collapse all threads in the current PR, or expand them if all are collapsed. Click a thread's disclosure arrow to toggle it individually. prl remembers these choices for each PR across restarts. Use `[` and `]` to jump to the previous or next thread. The footer shows which directions are available. Press Enter on a focused thread or click **Reply** to respond. `Ctrl+s` posts immediately. Drafts save automatically to local state and survive restarts. Esc keeps the draft at its lines. Click its pink `[+]` or press `I` to resume. **Cancel** discards the active draft. With event streams enabled, incoming reviews refresh the conversation.
+- Set `tui.diff.review_comments: false` to turn off inline comments, replies, drafts, and thread reads. The TUI also skips GitHub's shared review-submitted event, so approvals and requests for changes appear on the next PR status refresh.
 - In a diff or detail view, drag to select text. Hold the pointer above or below the content to keep scrolling, then press `Ctrl+c` to copy the selection.
 - `a`: approve, or unapprove your own approval. Unapprove opens a reason editor prefilled with "Approval withdrawn by reviewer." In diff view, approving advances to the next PR.
 - `Alt+a`: approve or unapprove without confirmation, using the default reason.
@@ -313,6 +314,7 @@ tui:
     split_min_width: 160
     word_wrap: true # Set false to clip long lines at the edge of each pane.
     line_numbers: true
+    review_comments: true # Read and write inline review conversations in the diff.
     # Inherits --theme when omitted. Set auto to follow the terminal background.
     # theme: auto
     dark:

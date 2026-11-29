@@ -29,6 +29,13 @@ func TestInlineDraftSurvivesRestartAndConcurrentEdits(t *testing.T) {
 	info, err := os.Stat(filepath.Join(m.draftDir, target.fileName()))
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	disabled := setup()
+	disabled.cfg.TUI.Diff.ReviewComments = new(false)
+	require.NoError(t, disabled.loadInlineState("writer"))
+	require.Empty(t, disabled.inlineDrafts)
+	require.Empty(t, disabled.draftDir)
+
 	resumed := setup()
 	require.NoError(t, resumed.loadInlineState("writer"))
 	resumed.resumeInlineDraft(target)

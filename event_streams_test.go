@@ -28,7 +28,8 @@ func TestEventStreamsConfig(t *testing.T) {
 	cfg, err := loadConfig()
 	require.NoError(t, err)
 	require.False(t, cfg.Features.EventStreams)
-	require.Nil(t, newEventStreams(cfg.Features.EventStreams, nil))
+	require.Contains(t, cfg.TUI.Diff.eventTypes(), eventReview)
+	require.Nil(t, newEventStreams(cfg.Features.EventStreams, pullRequestEvents, nil))
 
 	path, err := configPath()
 	require.NoError(t, err)
@@ -265,7 +266,7 @@ func TestTUIKeepsListeningAfterStreamFailure(t *testing.T) {
 
 func TestEventStreamsBatchBursts(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := newEventStreams(true, nil)
+		s := newEventStreams(true, pullRequestEvents, nil)
 		defer s.close()
 		first, second := prKey("one"), prKey("two")
 		s.listeners[first], s.listeners[second] = func() {}, func() {}
@@ -295,7 +296,7 @@ const eventStatusFields = "id headRefOid mergeStateStatus reviewDecision " +
 
 func TestHeadEventCIProbes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := newEventStreams(true, nil)
+		s := newEventStreams(true, pullRequestEvents, nil)
 		defer s.close()
 		pr := approvalTestPR(1)
 		pr.awaitingChecks = true
@@ -334,7 +335,7 @@ func TestHeadEventCIProbes(t *testing.T) {
 
 func TestHeadEventRechecksPersistentConflict(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := newEventStreams(true, nil)
+		s := newEventStreams(true, pullRequestEvents, nil)
 		defer s.close()
 		pr := approvalTestPR(1)
 		pr.MergeStatus = MergeStatusConflict
@@ -354,7 +355,7 @@ func TestHeadEventRechecksPersistentConflict(t *testing.T) {
 
 func TestDetachedCIProbeIsDiscarded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := newEventStreams(true, nil)
+		s := newEventStreams(true, pullRequestEvents, nil)
 		defer s.close()
 		pr := approvalTestPR(1)
 		pr.awaitingChecks = true
@@ -487,7 +488,7 @@ func TestMixedEventBatchRequestsOnlyAffectedViewerReviews(t *testing.T) {
 }
 
 func testEventStreams(createStatus int) *eventStreams {
-	streams := newEventStreams(true, nil)
+	streams := newEventStreams(true, pullRequestEvents, nil)
 	streams.client = func() (client.EventClient, error) {
 		return client.NewEventClient(
 			&http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -562,7 +563,7 @@ func TestEventStreamReconnectAndRenew(t *testing.T) {
 			resp.Header.Set("Content-Type", "text/event-stream")
 			return resp, nil
 		})
-		streams := newEventStreams(true, nil)
+		streams := newEventStreams(true, pullRequestEvents, nil)
 		streams.client = func() (client.EventClient, error) {
 			return client.NewEventClient(&http.Client{Transport: transport}, "github.com"), nil
 		}
@@ -596,14 +597,27 @@ func TestEventStreamMissingSubscriptionRenewsOnce(t *testing.T) {
 			methods = append(methods, req.Method)
 			require.LessOrEqual(t, len(methods), 4)
 			if req.Method == http.MethodPost {
+				var sub struct {
+					EventTypes []string `json:"event_types"`
+				}
+				require.NoError(t, json.NewDecoder(req.Body).Decode(&sub))
+				require.ElementsMatch(
+					t,
+					[]string{eventHead, eventCheckSuite, eventConflict, eventState},
+					sub.EventTypes,
+				)
 				return jsonResponse(req, http.StatusCreated, `{"id":"missing"}`), nil
 			}
 			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		})},
 		"github.com",
 	)
-	streams := newEventStreams(true, nil)
-	streams.client = func() (client.EventClient, error) { return c, nil }
+	cfg := TUIDiffConfig{ReviewComments: new(false)}
+	streams := newEventStreams(
+		true,
+		cfg.eventTypes(),
+		func() (client.EventClient, error) { return c, nil },
+	)
 	err := streams.listenPREvents(
 		t.Context(),
 		"https://github.com/owner/repo/pull/9",
@@ -662,7 +676,7 @@ func TestEventStreamIdleReconnectAndCancellation(t *testing.T) {
 				return r, nil
 			},
 		}
-		streams := newEventStreams(true, nil)
+		streams := newEventStreams(true, pullRequestEvents, nil)
 		streams.client = func() (client.EventClient, error) { return mock, nil }
 		start := time.Now()
 		err := streams.listenPREvents(
@@ -767,7 +781,7 @@ func TestTUIDeferredEventReadsObserveMinimumInterval(t *testing.T) {
 		key := makePRKey(pr)
 		m := approvalTestModel("", pr)
 		m.gql = eventTestClient(t, mergedEventNode, eventStatus)
-		m.eventStreams = newEventStreams(true, nil)
+		m.eventStreams = newEventStreams(true, pullRequestEvents, nil)
 		defer m.eventStreams.close()
 		m.eventStreams.listeners[key] = func() {}
 		m.eventStreams.pending[key] = eventStatus

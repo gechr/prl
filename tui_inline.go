@@ -306,9 +306,13 @@ func (e *inlineComposer) titleRow(width int, replyTo *diff.LineRange, accent lg.
 	return rail.Render(left+" ") + e.palette.ThreadTitle.Render(title) + rail.Render(" "+rule+right)
 }
 
+func (m tuiModel) canCommentOnDiff(key prKey) bool {
+	return m.diffConfig().reviewCommentsEnabled() && m.actions != nil && m.actions.rest != nil &&
+		m.diffCache[key].headSHA != ""
+}
+
 func (m tuiModel) inlineAvailable() bool {
-	return m.patch != nil && m.actions != nil && m.actions.rest != nil && !m.diffLoading &&
-		m.diffCache[m.diffKey].headSHA != ""
+	return m.patch != nil && !m.diffLoading && m.canCommentOnDiff(m.diffKey)
 }
 
 func (m *tuiModel) showInlineEditor(lines diff.LineRange, thread string) tea.Cmd {

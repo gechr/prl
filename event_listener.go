@@ -34,7 +34,7 @@ func (s *eventStreams) listenPREvents(
 	if err != nil {
 		return err
 	}
-	id, err := subscribePREvents(ctx, c, resource)
+	id, err := s.subscribePREvents(ctx, c, resource)
 	if err != nil {
 		return err
 	}
@@ -50,7 +50,7 @@ func (s *eventStreams) listenPREvents(
 		}
 		missing := errors.Is(streamErr, client.ErrSubscriptionNotFound)
 		if missing && !renewed || errors.Is(streamErr, errRenewSubscription) {
-			id, err = subscribePREvents(ctx, c, resource)
+			id, err = s.subscribePREvents(ctx, c, resource)
 			if err != nil {
 				return err
 			}
@@ -69,10 +69,14 @@ func (s *eventStreams) listenPREvents(
 	return ctx.Err()
 }
 
-func subscribePREvents(ctx context.Context, c client.EventClient, resource string) (string, error) {
+func (s *eventStreams) subscribePREvents(
+	ctx context.Context,
+	c client.EventClient,
+	resource string,
+) (string, error) {
 	backoff := eventBackoff(time.Second)
 	for ctx.Err() == nil {
-		sub, _, err := c.CreateSubscription(ctx, resource, pullRequestEvents)
+		sub, _, err := c.CreateSubscription(ctx, resource, s.eventTypes)
 		if err == nil {
 			if sub.ID == "" {
 				return "", errors.New("GitHub returned an empty event subscription ID")

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -47,39 +48,49 @@ func (targets eventTargets) add(pr PullRequest) {
 	}
 }
 
-var pullRequestEvents = []string{
-	eventCheckSuite,
-	eventHead,
-	eventConflict,
-	eventReview,
-	eventState,
+var (
+	prStatusEvents    = []string{eventCheckSuite, eventHead, eventConflict, eventState}
+	pullRequestEvents = slices.Concat(prStatusEvents, []string{eventReview})
+)
+
+func (c TUIDiffConfig) eventTypes() []string {
+	if c.reviewCommentsEnabled() {
+		return pullRequestEvents
+	}
+	return prStatusEvents
 }
 
 type eventStreams struct {
-	client    func() (client.EventClient, error)
-	listeners map[prKey]context.CancelFunc // owned by the watch or TUI loop
-	workers   sync.WaitGroup
-	stopped   chan struct{}
-	wake      chan struct{}
-	failed    chan struct{}
-	warnOnce  sync.Once
-	mu        sync.Mutex
-	pending   prEvents
-	timer     *time.Timer
-	nextRead  time.Time
+	eventTypes []string
+	client     func() (client.EventClient, error)
+	listeners  map[prKey]context.CancelFunc // owned by the watch or TUI loop
+	workers    sync.WaitGroup
+	stopped    chan struct{}
+	wake       chan struct{}
+	failed     chan struct{}
+	warnOnce   sync.Once
+	mu         sync.Mutex
+	pending    prEvents
+	timer      *time.Timer
+	nextRead   time.Time
 }
 
-func newEventStreams(enabled bool, getClient func() (client.EventClient, error)) *eventStreams {
+func newEventStreams(
+	enabled bool,
+	eventTypes []string,
+	getClient func() (client.EventClient, error),
+) *eventStreams {
 	if !enabled {
 		return nil
 	}
 	return &eventStreams{
-		client:    getClient,
-		listeners: make(map[prKey]context.CancelFunc),
-		stopped:   make(chan struct{}),
-		wake:      make(chan struct{}, 1),
-		failed:    make(chan struct{}, 1),
-		pending:   make(prEvents),
+		eventTypes: eventTypes,
+		client:     getClient,
+		listeners:  make(map[prKey]context.CancelFunc),
+		stopped:    make(chan struct{}),
+		wake:       make(chan struct{}, 1),
+		failed:     make(chan struct{}, 1),
+		pending:    make(prEvents),
 	}
 }
 

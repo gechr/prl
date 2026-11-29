@@ -217,7 +217,7 @@ func TestReviewFooterSurvivesListSubscriptionUpdates(t *testing.T) {
 	for _, view := range []tuiView{tuiViewDiff, tuiViewDetail} {
 		m := actionViewTestModel(view, approvalTestPR(1))
 		m.ensureScreen()
-		m.eventStreams = newEventStreams(true, nil)
+		m.eventStreams = newEventStreams(true, pullRequestEvents, nil)
 		hints := m.diffHelpPairs()
 		if view == tuiViewDetail {
 			hints = m.detailHelpPairs()

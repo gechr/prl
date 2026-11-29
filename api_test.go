@@ -750,19 +750,19 @@ func TestFetchDiffReusesDedicatedClient(t *testing.T) {
 	actions := NewActionRunner(rest, nil)
 	actions.diffClient = diffREST
 
-	diff, sha, err := actions.fetchDiff("owner", "repo", 42)
+	diff, sha, err := actions.fetchDiff("owner", "repo", 42, true)
 	require.NoError(t, err)
 	require.Equal(t, "diff --git a/a.txt b/a.txt", diff)
 	require.Equal(t, "abc123", sha)
 	firstClient := actions.diffClient
 
-	diff, sha, err = actions.fetchDiff("owner", "repo", 42)
+	diff, sha, err = actions.fetchDiff("owner", "repo", 42, false)
 	require.NoError(t, err)
 	require.Equal(t, "diff --git a/a.txt b/a.txt", diff)
-	require.Equal(t, "abc123", sha)
+	require.Empty(t, sha)
 	require.Same(t, firstClient, actions.diffClient)
 	require.EqualValues(t, 2, diffCalls.Load())
-	require.EqualValues(t, 2, shaCalls.Load())
+	require.EqualValues(t, 1, shaCalls.Load())
 }
 
 func TestIsBranchUpToDateErrMatchesNoNewCommitsResponse(t *testing.T) {

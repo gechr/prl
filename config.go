@@ -779,6 +779,7 @@ tui:
     split_min_width: 160
     word_wrap: true # Set false to clip long lines at the edge of each pane.
     line_numbers: true
+    review_comments: true # Read and write inline review conversations in the diff.
     # Inherits --theme when omitted. Set auto to follow the terminal background.
     # theme: auto
     dark:

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/stretchr/testify/require"
@@ -72,6 +73,32 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 	require.True(t, threads[1].Outdated)
 	require.True(t, threads[1].Resolved)
 	require.Equal(t, "prior.txt · L17", threads[1].Range.Label())
+}
+
+func TestDiffReviewCommentsDisabled(t *testing.T) {
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		t.Errorf("unexpected comment request: %s", req.Method)
+		return nil, errUnexpectedGraphQLCall
+	})
+	m := inlineDiffModel(t, 100, themeDark, transport)
+	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	require.NoError(t, err)
+	m.actions.gql = gql
+	m.cfg.TUI.Diff.ReviewComments = new(false)
+	m.syncDiffView()
+
+	require.False(t, m.diffView.commentable)
+	require.NotNil(t, m.diffView.projection)
+	for _, hint := range m.diffHelpPairs() {
+		require.NotEqual(t, inlineKey, hint.Key)
+	}
+	m, _ = pressKey(t, m, inlineKey)
+	require.False(t, m.diffView.projection.KeyboardComment())
+
+	m, cmd := updateModel(t, m, tea.FocusMsg{})
+	require.Nil(t, cmd)
+	require.Nil(t, m.refreshThreads())
+	require.Empty(t, m.threadCache)
 }
 
 func TestInlineStreamSupersedesOutstandingThreadRead(t *testing.T) {

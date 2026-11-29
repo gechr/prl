@@ -25,11 +25,12 @@ func (m *tuiModel) fetchDiffCmd(key prKey) tea.Cmd {
 	pr := m.rows[idx].Item.PR
 	actions := m.actions
 	headGen := m.diffHeadGen[key]
-	palette, _ := m.diffConfig().palette()
+	cfg := m.diffConfig()
+	palette, _ := cfg.palette()
 	cached := m.diffCache[key]
 	return m.trackRead(func() tea.Msg {
 		owner, repo := prOwnerRepo(pr)
-		raw, headSHA, err := actions.fetchDiff(owner, repo, pr.Number)
+		raw, headSHA, err := actions.fetchDiff(owner, repo, pr.Number, cfg.reviewCommentsEnabled())
 		msg := diffFetchedMsg{
 			headGen:          headGen,
 			baseRef:          pr.BaseRefName,

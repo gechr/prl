@@ -114,12 +114,11 @@ func (m tuiModel) reviewViewport(
 	width, method := max(0, m.width-tuiScrollbarWidth), m.reviewWidthMethod()
 	barGap := min(requestedGap, max(0, width-1))
 	width -= barGap
-	commentable := patch != nil && m.actions != nil && m.actions.rest != nil &&
-		m.diffCache[key].headSHA != ""
+	commentable := patch != nil && m.canCommentOnDiff(key)
 	var threads *threadSnapshot
 	var editor *inlineComposer
 	var editorHeight int
-	if patch != nil {
+	if commentable {
 		if patch == m.diffCache[key].patch {
 			threads = m.threadSnapshot(key)
 		}
@@ -167,7 +166,9 @@ func (m tuiModel) reviewViewport(
 	} else {
 		opts := m.diffOptions(threads)
 		opts.Commentable = commentable
-		opts.Drafts = m.diffDrafts(key)
+		if commentable {
+			opts.Drafts = m.diffDrafts(key)
+		}
 		v.draftGen = m.inlineDraftGen
 		if editor != nil {
 			opts.Composer = &diff.Composer{

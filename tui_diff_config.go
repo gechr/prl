@@ -19,13 +19,14 @@ const (
 )
 
 type TUIDiffConfig struct {
-	Layout        string         `koanf:"layout"`
-	Theme         string         `koanf:"theme"`
-	SplitMinWidth int            `koanf:"split_min_width"`
-	LineNumbers   *bool          `koanf:"line_numbers"`
-	WordWrap      *bool          `koanf:"word_wrap"`
-	Dark          TUIDiffPalette `koanf:"dark"`
-	Light         TUIDiffPalette `koanf:"light"`
+	Layout         string         `koanf:"layout"`
+	Theme          string         `koanf:"theme"`
+	SplitMinWidth  int            `koanf:"split_min_width"`
+	LineNumbers    *bool          `koanf:"line_numbers"`
+	ReviewComments *bool          `koanf:"review_comments"`
+	WordWrap       *bool          `koanf:"word_wrap"`
+	Dark           TUIDiffPalette `koanf:"dark"`
+	Light          TUIDiffPalette `koanf:"light"`
 }
 
 type TUIDiffPalette struct {
@@ -98,6 +99,10 @@ func (c TUIDiffConfig) palette() (TUIDiffPalette, bool) {
 		p.RemovedBG = defaults.RemovedBG
 	}
 	return p, light
+}
+
+func (c TUIDiffConfig) reviewCommentsEnabled() bool {
+	return c.ReviewComments == nil || *c.ReviewComments
 }
 
 func (c TUIDiffConfig) wrapMode() bloom.WrapMode {

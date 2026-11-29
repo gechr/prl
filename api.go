@@ -1253,14 +1253,19 @@ func (a *ActionRunner) unsubscribe(nodeID string) error {
 		}`, nodeID)
 }
 
-func (a *ActionRunner) fetchDiff(owner, repo string, number int) (string, string, error) {
+func (a *ActionRunner) fetchDiff(
+	owner, repo string,
+	number int,
+	withHead bool,
+) (string, string, error) {
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
 
-	// Read the head before the patch. Inline writes recheck this SHA before
-	// posting, so a head change while the patch is in transit is caught.
 	var pr struct{ Head struct{ SHA string } }
-	if err := a.rest.Get(path, &pr); err != nil {
-		return "", "", err
+	if withHead {
+		// Inline writes recheck this SHA before posting to the fetched lines.
+		if err := a.rest.Get(path, &pr); err != nil {
+			return "", "", err
+		}
 	}
 	diffClient, err := a.diffRESTClient()
 	if err != nil {

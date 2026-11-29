@@ -3586,7 +3586,11 @@ func runTui(
 		clog.Warn().Err(stateErr).Msg("Failed to load inline review state")
 	}
 	model.replaceListItems(r.items)
-	model.eventStreams = newEventStreams(cfg.Features.EventStreams, clients.events)
+	model.eventStreams = newEventStreams(
+		cfg.Features.EventStreams,
+		cfg.TUI.Diff.eventTypes(),
+		clients.events,
+	)
 	defer model.eventStreams.close()
 
 	// Apply persisted sort and stack settings before showing the first frame.

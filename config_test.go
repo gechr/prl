@@ -380,7 +380,7 @@ func TestLoadDiffConfig(t *testing.T) {
 		os.WriteFile(
 			cp,
 			[]byte(
-				settings+"    layout: unified\n    theme: light\n    split_min_width: 120\n    line_numbers: false\n    word_wrap: false\n    light:\n      added_bg: '#e0eedd'\n      syntax_theme: github\n",
+				settings+"    layout: unified\n    theme: light\n    split_min_width: 120\n    line_numbers: false\n    word_wrap: false\n    review_comments: false\n    light:\n      added_bg: '#e0eedd'\n      syntax_theme: github\n",
 			),
 			0o600,
 		),
@@ -393,6 +393,7 @@ func TestLoadDiffConfig(t *testing.T) {
 	require.Equal(t, 120, d.SplitMinWidth)
 	require.False(t, d.options().LineNumbers)
 	require.True(t, d.options().NoWrap)
+	require.False(t, d.reviewCommentsEnabled())
 	p, _ := d.palette()
 	require.Equal(
 		t,
