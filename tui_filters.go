@@ -386,10 +386,11 @@ func (m tuiModel) clickFilterOptions(msg tea.MouseClickMsg) (tea.Model, tea.Cmd)
 	if m.screen == nil || msg.Button != tea.MouseLeft {
 		return m, nil
 	}
-	if _, painted := m.screen.root.Frame().Rect(optionsModalID); !painted {
+	frame := m.screen.inputFrame(m.screen.root)
+	if _, painted := frame.Rect(optionsModalID); !painted {
 		return m, nil
 	}
-	id := hitID(m.screen.root, msg.X, msg.Y)
+	id := frameHit(frame, msg.X, msg.Y)
 	if id == "" {
 		return m.applyFilterOptions()
 	}

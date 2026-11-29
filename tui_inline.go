@@ -117,7 +117,11 @@ func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.
 	if (m.inline != nil && m.inline.sending) || !m.inlineAvailable() || m.help != nil {
 		return nil, false
 	}
-	d, handled := reader.projection.CommentMouse(reader.root.Frame(), reviewBodyID, mouse)
+	d, handled := reader.projection.CommentMouse(
+		m.screen.inputFrame(reader.root),
+		reviewBodyID,
+		mouse,
+	)
 	if !handled {
 		return nil, false
 	}

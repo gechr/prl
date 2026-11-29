@@ -299,6 +299,10 @@ func TestRerenderShowsEstimatedHeaderWithoutRows(t *testing.T) {
 	require.GreaterOrEqual(t, colWidths[titleIdx], columnWidthEstimate[colTitle])
 }
 
+func hitID(root *bloom.Root, x, y int) bloom.ID {
+	return frameHit(root.Frame(), x, y)
+}
+
 func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := numberedListTestModel(48)
@@ -309,7 +313,7 @@ func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 	}
 	m.applyWindowSize(52, 20)
 	m.ensureScreen()
-	m.View()
+	painted := m.View()
 	frame := m.screen.root.Frame()
 	body, ok := frame.Rect(prListID)
 	require.True(t, ok)
@@ -322,7 +326,9 @@ func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 
 	// The resize has arrived, but the user can still see the narrow header.
 	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: 130, Height: 20})
+	m.View()
 	click.X = ref.Min.X
+	painted.OnMouse(click)
 	m, _ = updateModel(t, m, click)
 	require.Equal(t, colRef, m.sortColumn)
 	m.View()
@@ -346,12 +352,14 @@ func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 }
 
 func TestRowClickUsesDisplayedPR(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	first, middle, last := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
+	first.Title, middle.Title, last.Title = "First", "Middle", "Last"
 	m := listTUIModel(first, middle, last)
 	m.applyWindowSize(100, 20)
 	m.cursor = 1
 	m.ensureScreen()
-	m.View()
+	painted := m.View()
 	body, ok := m.screen.root.Frame().Rect(prListID)
 	require.True(t, ok)
 	want := m.rowKeyAt(m.listLines()[0].row)
@@ -359,9 +367,29 @@ func TestRowClickUsesDisplayedPR(t *testing.T) {
 	m, _ = updateModel(t, m, refreshResultMsg{items: items})
 	require.NotEqual(t, want, m.rowKeyAt(m.listLines()[0].row))
 	require.NotEqual(t, want, m.rowKeyAt(m.cursor))
+	// Bubble Tea builds this view after Update but can receive the click
+	// before flushing it. The renderer calls the previously painted view.
+	require.NotEqual(t, painted.Content, m.View().Content)
 	click := tea.MouseClickMsg{X: body.Min.X, Y: body.Min.Y, Button: tea.MouseLeft}
+	painted.OnMouse(click)
 	m, _ = updateModel(t, m, click)
 	require.Equal(t, want, m.rowKeyAt(m.cursor))
+}
+
+func TestClosedDialogClickDoesNotSelectUnderlyingRow(t *testing.T) {
+	m := screenRegressionModel(t, 90, 30)
+	body, ok := m.screen.root.Frame().Rect(prListID)
+	require.True(t, ok)
+	m.cursor = 5
+	m.openOptions()
+	painted := m.View()
+	m, _ = pressKey(t, m, "esc")
+	require.False(t, m.showOptions)
+	m.View()
+	click := tea.MouseClickMsg{X: body.Min.X, Y: body.Min.Y, Button: tea.MouseLeft}
+	painted.OnMouse(click)
+	m, _ = updateModel(t, m, click)
+	require.Equal(t, 5, m.cursor)
 }
 
 func TestDoubleClickOpensOnlyTheClickedPR(t *testing.T) {

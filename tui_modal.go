@@ -34,13 +34,14 @@ const (
 )
 
 type tuiScreen struct {
-	root       *bloom.Root
-	fg, bg     color.Color
-	pointer    scrollPointer
-	search     filterWindow
-	listClick  listRowClick
-	listOffset int                // set synchronously by the list scrollbar during Update
-	shortcuts  [2]*shortcutLayout // Review and underlying list both need their viewport geometry.
+	root            *bloom.Root
+	fg, bg          color.Color
+	pointer         scrollPointer
+	search          filterWindow
+	latest, painted *pointerFrame
+	listClick       listRowClick
+	listOffset      int                // set synchronously by the list scrollbar during Update
+	shortcuts       [2]*shortcutLayout // Review and underlying list both need their viewport geometry.
 
 	focus  bloom.Focus
 	dialog *confirmDialog
@@ -98,21 +99,17 @@ func (s *tuiScreen) modalLayer(content bloom.Child) bloom.LayerNode {
 	return s.panelLayer(content).Backdrop(fx.Dim{Amount: modalDim})
 }
 
-func hitID(root *bloom.Root, x, y int) bloom.ID {
-	path := root.Frame().Hit(x, y)
-	if len(path) == 0 {
-		return ""
-	}
-	return path[len(path)-1]
-}
-
 func (s *tuiScreen) focusFormAt(click tea.MouseClickMsg) {
-	rect, ok := s.root.Frame().Rect(modalBodyID)
+	rect, ok := s.inputFrame(s.root).Rect(modalBodyID)
 	point := image.Pt(click.X, click.Y)
 	if ok && click.Button == tea.MouseLeft && point.In(rect) {
 		local := point.Sub(rect.Min)
 		d := s.dialog
-		row := sort.SearchInts(d.formRows, local.Y+d.offset+1) - 1
+		rows, offset := d.formRows, d.offset
+		if f := s.painted; f != nil {
+			rows, offset = f.formRows, f.formOffset
+		}
+		row := sort.SearchInts(rows, local.Y+offset+1) - 1
 		d.form.FocusAt(local.X, row)
 	}
 }

@@ -13,7 +13,7 @@ type scrollPointer struct {
 	last tea.Mouse
 }
 
-func (p *scrollPointer) update(root *bloom.Root, msg tea.Msg) tea.Cmd {
+func (p *scrollPointer) update(root *bloom.Root, frame *pointerFrame, msg tea.Msg) tea.Cmd {
 	last := p.last
 	var interrupted bool
 	switch e := msg.(type) {
@@ -39,10 +39,10 @@ func (p *scrollPointer) update(root *bloom.Root, msg tea.Msg) tea.Cmd {
 	}
 	if interrupted && last.Button == tea.MouseLeft {
 		last.Button = tea.MouseNone
-		end := root.Update(tea.MouseMotionMsg(last))
-		return tea.Batch(end, root.Update(msg))
+		end := frame.update(root, tea.MouseMotionMsg(last))
+		return tea.Batch(end, frame.update(root, msg))
 	}
-	return root.Update(msg)
+	return frame.update(root, msg)
 }
 
 const prListID bloom.ID = "pr-list"

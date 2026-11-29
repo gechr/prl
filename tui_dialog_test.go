@@ -84,6 +84,27 @@ func TestPlainConfirmDialogClickButtons(t *testing.T) {
 	}
 }
 
+func TestConfirmButtonReleaseUsesRetainedRoot(t *testing.T) {
+	m := openPlainConfirm(t, plainConfirmModel())
+	painted := m.View()
+	no, ok := m.screen.root.Frame().Rect(confirmNoID)
+	require.True(t, ok)
+	// A width-mode report can rebuild the root with exactly the same
+	// painting. Bubble Tea keeps the original view's mouse callback.
+	m.screen.resetRoot(m.reviewWidthMethod())
+	require.Equal(t, painted.Content, m.View().Content)
+	press := tea.MouseClickMsg{X: no.Min.X, Y: no.Min.Y, Button: tea.MouseLeft}
+	painted.OnMouse(press)
+	m, _ = updateModel(t, m, press)
+	m.flash.Msg = "Updated"
+	require.NotEqual(t, painted.Content, m.View().Content)
+	release := tea.MouseReleaseMsg(press)
+	painted.OnMouse(release)
+	m, _ = updateModel(t, m, release)
+	require.False(t, m.confirmUsesDialog())
+	require.Zero(t, m.actionsInFlight)
+}
+
 func TestReopenedConfirmationIgnoresPreviousButtonRelease(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1))
 	m.width, m.height = 100, 25

@@ -55,7 +55,7 @@ func (m tuiModel) footerKeyAt(x, y int) (string, bool) {
 	if m.view == tuiViewList && m.filterInput.Focused() {
 		prefix = filterKeyPrefix
 	}
-	binding, ok := strings.CutPrefix(string(hitID(root, x, y)), prefix)
+	binding, ok := strings.CutPrefix(string(frameHit(m.screen.inputFrame(root), x, y)), prefix)
 	return binding, ok && m.footerKeyEnabled(binding)
 }
 

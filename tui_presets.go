@@ -232,7 +232,7 @@ func (m tuiModel) updatePresetMenuClick(msg tea.MouseClickMsg) (tea.Model, tea.C
 	if msg.Button != tea.MouseLeft {
 		return m, nil
 	}
-	id := hitID(m.screen.root, msg.X, msg.Y)
+	id := m.screen.hitID(msg.X, msg.Y)
 	if idx, ok := m.presetMenuIndex(id); ok {
 		return m.choosePresetMenuItem(idx)
 	}

@@ -301,7 +301,7 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if click.Button != tea.MouseLeft || d.measuredAt != image.Pt(m.width, m.height) {
 			return m, nil
 		}
-		id, _, _ := strings.CutLast(string(hitID(m.screen.root, click.X, click.Y)), "/")
+		id, _, _ := strings.CutLast(string(m.screen.hitID(click.X, click.Y)), "/")
 		if !strings.HasPrefix(id, formHintPrefix) {
 			m.screen.focusFormAt(click)
 			return m, nil

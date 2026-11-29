@@ -1020,9 +1020,18 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e))
 	}
+	reader := m.activeReviewViewport()
+	var painted *pointerFrame
+	if s := m.screen; s != nil && s.painted != nil {
+		painted = s.painted
+		defer func() { s.painted = nil }()
+		if painted.layer != m.pointerLayer() {
+			// The page or modal under the pointer has already closed.
+			return m, nil
+		}
+	}
 	m.interruptNavigation(msg)
 	previousState, previousKind := m.programStatus()
-	reader := m.activeReviewViewport()
 	var inputCmd tea.Cmd
 	switch {
 	case reader != nil:
@@ -1030,12 +1039,12 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if cmd, handled := m.inlineMouse(reader, mouse); handled {
 				return m, cmd
 			}
-			reader.projection.TrackSelection(reader.root.Frame(), reviewBodyID, mouse)
+			reader.projection.TrackSelection(m.screen.inputFrame(reader.root), reviewBodyID, mouse)
 		}
 		if _, blur := msg.(tea.BlurMsg); blur && reader.projection != nil {
 			reader.projection.ClearComment()
 		}
-		inputCmd = reader.pointer.update(reader.root, msg)
+		inputCmd = reader.pointer.update(reader.root, painted, msg)
 		if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == key.CtrlC {
 			if copyCmd := reader.root.CopySelection(); copyCmd != nil {
 				return m, tea.Batch(inputCmd, copyCmd)
@@ -1047,7 +1056,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if _, pressed := msg.(tea.MouseClickMsg); pressed {
 			s.listClick = listRowClick{}
 		}
-		inputCmd = s.pointer.update(s.root, msg)
+		inputCmd = s.pointer.update(s.root, painted, msg)
 		if s.listOffset >= 0 && m.listMouseActive() {
 			m.setListScrollOffset(s.listOffset)
 		}
@@ -1224,7 +1233,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if msg.Button == tea.MouseLeft && m.canOpenPresetMenu(msg.Y) {
-			switch hitID(m.screen.root, msg.X, msg.Y) {
+			switch m.screen.hitID(msg.X, msg.Y) {
 			case filterTagsID:
 				m.openOptions()
 				return m, nil
@@ -1237,7 +1246,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if m.view == tuiViewList && msg.Button == tea.MouseLeft {
-			id := hitID(m.screen.root, msg.X, msg.Y)
+			id := m.screen.hitID(msg.X, msg.Y)
 			if slot, ok := strings.CutPrefix(string(id), sortHeaderPrefix); ok {
 				_, col, _ := strings.Cut(slot, "/")
 				return m.toggleSort(col)
@@ -1252,7 +1261,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.showPresetHover = true
 		if m.presetMenu.open {
-			if idx, ok := m.presetMenuIndex(hitID(m.screen.root, msg.X, msg.Y)); ok {
+			if idx, ok := m.presetMenuIndex(m.screen.hitID(msg.X, msg.Y)); ok {
 				m.presetMenu.cursor = idx
 			}
 		}
@@ -2147,11 +2156,7 @@ func (m tuiModel) viewList() tea.View {
 	case m.presetMenu.open:
 		page = bloom.Overlay(page, m.presetMenuLayer(presets))
 	}
-	v := tea.NewView(screen.root.Render(m.width, m.height, page))
-	v.AltScreen = true
-	v.MouseMode = tea.MouseModeAllMotion
-	m.applyRepaintMarker(&v)
-	return v
+	return m.pointerView(screen.root, page)
 }
 
 func truncateTableLine(line string, width int, method cansi.Method) string {
@@ -2441,11 +2446,7 @@ func (m tuiModel) renderFullScreenView(
 		page = bloom.Overlay(page, m.confirmLayer())
 		root = m.screen.root
 	}
-	v := tea.NewView(root.Render(m.width, m.height, page))
-	v.AltScreen = true
-	v.MouseMode = tea.MouseModeAllMotion
-	m.applyRepaintMarker(&v)
-	return v
+	return m.pointerView(root, page)
 }
 
 func requestWindowSizeCmd() tea.Cmd {
