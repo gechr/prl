@@ -2621,6 +2621,7 @@ func (m tuiModel) renderDetailContent() []string {
 				string(m.detailKey),
 				m.detail.Body,
 				m.width-tuiScrollbarWidth,
+				m.reviewWidthMethod(),
 				paletteIsLight,
 			)...)
 	} else {

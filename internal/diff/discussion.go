@@ -186,7 +186,13 @@ func (l *discussionLayout) thread(i, source int) {
 	for j, c := range t.Comments {
 		emit(headerRow{style: panel})
 		emit(l.author(c))
-		lines := markdown.Lines(t.ID+"/"+strconv.Itoa(j), c.Body, width, l.view.options.Light)
+		lines := markdown.Lines(
+			t.ID+"/"+strconv.Itoa(j),
+			c.Body,
+			width,
+			l.method,
+			l.view.options.Light,
+		)
 		for len(lines) > 0 && strings.TrimSpace(ansi.Strip(lines[0])) == "" {
 			lines = lines[1:]
 		}

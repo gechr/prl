@@ -51,7 +51,13 @@ func codeBlocks(body string) []codeBlock {
 	return blocks
 }
 
-func frameCodeBlocks(lines []string, body string, width int, light bool) []string {
+func frameCodeBlocks(
+	lines []string,
+	body string,
+	width int,
+	method ansi.Method,
+	light bool,
+) []string {
 	blocks := codeBlocks(body)
 	theme := "dracula"
 	if light {
@@ -69,18 +75,42 @@ func frameCodeBlocks(lines []string, body string, width int, light bool) []strin
 		if len(blocks) == 0 {
 			continue
 		}
-		inset := min(ansi.StringWidth(before), max(0, width-minCodeFrameWidth))
-		indent := ansi.Cut(before, 0, inset)
-		out = blocks[0].appendTo(out, indent, width-inset, theme, edge)
+		inset := min(method.StringWidth(before), max(0, width-minCodeFrameWidth))
+		indent := method.Cut(before, 0, inset)
+		out = blocks[0].appendTo(out, indent, width-inset, method, theme, edge)
 		blocks = blocks[1:]
 	}
 	return out
+}
+
+func (b codeBlock) label(width int, method ansi.Method) string {
+	room := width - codeLabelChrome
+	if b.language == "" || room <= 0 {
+		return ""
+	}
+	name := b.language
+	if method.StringWidth(name) > room {
+		const ellipsis = "…"
+		room -= method.StringWidth(ellipsis)
+		end := 0
+		for end < len(name) {
+			cluster, cells := ansi.FirstGraphemeCluster(name[end:], method)
+			if cells > room {
+				break
+			}
+			room -= cells
+			end += len(cluster)
+		}
+		name = name[:end] + ellipsis
+	}
+	return "─ " + name + " "
 }
 
 func (b codeBlock) appendTo(
 	out []string,
 	indent string,
 	width int,
+	method ansi.Method,
 	theme string,
 	edge lg.Style,
 ) []string {
@@ -89,14 +119,11 @@ func (b codeBlock) appendTo(
 	framed := width >= minCodeFrameWidth
 	if framed {
 		inner -= codeFrameChrome
-		label := ""
-		if b.language != "" && width > codeLabelChrome {
-			label = "─ " + ansi.Truncate(b.language, width-codeLabelChrome, "…") + " "
-		}
+		label := b.label(width, method)
 		out = append(
 			out,
 			indent+edge.Render(
-				"╭"+label+strings.Repeat("─", width-codeFrameRails-ansi.StringWidth(label))+"╮",
+				"╭"+label+strings.Repeat("─", width-codeFrameRails-method.StringWidth(label))+"╮",
 			),
 		)
 		rail := edge.Render("│")
@@ -108,10 +135,15 @@ func (b codeBlock) appendTo(
 		if err := quick.Highlight(&styled, code, b.language, "terminal16m", theme); err == nil {
 			code = styled.String()
 		}
-		for _, row := range layout.WrapLines(code, inner) {
+		// Carry a token's style across wrapped rows while keeping the rails unstyled.
+		var wrapped strings.Builder
+		writer := lg.NewWrapWriter(&wrapped)
+		_, _ = writer.Write([]byte(method.Hardwrap(layout.ExpandTabs(code), inner, true)))
+		_ = writer.Close()
+		for row := range strings.SplitSeq(wrapped.String(), "\n") {
 			out = append(
 				out,
-				left+row+strings.Repeat(" ", max(0, inner-ansi.StringWidth(row)))+right,
+				left+row+strings.Repeat(" ", max(0, inner-method.StringWidth(row)))+right,
 			)
 		}
 	}

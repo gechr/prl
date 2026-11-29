@@ -14,7 +14,7 @@ import (
 func TestHTMLImagesAndMarkdown(t *testing.T) {
 	const body = "<img alt='Sunny' src='weather.svg'> **Forecast**\n\nMeet at `noon`.\n\n- Bring a hat."
 	for _, light := range []bool{false, true} {
-		lines := markdown.Lines("forecast", body, 32, light)
+		lines := markdown.Lines("forecast", body, 32, ansi.WcWidth, light)
 		visible := make([]string, 0, len(lines))
 		for _, line := range lines {
 			if s := strings.TrimSpace(ansi.Strip(line)); s != "" {
@@ -23,12 +23,25 @@ func TestHTMLImagesAndMarkdown(t *testing.T) {
 		}
 		require.Equal(t, []string{"Forecast", "Meet at noon.", "• Bring a hat."}, visible)
 	}
-	require.Empty(t, markdown.Lines("decorative", "<img src='decoration.svg'>", 32, false))
-	require.Equal(t, []string{"Sunny"}, markdown.Lines("weather", "<img alt='Sunny'>", 32, false))
+	require.Empty(
+		t,
+		markdown.Lines("decorative", "<img src='decoration.svg'>", 32, ansi.WcWidth, false),
+	)
+	require.Equal(
+		t,
+		[]string{"Sunny"},
+		markdown.Lines("weather", "<img alt='Sunny'>", 32, ansi.WcWidth, false),
+	)
 	code := strings.TrimSpace(
 		ansi.Strip(
 			strings.Join(
-				markdown.Lines("literal", "```html\n<img alt='literal'>\n```", 40, true),
+				markdown.Lines(
+					"literal",
+					"```html\n<img alt='literal'>\n```",
+					40,
+					ansi.WcWidth,
+					true,
+				),
 				"\n",
 			),
 		),
@@ -45,7 +58,7 @@ func TestMarkdownLinkLabels(t *testing.T) {
 	const bare = "https://example.org"
 	const body = "[Trail guide](" + destination + ")\n\n| Route |\n| --- |\n| [Map](" + destination + ") |\n\n<" + bare + ">"
 	for _, light := range []bool{false, true} {
-		out := strings.Join(markdown.Lines("links", body, 50, light), "\n")
+		out := strings.Join(markdown.Lines("links", body, 50, ansi.WcWidth, light), "\n")
 		plain := ansi.Strip(out)
 		require.Equal(t, 1, strings.Count(plain, "Trail guide"))
 		require.Equal(t, 1, strings.Count(plain, "Map"))
@@ -69,7 +82,7 @@ func TestCodeBlockFrames(t *testing.T) {
 	const source = "  ~~~python options\nmap_value = 4\n  ~~~\n\n    indented\n\n> ~~~go\n> x := 1\n> ~~~\n\n~~~\nlast"
 	for _, light := range []bool{true, false} {
 		for _, width := range []int{22, 47} {
-			lines := markdown.Lines("frames", source, width, light)
+			lines := markdown.Lines("frames", source, width, ansi.WcWidth, light)
 			var headings, code []string
 			var bottoms int
 			for _, line := range lines {
@@ -102,7 +115,7 @@ func TestWrappedCodeStaysInsideFrame(t *testing.T) {
 		const width = 18
 		var body strings.Builder
 		inside := false
-		for _, row := range markdown.Lines("wrapped", source, width, light) {
+		for _, row := range markdown.Lines("wrapped", source, width, ansi.WcWidth, light) {
 			plain := ansi.Strip(row)
 			switch {
 			case strings.Contains(plain, "╭"):
@@ -126,7 +139,7 @@ func TestCodeFrameIndentationAndTokenWrapping(t *testing.T) {
 		var contents []string
 		var ink color.Color
 		tokens := 0
-		for _, row := range markdown.Lines("shapes", code, width, light) {
+		for _, row := range markdown.Lines("shapes", code, width, ansi.WcWidth, light) {
 			plain := ansi.Strip(row)
 			line, framed := strings.CutPrefix(plain, "  │ ")
 			if !framed {
@@ -160,5 +173,68 @@ func TestCodeFrameIndentationAndTokenWrapping(t *testing.T) {
 			},
 			contents,
 		)
+	}
+}
+
+func TestCodeAndImageDescriptionsUseViewportWidthMethod(t *testing.T) {
+	const width = 18
+	const sun = "\u2600\ufe0f"
+	text := strings.Repeat(sun, width)
+	for _, method := range []ansi.Method{ansi.WcWidth, ansi.GraphemeWidth} {
+		rows := markdown.Lines("symbols", "~~~text\n"+text+"\n~~~", width, method, false)
+		var code strings.Builder
+		for _, row := range rows {
+			plain := ansi.Strip(row)
+			if strings.TrimSpace(plain) == "" {
+				continue
+			}
+			require.Equal(t, width, method.StringWidth(plain))
+			if inner, ok := strings.CutPrefix(plain, "  │ "); ok {
+				content, found := strings.CutSuffix(inner, " │")
+				require.True(t, found)
+				code.WriteString(strings.TrimRight(content, " "))
+			}
+		}
+		require.Equal(t, text, code.String())
+
+		const labelWidth = 6
+		rows = markdown.Lines("description", "<img alt='"+text+"'>", labelWidth, method, false)
+		require.Equal(t, text, strings.Join(rows, ""))
+		for _, row := range rows {
+			require.Equal(t, labelWidth, method.StringWidth(row))
+		}
+	}
+}
+
+func TestCodeFrameWideLanguageLabel(t *testing.T) {
+	const glyph = "👩‍💻"
+	language := strings.Repeat(glyph, 5)
+	for _, method := range []ansi.Method{ansi.WcWidth, ansi.GraphemeWidth} {
+		for width := 8; width <= 32; width++ {
+			rows := markdown.Lines("wide-language", "~~~"+language+"\nx\n~~~", width, method, false)
+			var heading string
+			for _, row := range rows {
+				plain := ansi.Strip(row)
+				if strings.HasPrefix(plain, "  ╭") {
+					heading = plain
+				}
+				if strings.TrimSpace(plain) != "" {
+					require.Equal(t, width, method.StringWidth(plain))
+				}
+			}
+			label := ""
+			if room := width - 8; room > 0 {
+				shown := language
+				if method.StringWidth(language) > room {
+					shown = strings.Repeat(glyph, (room-1)/method.StringWidth(glyph)) + "…"
+				}
+				label = "─ " + shown + " "
+			}
+			require.Equal(
+				t,
+				"  ╭"+label+strings.Repeat("─", width-4-method.StringWidth(label))+"╮",
+				heading,
+			)
+		}
 	}
 }

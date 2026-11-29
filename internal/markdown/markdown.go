@@ -25,7 +25,7 @@ var (
 
 func newRenderer(style gansi.StyleConfig) *render.MarkdownRenderer {
 	// Place the code frame at Glamour's list or quote indentation. Rendering
-	// its source separately lets Primer wrap highlighted code once at the
+	// its source separately lets the viewport wrap highlighted code once at the
 	// inner width. clean strips the marker from incoming Markdown.
 	style.CodeBlock = gansi.StyleCodeBlock{
 		Format: codeMarker + "\n",
@@ -34,7 +34,7 @@ func newRenderer(style gansi.StyleConfig) *render.MarkdownRenderer {
 }
 
 // Lines uses the same Primer renderer for pull request descriptions and inline comments.
-func Lines(id, body string, width int, light bool) []string {
+func Lines(id, body string, width int, method ansi.Method, light bool) []string {
 	renderer := darkRenderer
 	if light {
 		renderer = lightRenderer
@@ -48,11 +48,11 @@ func Lines(id, body string, width int, light bool) []string {
 	if strings.TrimSpace(ansi.Strip(rendered)) == "" {
 		// Embedded images may be the entire comment. Primer removes their
 		// markup, so show their accessible descriptions when there is no prose.
-		return imageLabels(body)
+		return imageLabels(body, width, method)
 	}
 	lines := strings.Split(rendered, "\n")
 	if strings.Contains(rendered, codeMarker) {
-		return frameCodeBlocks(lines, body, width, light)
+		return frameCodeBlocks(lines, body, width, method, light)
 	}
 	return lines
 }
@@ -66,7 +66,7 @@ func clean(body string) string {
 	}, ansi.Strip(body))
 }
 
-func imageLabels(body string) []string {
+func imageLabels(body string, width int, method ansi.Method) []string {
 	var labels []string
 	tokens := html.NewTokenizer(strings.NewReader(body))
 	for kind := tokens.Next(); kind != html.ErrorToken; kind = tokens.Next() {
@@ -81,7 +81,7 @@ func imageLabels(body string) []string {
 			if attr.Key == "alt" {
 				label := strings.Join(strings.Fields(clean(attr.Val)), " ")
 				if label != "" {
-					labels = append(labels, label)
+					labels = append(labels, strings.Split(method.Wrap(label, width, ""), "\n")...)
 				}
 				break
 			}
