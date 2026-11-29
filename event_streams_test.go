@@ -274,10 +274,11 @@ func TestEventReconcilesActiveReviewLifecycle(t *testing.T) {
 func TestDiffStatusReadReopensAsDraft(t *testing.T) {
 	pr := approvalTestPR(1)
 	pr.State, pr.MergeStatus = valueClosed, MergeStatusUnknown
+	pr.BaseRefName = "main"
 	m := approvalTestModel("", pr)
 	m.gql = eventTestClient(
 		t,
-		`{"id":"PR_node","state":"OPEN","isDraft":true,"updatedAt":"2026-01-03T10:00:00Z","headRefOid":"new-head","mergeStateStatus":"BLOCKED","autoMergeRequest":{"enabledAt":"2026-01-03T10:00:00Z"}}`,
+		`{"id":"PR_node","state":"OPEN","isDraft":true,"updatedAt":"2026-01-03T10:00:00Z","headRefOid":"new-head","baseRefName":"release","mergeStateStatus":"BLOCKED","autoMergeRequest":{"enabledAt":"2026-01-03T10:00:00Z"}}`,
 		eventStatusAndReviews,
 	)
 	key := makePRKey(pr)
@@ -292,6 +293,7 @@ func TestDiffStatusReadReopensAsDraft(t *testing.T) {
 	require.True(t, fresh.IsDraft)
 	require.True(t, fresh.Automerge)
 	require.Equal(t, "new-head", fresh.HeadSHA)
+	require.Equal(t, "release", fresh.BaseRefName)
 	require.False(t, fresh.UpdatedAt.IsZero())
 	require.False(t, m.isApprovable(*fresh))
 }
@@ -426,7 +428,7 @@ func TestEventStreamsBatchBursts(t *testing.T) {
 
 const eventStatusFields = "id headRefOid mergeStateStatus reviewDecision " +
 	"commits(last:1){nodes{commit{id statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}} " +
-	"state isDraft updatedAt"
+	"state isDraft updatedAt baseRefName"
 
 func TestHeadEventCIProbes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

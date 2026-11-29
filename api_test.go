@@ -581,6 +581,7 @@ func TestFetchPRDetailUsesSingleGraphQLPageWhenItFits(t *testing.T) {
 				http.StatusOK,
 				`{"data":{"node":{
 					"body":"hello world",
+					"headRefOid":"reviewed","baseRefName":"main",
 					"mergeStateStatus":"BEHIND",
 					"reviewDecision":"APPROVED",
 					"reviews":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
@@ -624,6 +625,8 @@ func TestFetchPRDetailUsesSingleGraphQLPageWhenItFits(t *testing.T) {
 	require.Zero(t, restCalls.Load())
 	require.EqualValues(t, 1, gqlCalls.Load())
 	require.Equal(t, "hello world", detail.Body)
+	require.Equal(t, "reviewed", detail.headSHA)
+	require.Equal(t, "main", detail.baseRef)
 	require.Equal(t, valueBehind, detail.MergeableState)
 	require.NotNil(t, detail.MergeStatus)
 	require.Equal(t, MergeStatusCIPending, *detail.MergeStatus)
@@ -753,7 +756,7 @@ func TestFetchDiffReusesDedicatedClient(t *testing.T) {
 	diff, sha, err := actions.fetchDiff("owner", "repo", 42, true)
 	require.NoError(t, err)
 	require.Equal(t, "diff --git a/a.txt b/a.txt", diff)
-	require.Equal(t, "abc123", sha)
+	require.Equal(t, "abc123", sha.Head.SHA)
 	firstClient := actions.diffClient
 
 	diff, sha, err = actions.fetchDiff("owner", "repo", 42, false)
@@ -762,7 +765,7 @@ func TestFetchDiffReusesDedicatedClient(t *testing.T) {
 	require.Empty(t, sha)
 	require.Same(t, firstClient, actions.diffClient)
 	require.EqualValues(t, 2, diffCalls.Load())
-	require.EqualValues(t, 1, shaCalls.Load())
+	require.EqualValues(t, 2, shaCalls.Load())
 }
 
 func TestIsBranchUpToDateErrMatchesNoNewCommitsResponse(t *testing.T) {
@@ -847,6 +850,8 @@ func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *
 			return jsonResponse(req, http.StatusOK, `{"data":{"viewer":{"login":"reviewer"},`+
 				`"viewerReviewNodes":[{"id":"PR_node","latestOpinionatedReviews":{"nodes":[`+
 				`{"author":{"login":"reviewer"},"state":"`+state+`"}]}}]}}`), nil
+		case "/repos/owner/repo/pulls/42":
+			return jsonResponse(req, http.StatusOK, reviewTestComparison), nil
 		case "/repos/owner/repo/pulls/42/reviews":
 			posts.Add(1)
 			return jsonResponse(req, http.StatusOK, `{}`), nil

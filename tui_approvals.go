@@ -7,17 +7,16 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/clog"
 )
 
 // A diff opened without inline reviews has no verified head. Compare its displayed
 // content with a revision-checked read only when the reviewer takes an action.
 type reviewedRevision struct {
-	head       string
-	diff       string
-	verifyDiff bool
-	plain      bool
+	head        string
+	base        diffBase
+	patchDigest string
+	verifyDiff  bool
 }
 
 func (m tuiModel) reviewedRevision() *reviewedRevision {
@@ -25,56 +24,57 @@ func (m tuiModel) reviewedRevision() *reviewedRevision {
 		cached := m.diffCache[m.diffKey]
 		if cached.headSHA == "" {
 			return &reviewedRevision{
-				head:       cached.requestedHeadSHA,
-				diff:       m.diff,
-				verifyDiff: true,
-				plain:      m.patch == nil,
+				head:        cached.requestedHeadSHA,
+				base:        diffBase{Ref: cached.baseRef},
+				patchDigest: cached.patchDigest,
+				verifyDiff:  true,
 			}
 		}
-		return &reviewedRevision{head: cached.headSHA}
+		return &reviewedRevision{
+			head:        cached.headSHA,
+			base:        cached.base,
+			patchDigest: cached.patchDigest,
+		}
 	}
-	return &reviewedRevision{head: m.detail.headSHA}
+	return &reviewedRevision{head: m.detail.headSHA, base: diffBase{Ref: m.detail.baseRef}}
 }
 
-func (r *reviewedRevision) resolve(a *ActionRunner, pr PullRequest) (string, error) {
+func (r *reviewedRevision) resolve(a *ActionRunner, pr PullRequest) (*diffComparison, error) {
 	if r == nil {
-		return "", nil // List actions operate on the selected PR.
+		return nil, nil //nolint:nilnil // List actions have no displayed comparison.
 	}
 	if !r.verifyDiff {
-		if r.head == "" {
-			return "", errReviewChanged
-		}
-		return r.head, nil
+		return newDiffComparison(r.head, r.base, r.patchDigest), nil
 	}
 	owner, repo := prOwnerRepo(pr)
-	raw, head, err := a.fetchDiff(owner, repo, pr.Number, true)
+	raw, comparison, err := a.fetchDiff(owner, repo, pr.Number, true)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if r.plain {
-		raw = ansi.Strip(raw)
+	head := comparison.Head.SHA
+	if (r.head != "" && r.head != head) ||
+		(r.base.Ref != "" && r.base.Ref != comparison.Base.Ref) ||
+		hashString(raw) != r.patchDigest {
+		return nil, errReviewChanged
 	}
-	if head == "" || (r.head != "" && r.head != head) || raw != r.diff {
-		return "", errReviewChanged
-	}
-	return head, nil
+	return newDiffComparison(head, comparison.Base, r.patchDigest), nil
 }
 
 func (r *reviewedRevision) approve(a *ActionRunner, pr PullRequest) (approveOutcome, error) {
-	head, err := r.resolve(a, pr)
+	comparison, err := r.resolve(a, pr)
 	if err != nil {
 		return approvePosted, err
 	}
-	return a.approvePRAt(pr, head)
+	return a.approvePRAt(pr, comparison)
 }
 
 func (r *reviewedRevision) merge(a *ActionRunner, pr PullRequest) (string, error) {
-	head, err := r.resolve(a, pr)
+	comparison, err := r.resolve(a, pr)
 	if err != nil {
 		return "", err
 	}
 	owner, repo := prOwnerRepo(pr)
-	return a.mergeOrAutomergeAt(owner, repo, pr, head)
+	return a.mergeOrAutomergeAt(owner, repo, pr, comparison)
 }
 
 // pendingApproval records an approval change that has been sent but not confirmed.
@@ -156,17 +156,17 @@ func approveAndMerge(
 	pr PullRequest,
 	revision *reviewedRevision,
 ) (string, approvalResult, error) {
-	head, err := revision.resolve(actions, pr)
+	comparison, err := revision.resolve(actions, pr)
 	if err != nil {
 		return "", approvalResult{key: makePRKey(pr), err: err}, err
 	}
-	outcome, err := actions.approvePRAt(pr, head)
+	outcome, err := actions.approvePRAt(pr, comparison)
 	approval := approvalResult{key: makePRKey(pr), outcome: outcome, err: err}
 	if err != nil {
 		return "", approval, err
 	}
 	owner, repo := prOwnerRepo(pr)
-	result, err := actions.mergeOrAutomergeAt(owner, repo, pr, head)
+	result, err := actions.mergeOrAutomergeAt(owner, repo, pr, comparison)
 	return result, approval, err
 }
 
@@ -416,6 +416,7 @@ func (m *tuiModel) applyPRStatus(msg prStatusMsg) {
 			pr.ReviewDecision = fresh.ReviewDecision
 			pr.reviewDecisionLoaded = true
 			pr.HeadSHA = fresh.HeadSHA
+			pr.BaseRefName = fresh.BaseRefName
 		}
 		if fresh.viewerApprovalLoaded && viewerCurrent {
 			pr.viewerApproved = fresh.viewerApproved

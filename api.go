@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -407,10 +406,13 @@ const (
 // When the viewer's own state can't be established, it falls back to skipping
 // PRs whose overall review decision is already APPROVED.
 func (a *ActionRunner) approvePR(pr PullRequest) (approveOutcome, error) {
-	return a.approvePRAt(pr, "")
+	return a.approvePRAt(pr, nil)
 }
 
-func (a *ActionRunner) approvePRAt(pr PullRequest, head string) (approveOutcome, error) {
+func (a *ActionRunner) approvePRAt(
+	pr PullRequest,
+	comparison *diffComparison,
+) (approveOutcome, error) {
 	owner, repo := prOwnerRepo(pr)
 
 	// Re-check unless already known approved: list data can be stale (another
@@ -430,12 +432,16 @@ func (a *ActionRunner) approvePRAt(pr PullRequest, head string) (approveOutcome,
 		return approveSkippedAggregate, nil
 	}
 
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d/reviews", owner, repo, pr.Number)
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
+	head, err := comparison.checkedHead(a, path, errReviewChanged)
+	if err != nil {
+		return approvePosted, err
+	}
 	body := map[string]string{"event": "APPROVE"}
 	if head != "" {
 		body["commit_id"] = head
 	}
-	return approvePosted, a.rest.Post(path, jsonBody(body), nil)
+	return approvePosted, a.rest.Post(path+"/reviews", jsonBody(body), nil)
 }
 
 // aggregateApproved reports whether the PR's overall review decision is
@@ -513,14 +519,19 @@ func (a *ActionRunner) closePR(
 //
 // Returns the log message on success.
 func (a *ActionRunner) mergeOrAutomerge(owner, repo string, pr PullRequest) (string, error) {
-	return a.mergeOrAutomergeAt(owner, repo, pr, "")
+	return a.mergeOrAutomergeAt(owner, repo, pr, nil)
 }
 
 func (a *ActionRunner) mergeOrAutomergeAt(
 	owner, repo string,
 	pr PullRequest,
-	head string,
+	comparison *diffComparison,
 ) (string, error) {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
+	head, err := comparison.checkedHead(a, path, errReviewChanged)
+	if err != nil {
+		return "", err
+	}
 	mergeErr := a.mergePR(owner, repo, pr.Number, head)
 	if mergeErr == nil {
 		return resultMerged, nil
@@ -532,6 +543,9 @@ func (a *ActionRunner) mergeOrAutomergeAt(
 		return "", fmt.Errorf("%w: %w", errReviewChanged, mergeErr)
 	}
 
+	if _, err := comparison.checkedHead(a, path, errReviewChanged); err != nil {
+		return "", err
+	}
 	queueErr := a.enqueuePR(pr.NodeID, head)
 	if queueErr == nil {
 		return resultEnqueued, nil
@@ -540,6 +554,9 @@ func (a *ActionRunner) mergeOrAutomergeAt(
 		queueErr = nil
 	}
 
+	if _, err := comparison.checkedHead(a, path, errReviewChanged); err != nil {
+		return "", err
+	}
 	autoErr := a.enableAutomerge(pr.NodeID, head)
 	if autoErr == nil {
 		return resultAutomerged, nil
@@ -590,6 +607,7 @@ func (a *ActionRunner) fetchPRBody(owner, repo string, number int) (string, erro
 // PRDetail holds the full detail for a PR detail view.
 type PRDetail struct {
 	headSHA        string
+	baseRef        string
 	Body           string       `json:"body"`
 	MergeableState string       `json:"mergeableState"` // clean, dirty, unstable, behind, blocked, unknown
 	MergeStatus    *MergeStatus `json:"mergeStatus"`
@@ -626,6 +644,7 @@ type detailPageInfo struct {
 }
 
 type prDetailFirstPage struct {
+	BaseRef        string
 	HeadSHA        string
 	Body           string
 	MergeableState string
@@ -681,6 +700,7 @@ func (a *ActionRunner) fetchPRDetail(
 
 	detail := PRDetail{
 		headSHA:        firstPage.HeadSHA,
+		baseRef:        firstPage.BaseRef,
 		Body:           firstPage.Body,
 		MergeableState: firstPage.MergeableState,
 		MergeStatus:    &firstPage.MergeStatus,
@@ -735,6 +755,7 @@ func (a *ActionRunner) fetchPRDetailREST(
 	var (
 		pr struct {
 			Head           struct{ SHA string }
+			Base           struct{ Ref string }
 			Body           string `json:"body"`
 			MergeableState string `json:"mergeable_state"`
 		}
@@ -795,6 +816,7 @@ func (a *ActionRunner) fetchPRDetailREST(
 
 	detail.Body = pr.Body
 	detail.headSHA = pr.Head.SHA
+	detail.baseRef = pr.Base.Ref
 	detail.MergeableState = pr.MergeableState
 	detail.Checks = checks
 
@@ -823,6 +845,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 	var result struct {
 		Node *struct {
 			HeadRefOID       string  `json:"headRefOid"`
+			BaseRefName      string  `json:"baseRefName"`
 			Body             string  `json:"body"`
 			MergeStateStatus string  `json:"mergeStateStatus"`
 			ReviewDecision   *string `json:"reviewDecision"`
@@ -858,6 +881,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 				... on PullRequest {
 					body
 					headRefOid
+					baseRefName
 					mergeStateStatus
 					reviewDecision
 					reviews(first: 100) {
@@ -953,6 +977,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 
 	page := prDetailFirstPage{
 		HeadSHA:        result.Node.HeadRefOID,
+		BaseRef:        result.Node.BaseRefName,
 		Body:           result.Node.Body,
 		MergeableState: strings.ToLower(result.Node.MergeStateStatus),
 		MergeStatus:    mergeStatus,
@@ -1293,33 +1318,6 @@ func (a *ActionRunner) unsubscribe(nodeID string) error {
 				clientMutationId
 			}
 		}`, nodeID)
-}
-
-func (a *ActionRunner) fetchDiff(
-	owner, repo string,
-	number int,
-	withHead bool,
-) (string, string, error) {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-
-	var pr struct{ Head struct{ SHA string } }
-	if withHead {
-		// Inline writes recheck this SHA before posting to the fetched lines.
-		if err := a.rest.Get(path, &pr); err != nil {
-			return "", "", err
-		}
-	}
-	diffClient, err := a.diffRESTClient()
-	if err != nil {
-		return "", "", err
-	}
-	resp, err := diffClient.Request(http.MethodGet, path, nil)
-	if err != nil {
-		return "", "", err
-	}
-	defer resp.Body.Close()
-	b, err := io.ReadAll(resp.Body)
-	return string(b), pr.Head.SHA, err
 }
 
 // Force-merge: poll for checks, then merge with bypass.

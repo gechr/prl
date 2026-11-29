@@ -390,6 +390,7 @@ func TestBackgroundApprovalCompletionPreservesNewDiffQueue(t *testing.T) {
 			k1, k2, k3 := m.rowKeyAt(0), m.rowKeyAt(1), m.rowKeyAt(2)
 			m.view, m.detailKey = view, k1
 			m.detail.headSHA = "reviewed"
+			m.detail.baseRef = "main"
 			m, cmd := updateModel(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModAlt})
 			require.NotNil(t, cmd)
 			completion := cmd()
@@ -536,7 +537,10 @@ func (m *tuiModel) cacheDiffForTest(key prKey, headSHA string) {
 	if m.diffCache == nil {
 		m.diffCache = make(map[prKey]diffFetchedMsg)
 	}
-	m.diffCache[key] = diffFetchedMsg{index: -1, key: key, headSHA: headSHA, fetchedAt: time.Now()}
+	m.diffCache[key] = diffFetchedMsg{
+		index: -1, key: key, headSHA: headSHA, base: reviewTestBase(),
+		patchDigest: hashString(""), fetchedAt: time.Now(),
+	}
 }
 
 func TestDiffApproveAdvancesInstantlyToPrefetchedDiff(t *testing.T) {
@@ -550,6 +554,9 @@ func TestDiffApproveAdvancesInstantlyToPrefetchedDiff(t *testing.T) {
 	pending, release := holdTUIRequest()
 	defer release()
 	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet {
+			return jsonResponse(req, http.StatusOK, reviewTestComparison), nil
+		}
 		if req.Method != http.MethodPost || req.URL.Path != "/repos/owner/repo/pulls/1/reviews" {
 			return jsonResponse(req, http.StatusNotFound, `{}`), nil
 		}
@@ -580,6 +587,9 @@ func TestDiffApproveOnLastPRReturnsToList(t *testing.T) {
 	pending, release := holdTUIRequest()
 	defer release()
 	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet {
+			return jsonResponse(req, http.StatusOK, reviewTestComparison), nil
+		}
 		<-pending
 		return jsonResponse(req, http.StatusCreated, `{}`), nil
 	})

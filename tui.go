@@ -350,6 +350,8 @@ type diffFetchedMsg struct {
 	key              prKey // stable lookup after refresh
 	diff             string
 	headSHA          string
+	base             diffBase // REST comparison behind the displayed lines
+	patchDigest      string   // hash of the raw PR diff, before display formatting
 	visited          bool
 	fetchedAt        time.Time
 	requestedHeadSHA string // head known when the fetch started
@@ -524,6 +526,7 @@ type tuiModel struct {
 
 	inline          *inlineComposer
 	inlineDrafts    map[inlineTarget]inlineDraft
+	inlinePosts     map[string]*inlineComposer // outstanding submissions by draft filename
 	inlineDraftGen  int
 	lastInlineDraft inlineTarget
 	draftDir        string

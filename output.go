@@ -623,7 +623,7 @@ func buildMergeStatusRoot(req listMetadataRequest, includeState bool) string {
 		fields = []string{"id", "headRefOid", "reviewDecision"}
 	}
 	if includeState {
-		fields = append(fields, "state isDraft updatedAt")
+		fields = append(fields, "state isDraft updatedAt baseRefName")
 	}
 	if req.automerge {
 		fields = append(fields, "autoMergeRequest{enabledAt}")
@@ -666,6 +666,7 @@ type listMergeStatusNode struct {
 	UpdatedAt        time.Time `json:"updatedAt"`
 	ID               string    `json:"id"`
 	HeadRefOID       string    `json:"headRefOid"`
+	BaseRefName      string    `json:"baseRefName"`
 	MergeStateStatus string    `json:"mergeStateStatus"`
 	ReviewDecision   *string   `json:"reviewDecision"`
 	AutomergeRequest *struct {

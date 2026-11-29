@@ -22,6 +22,7 @@ type reviewVersion struct {
 	draft                     bool
 	gen                       int
 	eventGen                  int
+	headGen                   int
 }
 
 func (m tuiModel) reviewVersion(pr PullRequest) reviewVersion {
@@ -29,7 +30,7 @@ func (m tuiModel) reviewVersion(pr PullRequest) reviewVersion {
 	return reviewVersion{
 		head: pr.HeadSHA, base: pr.BaseRefName, state: pr.State, draft: pr.IsDraft,
 		updatedAt: pr.UpdatedAt, review: pr.ReviewDecision, mergeStatus: pr.MergeStatus,
-		gen: m.prChangeGen[key], eventGen: m.prEventGen[key],
+		gen: m.prChangeGen[key], eventGen: m.prEventGen[key], headGen: m.diffHeadGen[key],
 	}
 }
 

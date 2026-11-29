@@ -24,11 +24,13 @@ func inlineDiffModel(t *testing.T, width int, theme string, transport roundTripF
 	m.actions = testActionRunner(t, transport)
 	m.diffCache = map[prKey]diffFetchedMsg{
 		m.diffKey: {
-			key:       m.diffKey,
-			diff:      m.diff,
-			patch:     m.patch,
-			headSHA:   "revision-one",
-			fetchedAt: time.Now(),
+			key:         m.diffKey,
+			diff:        m.diff,
+			patch:       m.patch,
+			headSHA:     "revision-one",
+			base:        diffBase{Ref: "main", SHA: "base-one"},
+			patchDigest: hashString(m.diff),
+			fetchedAt:   time.Now(),
 		},
 	}
 	m.syncDiffView()
@@ -99,7 +101,11 @@ func TestInlineRangeDraftAndPost(t *testing.T) {
 	submitted := make(chan string, 1)
 	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodGet {
-			return jsonResponse(req, http.StatusOK, `{"head":{"sha":"revision-one"}}`), nil
+			return jsonResponse(
+				req,
+				http.StatusOK,
+				`{"head":{"sha":"revision-one"},"base":{"ref":"main","sha":"base-one"}}`,
+			), nil
 		}
 		if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/comments") {
 			if posts.Add(1) == 1 {
@@ -519,7 +525,11 @@ func TestInlineUnifiedMixedRange(t *testing.T) {
 	posted := make(chan string, 1)
 	m := inlineDiffModel(t, 94, themeLight, func(r *http.Request) (*http.Response, error) {
 		if r.Method == http.MethodGet {
-			return jsonResponse(r, http.StatusOK, `{"head":{"sha":"revision-one"}}`), nil
+			return jsonResponse(
+				r,
+				http.StatusOK,
+				`{"head":{"sha":"revision-one"},"base":{"ref":"main","sha":"base-one"}}`,
+			), nil
 		}
 		posted <- readBody(t, r.Body)
 		return jsonResponse(r, http.StatusCreated, "{}"), nil
@@ -731,15 +741,15 @@ func TestInlineThreadPresentation(t *testing.T) {
 			}{{name.Y, firstAt, firstURL}, {visitor.Y, secondAt, secondURL}} {
 				compact := compactTimeAtWidth(tc.width - m.listPrefixWidth())
 				stampText := m.p.renderTimeAgo(comment.stamp, compact, false)
-				stamp := h.Locate(reel.Contains(stampText))
-				require.Equal(t, comment.row, stamp.Y)
-				require.Equal(t, screen[stamp.Y][name.X].Style.Fg, cellStyle(h, stamp).Fg)
-				require.Zero(t, cellStyle(h, stamp).Attrs&vt.AttrBold)
-				require.Equal(t, tc.width-4, stamp.X+len(stampText))
-				for x := stamp.X; x < stamp.X+len(stampText); x++ {
-					require.Equal(t, comment.url, screen[stamp.Y][x].Link.URL)
+				row := screen[comment.row]
+				start := tc.width - 4 - len(stampText)
+				require.Equal(t, row[name.X].Style.Fg, row[start].Style.Fg)
+				require.Zero(t, row[start].Style.Attrs&vt.AttrBold)
+				for i, ch := range stampText {
+					require.Equal(t, string(ch), row[start+i].Content)
+					require.Equal(t, comment.url, row[start+i].Link.URL)
 				}
-				require.Empty(t, screen[stamp.Y][stamp.X-1].Link.URL)
+				require.Empty(t, row[start-1].Link.URL)
 			}
 			require.NotEqual(t, nameStyle.Bg, cellStyle(h, body).Bg)
 			require.NotEqual(t, nameStyle.Bg, cellStyle(h, visitor).Bg)

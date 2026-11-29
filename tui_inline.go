@@ -37,11 +37,18 @@ var errInlineHeadChanged = errors.New(
 )
 
 type inlineTarget struct {
-	key    prKey
-	head   string
-	lines  diff.LineRange
-	thread string
-	rootID int64
+	key         prKey
+	head        string
+	base        diffBase // a tip SHA exists only on older, digest-less drafts
+	patchDigest string
+	lines       diff.LineRange
+	thread      string
+	rootID      int64
+}
+
+func (t inlineTarget) matchesDiff(d diffFetchedMsg) bool {
+	return d.patch != nil && t.head == d.headSHA && t.base.Ref != "" && t.base.Ref == d.base.Ref &&
+		t.patchDigest != "" && t.patchDigest == d.patchDigest
 }
 
 // The editor is owned by the selected range or thread, independently of the
@@ -76,6 +83,9 @@ func (m tuiModel) draftTargets(key prKey) []inlineTarget {
 			strings.Compare(a.lines.Label(), b.lines.Label()),
 			strings.Compare(a.thread, b.thread),
 			strings.Compare(a.head, b.head),
+			strings.Compare(a.base.Ref, b.base.Ref),
+			strings.Compare(a.base.SHA, b.base.SHA),
+			strings.Compare(a.patchDigest, b.patchDigest),
 		)
 	})
 	return targets
@@ -95,7 +105,7 @@ func (m tuiModel) diffDrafts(key prKey) map[diff.Anchor]diff.Draft {
 				continue
 			}
 			lines = thread.Range
-		} else if t.head != m.diffCache[key].headSHA {
+		} else if !t.matchesDiff(m.diffCache[key]) {
 			continue
 		}
 		marks[lines.End] = diff.Draft{Range: lines, Thread: t.thread}
@@ -320,23 +330,27 @@ func (m *tuiModel) showInlineEditor(lines diff.LineRange, thread string) tea.Cmd
 		return nil
 	}
 	target := inlineTarget{key: m.diffKey, lines: lines, thread: thread}
-	if thread == "" {
-		if lines.End.Line == 0 {
-			return nil
-		}
-		if m.reviewOutdated() || m.patch != m.diffCache[m.diffKey].patch {
-			return tea.Batch(
-				tuiFlashMessage(m, "Refreshing changed diff", false),
-				m.refreshCachedDiff(m.diffKey),
-			)
-		}
-		target.head = m.diffCache[m.diffKey].headSHA
-	} else {
+	if thread != "" {
 		t := m.findThread(thread)
 		if t == nil || !t.CanReply {
 			return nil
 		}
 		target.lines, target.rootID = t.Range, t.RootID
+		return m.openInlineComposer(target)
+	}
+	if lines.End.Line == 0 {
+		return nil
+	}
+	cached := m.diffCache[m.diffKey]
+	if m.reviewOutdated() || m.patch != cached.patch {
+		return tea.Batch(
+			tuiFlashMessage(m, "Refreshing changed diff", false),
+			m.refreshCachedDiff(m.diffKey),
+		)
+	}
+	target.head, target.base.Ref, target.patchDigest = cached.headSHA, cached.base.Ref, cached.patchDigest
+	if !target.matchesDiff(cached) {
+		return tuiFlashMessage(m, "Diff comparison unavailable", true)
 	}
 	return m.openInlineComposer(target)
 }
@@ -349,6 +363,12 @@ func (m *tuiModel) openInlineComposer(target inlineTarget) tea.Cmd {
 			return nil
 		}
 		notice = m.dismissInlineEditor(true)
+	}
+	if posting := m.inlinePosts[target.fileName()]; posting != nil {
+		m.inline = posting
+		m.syncDiffView()
+		m.revealInlineEditor()
+		return notice
 	}
 	draft := m.inlineDrafts[target]
 	if target.thread != "" {
@@ -382,16 +402,24 @@ func (m *tuiModel) openInlineComposer(target inlineTarget) tea.Cmd {
 
 func (m *tuiModel) moveInlineDraft(previous, target inlineTarget) (inlineDraft, error) {
 	draft := m.inlineDrafts[previous]
-	if previous != target {
-		if err := m.writeInlineDraft(target, "", draft.body); err != nil {
-			return inlineDraft{}, err
-		}
-		if err := m.writeInlineDraft(previous, draft.saved, ""); err == nil {
-			delete(m.inlineDrafts, previous)
-		}
-		draft.saved = draft.body
+	if previous == target {
+		delete(m.reanchorDrafts, target.key)
+		return draft, nil
 	}
+	if err := m.relocateInlineDraft(previous, target, draft); err != nil {
+		_, conflict := errors.AsType[*draftConflictError](err)
+		if conflict && draft.body == draft.saved {
+			delete(m.inlineDrafts, previous)
+			delete(m.reanchorDrafts, previous.key)
+			m.restoreConflictingDraft(previous, err)
+			m.inlineDraftGen++
+			m.syncDiffView()
+		}
+		return inlineDraft{}, err
+	}
+	delete(m.inlineDrafts, previous)
 	delete(m.reanchorDrafts, target.key)
+	draft.saved = draft.body
 	return draft, nil
 }
 
@@ -409,7 +437,11 @@ func (m *tuiModel) resumeInlineDraft(t inlineTarget) tea.Cmd {
 			// A reply belongs to the original comment even before the thread list arrives.
 			return tea.Batch(m.openInlineComposer(t), m.refreshThreads())
 		}
-	} else if _, ok := m.patch.ReviewRange(t.lines); ok && t.head == m.diffCache[t.key].headSHA {
+		// A closed or deleted thread can still have a draft to copy or discard.
+		cmd := m.openInlineComposer(t)
+		m.inline.err = "Cannot reply to this review thread"
+		return cmd
+	} else if _, ok := m.patch.ReviewRange(t.lines); ok && t.matchesDiff(m.diffCache[t.key]) {
 		return m.showInlineEditor(t.lines, "")
 	}
 	m.reanchorInline(t)
@@ -478,9 +510,9 @@ func (m *tuiModel) closeInlineEditor(keep bool) {
 		return
 	}
 	body := e.input.Value()
-	if keep && strings.TrimSpace(body) != "" {
+	if keep && !e.sending && strings.TrimSpace(body) != "" {
 		m.rememberInlineDraft(e.target, inlineDraft{body: body, saved: e.saved})
-		if e.target.thread == "" && m.diffCache[e.target.key].headSHA != e.target.head {
+		if e.target.thread == "" && !e.target.matchesDiff(m.diffCache[e.target.key]) {
 			m.reanchorInline(e.target)
 		}
 	} else {
@@ -538,7 +570,7 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 		return nil
 	}
 	if target.thread == "" &&
-		(m.reviewOutdated() || m.diffCache[target.key].headSHA != target.head) {
+		(m.reviewOutdated() || !target.matchesDiff(m.diffCache[target.key]) || m.patch == nil) {
 		e.err = errInlineHeadChanged.Error()
 		return m.refreshCachedDiff(target.key)
 	}
@@ -551,10 +583,18 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 			e.err = errInlineHeadChanged.Error()
 			return nil
 		}
+	} else if target.rootID == 0 || m.replyUnavailable(target) {
+		e.err = "Cannot reply to this review thread"
+		return nil
 	}
 	e.sending, e.err = true, ""
+	if m.inlinePosts == nil {
+		m.inlinePosts = make(map[string]*inlineComposer)
+	}
+	m.inlinePosts[target.fileName()] = e
+	comparison := newDiffComparison(target.head, m.diffCache[target.key].base, target.patchDigest)
 	return m.trackAction(func() tea.Msg {
-		err := actions.postInline(pull, target.head, lines, target.rootID, body)
+		err := actions.postInline(pull, comparison, lines, target.rootID, body)
 		return inlinePostedMsg{editor: e, err: err}
 	})
 }
@@ -562,18 +602,31 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 func (m *tuiModel) finishInlinePost(msg inlinePostedMsg) tea.Cmd {
 	e := msg.editor
 	e.sending = false
+	delete(m.inlinePosts, e.target.fileName())
 	if msg.err != nil {
 		e.err = msg.err.Error()
+		var notice tea.Cmd
+		if m.inline != e {
+			m.rememberInlineDraft(e.target, inlineDraft{body: e.input.Value(), saved: e.saved})
+			m.inlineDraftGen++
+			if m.view == tuiViewDiff && m.diffKey == e.target.key {
+				m.syncDiffView()
+			}
+			notice = tuiFlashMessage(m, "Could not post comment: "+msg.err.Error(), true)
+		}
 		if errors.Is(msg.err, errInlineHeadChanged) {
 			m.invalidateDiffHead(e.target.key)
-			return m.refreshCachedDiff(e.target.key)
+			return tea.Batch(notice, m.refreshCachedDiff(e.target.key))
 		}
-		return nil
+		return notice
 	}
 	cleanupErr := m.writeInlineDraft(e.target, e.saved, "")
 	if m.inline == e {
 		m.closeInlineEditor(false)
-		m.restoreConflictingDraft(e.target, cleanupErr)
+	}
+	m.restoreConflictingDraft(e.target, cleanupErr)
+	if m.view == tuiViewDiff && m.diffKey == e.target.key {
+		m.inlineDraftGen++
 		m.syncDiffView()
 	}
 	m.markPRChanged(e.target.key)
@@ -601,7 +654,7 @@ func (m tuiModel) appendThreadHints(hints []key.Hint) []key.Hint {
 	if _, _, ok := v.nextThread(1); ok {
 		hints = append(hints, key.Hint{Key: inlineNextThreadKey, Desc: "next thread"})
 	}
-	if v.threadFocus != "" {
+	if v.threadFocus != "" && m.canReplyTo(v.threadFocus) {
 		hints = append(hints, key.Hint{Key: key.Enter, Desc: "reply"})
 	}
 	return hints
@@ -666,7 +719,7 @@ func (m *tuiModel) inlineDiffKey(k tea.KeyMsg) (tea.Cmd, bool) {
 		v.threadFocus, v.threadRow = id, row
 		return cmd, true
 	case key.Enter:
-		if v.threadFocus != "" {
+		if v.threadFocus != "" && m.canReplyTo(v.threadFocus) {
 			return m.showInlineEditor(diff.LineRange{}, v.threadFocus), true
 		}
 	}

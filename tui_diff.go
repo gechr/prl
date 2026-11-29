@@ -30,7 +30,12 @@ func (m *tuiModel) fetchDiffCmd(key prKey) tea.Cmd {
 	cached := m.diffCache[key]
 	return m.trackRead(func() tea.Msg {
 		owner, repo := prOwnerRepo(pr)
-		raw, headSHA, err := actions.fetchDiff(owner, repo, pr.Number, cfg.reviewCommentsEnabled())
+		raw, comparison, err := actions.fetchDiff(
+			owner,
+			repo,
+			pr.Number,
+			cfg.reviewCommentsEnabled(),
+		)
 		msg := diffFetchedMsg{
 			headGen:          headGen,
 			baseRef:          pr.BaseRefName,
@@ -38,11 +43,13 @@ func (m *tuiModel) fetchDiffCmd(key prKey) tea.Cmd {
 			index:            idx,
 			key:              key,
 			diff:             raw,
-			headSHA:          headSHA,
+			headSHA:          comparison.Head.SHA,
+			base:             comparison.Base,
 			requestedHeadSHA: pr.HeadSHA,
 			err:              err,
 		}
 		if err == nil {
+			msg.patchDigest = hashString(raw)
 			if raw == cached.diff && cached.patch != nil {
 				msg.patch = cached.patch
 			} else {
@@ -217,6 +224,7 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 		}
 		msg.fetchedAt = time.Now()
 		msg.visited = visible || m.diffCache[msg.key].visited
+		m.invalidateRetargetedThreads(msg)
 		m.diffCache[msg.key] = msg
 		if visible && !awaited {
 			m.refreshVisibleDiff(msg)
@@ -258,9 +266,13 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *tuiModel) refreshVisibleDiff(msg diffFetchedMsg) {
-	if e := m.inline; e != nil && e.target.thread == "" && e.target.head != msg.headSHA {
+	if e := m.inline; e != nil && e.target.thread == "" && !e.target.matchesDiff(msg) {
 		// Keep the original lines behind the draft until its author can reselect.
 		e.err = errInlineHeadChanged.Error()
+		return
+	}
+	if m.inline != nil && msg.patch == nil {
+		// Keep a reply visible even when a retarget leaves no native patch.
 		return
 	}
 	m.setDiffContent(msg)

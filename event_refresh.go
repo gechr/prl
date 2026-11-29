@@ -85,6 +85,7 @@ func applyEventState(prs []PullRequest, nodes []listMergeStatusNode) error {
 		pr.IsDraft = node.IsDraft
 		pr.UpdatedAt = node.UpdatedAt
 		pr.HeadSHA = node.HeadRefOID
+		pr.BaseRefName = node.BaseRefName
 		pr.Automerge = node.AutomergeRequest != nil
 		pr.automergeLoaded = true
 		pr.ReviewDecision = ""

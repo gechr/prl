@@ -168,7 +168,7 @@ func (a *ActionRunner) fetchThreads(pr PullRequest) ([]diff.Thread, string, erro
 
 func (a *ActionRunner) postInline(
 	pr PullRequest,
-	head string,
+	comparison *diffComparison,
 	lines diff.LineRange,
 	reply int64,
 	body string,
@@ -182,12 +182,12 @@ func (a *ActionRunner) postInline(
 			nil,
 		)
 	}
-	var current struct{ Head struct{ SHA string } }
-	if err := a.rest.Get(path, &current); err != nil {
-		return err
-	}
-	if head == "" || current.Head.SHA != head {
+	if comparison == nil || comparison.patchDigest == "" {
 		return errInlineHeadChanged
+	}
+	head, err := comparison.checkedHead(a, path, errInlineHeadChanged)
+	if err != nil {
+		return err
 	}
 	side := func(a diff.Anchor) string {
 		if a.Old {

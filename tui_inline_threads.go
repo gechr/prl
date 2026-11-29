@@ -67,6 +67,15 @@ type inlineThreadsMsg struct {
 	err           error
 }
 
+func (m *tuiModel) invalidateRetargetedThreads(d diffFetchedMsg) {
+	previous := m.diffCache[d.key]
+	if entry := m.threadCache[d.key]; entry != nil &&
+		(previous.base.Ref != d.base.Ref || previous.patchDigest != d.patchDigest) {
+		m.invalidateThreads(d.key)
+		entry.snapshot = nil
+	}
+}
+
 func (m tuiModel) threadSnapshot(key prKey) *threadSnapshot {
 	entry := m.threadCache[key]
 	if entry != nil && entry.snapshot != nil && len(entry.snapshot.threads) > 0 &&
@@ -97,6 +106,18 @@ func (m *tuiModel) invalidateThreads(key prKey) {
 		entry.gen++
 		entry.readAt = time.Time{}
 	}
+}
+
+func (m tuiModel) canReplyTo(id string) bool {
+	t := m.findThread(id)
+	return t != nil && t.CanReply
+}
+
+func (m tuiModel) replyUnavailable(target inlineTarget) bool {
+	entry := m.threadCache[target.key]
+	return entry != nil && entry.snapshot != nil &&
+		entry.snapshot.head == m.diffCache[target.key].headSHA &&
+		!m.canReplyTo(target.thread)
 }
 
 func (m *tuiModel) refreshThreads() tea.Cmd {
@@ -148,13 +169,13 @@ func (m *tuiModel) receiveThreads(msg inlineThreadsMsg) tea.Cmd {
 		}
 		return nil
 	}
-	entry.readAt, entry.requestedHead = time.Now(), msg.requestedHead
 	if msg.err != nil {
 		if active {
 			return tuiFlashMessage(m, "Could not load review threads: "+msg.err.Error(), true)
 		}
 		return nil
 	}
+	entry.readAt, entry.requestedHead = time.Now(), msg.requestedHead
 	if entry.snapshot == nil || entry.snapshot.head != msg.head ||
 		!reflect.DeepEqual(entry.snapshot.threads, msg.threads) {
 		next := &threadSnapshot{head: msg.head, threads: msg.threads}

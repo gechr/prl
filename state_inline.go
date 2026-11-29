@@ -30,12 +30,14 @@ func (*draftConflictError) Error() string { return "draft changed in another prl
 // Drafts live outside the terminal resume cache: quitting an interactive
 // session must leave unpublished text available on the next launch.
 type storedInlineDraft struct {
-	PR     prKey          `json:"pr"`
-	Head   string         `json:"head,omitempty"`
-	Lines  diff.LineRange `json:"lines"`
-	Thread string         `json:"thread,omitempty"`
-	RootID int64          `json:"root_id,omitempty"`
-	Body   string         `json:"body"`
+	PR          prKey          `json:"pr"`
+	Head        string         `json:"head,omitempty"`
+	Base        diffBase       `json:"base,omitzero"`
+	PatchDigest string         `json:"patch_digest,omitempty"`
+	Lines       diff.LineRange `json:"lines"`
+	Thread      string         `json:"thread,omitempty"`
+	RootID      int64          `json:"root_id,omitempty"`
+	Body        string         `json:"body"`
 }
 
 func (t inlineTarget) fileName() string {
@@ -47,6 +49,11 @@ func (t inlineTarget) fileName() string {
 	side := ""
 	if t.lines.Start.Old != t.lines.End.Old {
 		side = "/mixed"
+	}
+	if t.patchDigest != "" {
+		side += fmt.Sprintf("/%q/patch/%q", t.base.Ref, t.patchDigest)
+	} else if t.base != (diffBase{}) {
+		side += fmt.Sprintf("/%q/%q", t.base.Ref, t.base.SHA)
 	}
 	return hashString(
 		fmt.Sprintf(
@@ -76,10 +83,19 @@ func (m *tuiModel) loadInlineState(login string) error {
 	accountDir := hashString(account)
 	m.draftDir = filepath.Join(dir, programName, "drafts", accountDir)
 	m.threadFoldDir = filepath.Join(dir, programName, "thread-folds", accountDir)
-	entries, err := os.ReadDir(m.draftDir)
+	_, err = os.Stat(m.draftDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
+	if err != nil {
+		return err
+	}
+	lock, err := lockInlineState(m.draftDir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	entries, err := os.ReadDir(m.draftDir)
 	if err != nil {
 		return err
 	}
@@ -97,11 +113,13 @@ func (m *tuiModel) loadInlineState(login string) error {
 			continue
 		}
 		t := inlineTarget{
-			key:    d.PR,
-			head:   d.Head,
-			lines:  d.Lines,
-			thread: d.Thread,
-			rootID: d.RootID,
+			key:         d.PR,
+			head:        d.Head,
+			base:        d.Base,
+			patchDigest: d.PatchDigest,
+			lines:       d.Lines,
+			thread:      d.Thread,
+			rootID:      d.RootID,
 		}
 		if t.fileName() == entry.Name() && d.Body != "" {
 			m.inlineDrafts[t] = inlineDraft{body: d.Body, saved: d.Body}
@@ -163,14 +181,20 @@ func (m tuiModel) writeInlineDraft(t inlineTarget, previous, body string) error 
 	if body == "" {
 		return os.Remove(path)
 	}
+	return storeInlineDraft(path, t, body)
+}
+
+func storeInlineDraft(path string, t inlineTarget, body string) error {
 	data, err := json.Marshal(
 		storedInlineDraft{
-			PR:     t.key,
-			Head:   t.head,
-			Lines:  t.lines,
-			Thread: t.thread,
-			RootID: t.rootID,
-			Body:   body,
+			PR:          t.key,
+			Head:        t.head,
+			Base:        t.base,
+			PatchDigest: t.patchDigest,
+			Lines:       t.lines,
+			Thread:      t.thread,
+			RootID:      t.rootID,
+			Body:        body,
 		},
 	)
 	if err != nil {
@@ -179,6 +203,42 @@ func (m tuiModel) writeInlineDraft(t inlineTarget, previous, body string) error 
 	// Each edit is visible to other sessions immediately. As with session resume
 	// state, avoid a power-loss sync on the input loop for every keystroke.
 	return xos.AtomicWrite(path, data, inlineStateFileMode, xos.WithNoSync())
+}
+
+// Validate both versions under the same lock as writers and startup readers.
+func (m tuiModel) relocateInlineDraft(from, to inlineTarget, draft inlineDraft) error {
+	if m.draftDir == "" {
+		return nil
+	}
+	lock, err := lockInlineState(m.draftDir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	src, dst := filepath.Join(m.draftDir, from.fileName()), filepath.Join(m.draftDir, to.fileName())
+	original, err := readInlineDraft(src)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if original.Body != draft.saved {
+		return &draftConflictError{current: original.Body}
+	}
+	_, err = os.Stat(dst)
+	if err == nil {
+		return errors.New("another draft exists at the selected lines")
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := storeInlineDraft(dst, to, draft.body); err != nil {
+		return err
+	}
+	if original.Body != "" {
+		if err := os.Remove(src); err != nil {
+			return errors.Join(err, os.Remove(dst))
+		}
+	}
+	return nil
 }
 
 func (m *tuiModel) saveInlineInput(e *inlineComposer) error {
