@@ -75,7 +75,7 @@ type CLI struct {
 	State           string   `help:"Filter by state"                                              short:"s" clib:"terse='State',complete='values=open closed ready merged all',group='Filters/4',enum='open,closed,ready,merged,all',highlight='o,c,r,m,a',default='open'"`
 	Topic           string   `help:"Filter by repo topic"                                         short:"T" clib:"terse='Topic',complete='predictor=topic',group='Filters/4'"`
 	Created         string   `help:"Filter by creation date"                                      short:"c" clib:"terse='Creation date',group='Filters/5'"                                                                                                                                                              aliases:"since"                    placeholder:"<duration>"`
-	Drift           string   `help:"Filter by duration between created/updated"                   short:"d" clib:"terse='Created/updated gap',group='Filters/5'"                                                                                                                                                                                           placeholder:"<duration>"`
+	Drift           string   `help:"Filter by duration between created/updated"                             clib:"terse='Created/updated gap',group='Filters/5'"                                                                                                                                                                                           placeholder:"<duration>"`
 	Updated         string   `help:"Filter by last updated date"                                  short:"u" clib:"terse='Updated date',group='Filters/5'"                                                                                                                                                                                                  placeholder:"<duration>"`
 	Merged          string   `help:"Filter by merged date"                                        short:"m" clib:"terse='Merged date',group='Filters/5'"                                                                                                                                                                aliases:"merged-at"                placeholder:"<duration>"`
 	Archived        bool     `help:"Include archived repos"                                                 clib:"terse='Include archived',group='Filters/6'"`
@@ -83,8 +83,9 @@ type CLI struct {
 
 	// Interactive flags
 	ResumeSession string         `hidden:"" help:"Restore a cached interactive session"`
-	Interactive   bool           `          help:"Launch interactive TUI browser"       short:"i" clib:"terse='TUI browser',group='Interactive/0'"`
-	Interval      *time.Duration "help:\"Override auto-refresh interval for `--interactive` or `--watch`\" clib:\"terse='Refresh interval',group='Interactive/0'\" placeholder:\"<duration>\""
+	Interactive   bool           `          help:"Launch interactive TUI browser"           short:"i" clib:"terse='TUI browser',group='Interactive/0'"`
+	Diff          bool           `          help:"Open matching pull requests in diff view" short:"d" clib:"terse='Open diffs',group='Interactive/0'"`
+	Interval      *time.Duration "help:\"Override auto-refresh interval for the TUI or `--watch`\" clib:\"terse='Refresh interval',group='Interactive/0'\" placeholder:\"<duration>\""
 
 	Approve      bool   `help:"Approve each PR"                                                 clib:"terse='Approve PRs',group='Interactive/1'"`
 	Close        bool   `help:"Close each PR"                                                   clib:"terse='Close PRs',group='Interactive/1'"`
@@ -152,6 +153,21 @@ type CLI struct {
 // ConductorFlags implements [conductor.FlagSource].
 func (c *CLI) ConductorFlags() conductor.Flags {
 	return conductor.Flags{Verbose: c.Verbose, Color: c.Color}
+}
+
+// tuiFlag names the interactive browser mode requested on the command line.
+func (c *CLI) tuiFlag() string {
+	if c.Diff {
+		return "--diff"
+	}
+	if c.Interactive {
+		return "--interactive"
+	}
+	return ""
+}
+
+func (c *CLI) diffOnly() bool {
+	return c != nil && c.Diff && !c.Interactive
 }
 
 // Validate checks for mutually exclusive options.
@@ -257,32 +273,33 @@ func (c *CLI) Validate() error {
 	if sending && c.Web {
 		return fmt.Errorf("--send and --web are mutually exclusive")
 	}
-	if c.Interactive && c.HasAction() {
-		return fmt.Errorf("--interactive cannot be combined with action flags")
+	mode := c.tuiFlag()
+	if mode != "" && c.HasAction() {
+		return fmt.Errorf("%s cannot be combined with action flags", mode)
 	}
-	if c.Interactive && c.Yes {
-		return fmt.Errorf("--interactive and --yes are mutually exclusive")
+	if mode != "" && c.Yes {
+		return fmt.Errorf("%s and --yes are mutually exclusive", mode)
 	}
-	if c.Interactive && c.Watch {
-		return fmt.Errorf("--interactive and --watch are mutually exclusive")
+	if mode != "" && c.Watch {
+		return fmt.Errorf("%s and --watch are mutually exclusive", mode)
 	}
-	if c.Interactive && c.Send {
-		return fmt.Errorf("--interactive and --send are mutually exclusive")
+	if mode != "" && sending {
+		return fmt.Errorf("%s and --send are mutually exclusive", mode)
 	}
-	if c.Interactive && c.Clone {
-		return fmt.Errorf("--interactive and --clone are mutually exclusive")
+	if mode != "" && c.Clone {
+		return fmt.Errorf("%s and --clone are mutually exclusive", mode)
 	}
-	if c.Interactive && c.Web {
-		return fmt.Errorf("--interactive and --web are mutually exclusive")
+	if mode != "" && c.Web {
+		return fmt.Errorf("%s and --web are mutually exclusive", mode)
 	}
-	if c.Interactive && c.Open {
-		return fmt.Errorf("--interactive and --open are mutually exclusive")
+	if mode != "" && c.Open {
+		return fmt.Errorf("%s and --open are mutually exclusive", mode)
 	}
-	if c.Interactive && c.Count {
-		return fmt.Errorf("--interactive and --count are mutually exclusive")
+	if mode != "" && c.Count {
+		return fmt.Errorf("%s and --count are mutually exclusive", mode)
 	}
-	if c.Interval != nil && !c.Interactive && !c.Watch {
-		return fmt.Errorf("--interval requires --interactive or --watch")
+	if c.Interval != nil && mode == "" && !c.Watch {
+		return fmt.Errorf("--interval requires --diff, --interactive, or --watch")
 	}
 	if c.Interval != nil && *c.Interval <= 0 {
 		return fmt.Errorf("--interval must be greater than 0")
@@ -316,8 +333,8 @@ func (c *CLI) Validate() error {
 			return err
 		}
 		switch {
-		case c.Interactive:
-			return fmt.Errorf("--group and --interactive are mutually exclusive")
+		case mode != "":
+			return fmt.Errorf("--group and %s are mutually exclusive", mode)
 		case c.Watch:
 			return fmt.Errorf("--group and --watch are mutually exclusive")
 		case sending:

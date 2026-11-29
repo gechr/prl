@@ -140,8 +140,9 @@ func (c *CLI) run(app *conductor.Runtime) error {
 		return initConfig()
 	}
 
+	mode := cli.tuiFlag()
 	var terminalEnv []string
-	if cli.Interactive && !cli.Dry {
+	if mode != "" && !cli.Dry {
 		// Give only the renderer the terminal capability. Helpers and plugins
 		// started during query resolution or from the TUI inherit the scrubbed environment.
 		terminalEnv = os.Environ()
@@ -178,7 +179,7 @@ func (c *CLI) run(app *conductor.Runtime) error {
 	// The browser applies its saved filters before resolving the query.
 	var params *SearchParams
 	var err error
-	if !cli.Interactive || cli.Dry {
+	if mode == "" || cli.Dry {
 		params, err = buildSearchQuery(cli, cfg)
 		if err != nil {
 			return err
@@ -226,9 +227,9 @@ func (c *CLI) run(app *conductor.Runtime) error {
 	}
 
 	// Interactive TUI browser
-	if cli.Interactive {
+	if mode != "" {
 		if !tty {
-			return fmt.Errorf("--interactive requires a TTY")
+			return fmt.Errorf("%s requires a TTY", mode)
 		}
 		cli.setOutput(valueTable)
 		clog.SetLevel(clog.LevelFatal) // TUI manages its own notifications

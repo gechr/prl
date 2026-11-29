@@ -440,21 +440,13 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 
 	case tuiKeybindDiff:
-		targets := m.targetPRs()
-		if len(targets) == 0 {
+		keys := targetKeys(m.targetPRs())
+		if len(keys) == 0 {
 			return m, nil, true
 		}
-		m.clearDiffState()
-		if len(targets) > 1 {
-			queue := make([]prKey, 0, len(targets)-1)
-			for _, t := range targets[1:] {
-				queue = append(queue, makePRKey(t.pr))
-			}
-			m.diffQueue = queue
-			m.diffQueueTotal = len(targets)
-		}
 		m.refreshTerminalSize()
-		return m, tea.Batch(requestWindowSizeCmd(), m.openDiff(makePRKey(targets[0].pr), 0)), true
+		cmd := m.openDiffQueue(keys)
+		return m, tea.Batch(requestWindowSizeCmd(), cmd), true
 
 	case tuiKeybindMerge:
 		targets := m.targetMergeablePRs()

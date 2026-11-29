@@ -129,7 +129,7 @@ prl -o json
 | `--state`                | `-s`  | Filter by state: `open`, `closed`, `ready`, `merged`, `all` |
 | `--topic`                | `-T`  | Filter by repo topic via plugin                             |
 | `--created`              | `-c`  | Filter by creation date                                     |
-| `--drift`                | `-d`  | Filter by gap between creation and last update              |
+| `--drift`                |       | Filter by gap between creation and last update              |
 | `--updated`              | `-u`  | Filter by last updated date                                 |
 | `--merged`               | `-m`  | Filter by merged date                                       |
 | `--archived`             |       | Include archived repos                                      |
@@ -144,6 +144,7 @@ For flags that accept a GitHub user, `copilot` is an alias for `copilot-pull-req
 | Flag                     | Short | Description                                  |
 | ------------------------ | ----- | -------------------------------------------- |
 | `--interactive`          | `-i`  | Launch the full-screen TUI browser           |
+| `--diff`                 | `-d`  | Open matching PRs directly in diff view      |
 | `--interval`             |       | Override auto-refresh interval for TUI/watch |
 | `--approve`              |       | Approve each PR                              |
 | `--close`                |       | Close each PR                                |
@@ -201,6 +202,7 @@ For flags that accept a GitHub user, `copilot` is an alias for `copilot-pull-req
 ## TUI
 
 - `prl -i`: browse PRs and diffs. `?`: all shortcuts.
+- `prl -d` opens the first matching diff. Use Left and Right to browse the results. When you name PRs on the command line, the diffs open in the order you give them. Press `Esc` or `q` to close the diff and exit prl. Use `prl -di` to return to the list when you close the diff.
 - `Shift+O`: filters and stack visibility.
 - `f/F`: status presets. `t/T`: time ranges. `Ctrl+X`: clear both.
 - Left/Right or click a stack header: collapse/expand stacks.

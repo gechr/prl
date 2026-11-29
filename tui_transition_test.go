@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,111 @@ import (
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/stretchr/testify/require"
 )
+
+func TestStartInDiff(t *testing.T) {
+	first, hidden, last := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
+	for _, interactive := range []bool{false, true} {
+		m := approvalTestModel("", first, hidden, last)
+		m.cli.Diff, m.cli.Interactive = true, interactive
+		m.filterHidden = prKeys{makePRKey(hidden): true}
+		require.True(t, m.startInDiff())
+		require.Equal(t, tuiViewDiff, m.view)
+		require.Equal(t, makePRKey(first), m.diffAwaitKey)
+		require.Equal(t, []prKey{makePRKey(last)}, m.diffQueue)
+		require.Empty(t, m.selected)
+		_, _, pending := strings.Cut(ansi.Strip(m.View().Content), "Diffing "+first.Ref())
+		require.True(t, pending)
+
+		loading, _ := pressKey(t, m, "q")
+		require.Equal(t, !interactive, loading.quitting)
+		if interactive {
+			require.Equal(t, tuiViewList, loading.view)
+			require.False(t, loading.diffLoading)
+		}
+
+		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first), diff: "+first"})
+		require.Equal(t, makePRKey(first), m.diffKey)
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
+		require.Equal(t, makePRKey(last), m.diffAwaitKey)
+		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(last), diff: "+last"})
+		require.Equal(t, makePRKey(last), m.diffKey)
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
+		require.Equal(t, !interactive, m.quitting)
+		if interactive {
+			require.Equal(t, tuiViewList, m.view)
+		}
+	}
+	empty := approvalTestModel("")
+	require.False(t, empty.startInDiff())
+	require.Equal(t, tuiViewList, empty.view)
+}
+
+func TestStartInDiffUsesArgumentOrder(t *testing.T) {
+	first, hidden, last := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
+	last.Repository.NameWithOwner = "org/project"
+	last.requestedRef = "org/previous#3"
+	middle := approvalTestPR(4)
+	for _, interactive := range []bool{false, true} {
+		m := approvalTestModel("", first, hidden, cachedPR(last).pullRequest(), middle)
+		m.cli.Diff, m.cli.Interactive = true, interactive
+		m.cli.Query = []string{
+			"https://github.com/org/previous/pull/3",
+			"owner/repo#2,OWNER/Repo#1",
+			"owner/repo#4",
+			"owner/repo#1",
+		}
+		params, err := initialTUISearchQuery(m.cli, &Config{})
+		require.NoError(t, err)
+		if !interactive {
+			m.params = params
+		}
+		m.filterHidden = prKeys{makePRKey(hidden): true}
+
+		require.True(t, m.startInDiff())
+		require.Equal(t, makePRKey(last), m.diffAwaitKey)
+		require.Equal(t, []prKey{makePRKey(first), makePRKey(middle)}, m.diffQueue)
+		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(last), diff: "+last"})
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
+		require.Equal(t, makePRKey(first), m.diffAwaitKey)
+		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first), diff: "+first"})
+		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyLeft})
+		require.Equal(t, makePRKey(last), m.diffKey)
+		require.Equal(t, makePRKey(first), m.rowKeyAt(0))
+	}
+}
+
+func TestStartInDiffSkipsFailedFetches(t *testing.T) {
+	first, last := approvalTestPR(1), approvalTestPR(2)
+	for _, interactive := range []bool{false, true} {
+		m := approvalTestModel("", first, last)
+		m.cli.Diff, m.cli.Interactive = true, interactive
+		require.True(t, m.startInDiff())
+		failure := fmt.Errorf("diff unavailable")
+		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first), err: failure})
+		require.Equal(t, makePRKey(last), m.diffAwaitKey)
+		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(last), err: failure})
+		if interactive {
+			require.Equal(t, tuiViewList, m.view)
+			require.True(t, m.flash.Err)
+		} else {
+			require.True(t, m.quitting)
+			require.ErrorIs(t, m.exitErr, failure)
+		}
+	}
+}
+
+func TestDiffOnlyWaitsForLastApproval(t *testing.T) {
+	pr := approvalTestPR(1)
+	m := diffTestModel(pr)
+	m.cli.Diff = true
+	m, _ = pressKey(t, m, "a")
+	require.True(t, m.quitAfterActions)
+	require.False(t, m.quitting)
+	msg := approvedMsg(makePRKey(pr), nil)
+	msg.navigated = true
+	m, _ = updateModel(t, m, actionDoneMsg{msg: msg})
+	require.True(t, m.quitting)
+}
 
 func TestPRSlideMovesBothPages(t *testing.T) {
 	for _, tc := range []struct {

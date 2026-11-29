@@ -104,7 +104,7 @@ func TestFetchPRsByRef(t *testing.T) {
 			"pr0":{"pullRequest":{"id":"A","number":1,"state":"OPEN","title":"one",
 				"repository":{"name":"repo","nameWithOwner":"org/repo"}}},
 			"pr1":{"pullRequest":{"id":"B","number":7,"state":"MERGED","title":"seven",
-				"repository":{"name":"other","nameWithOwner":"org/other"}}}
+				"repository":{"name":"renamed","nameWithOwner":"org/renamed"}}}
 		}}`), nil
 	})
 	gql, err := api.NewGraphQLClient(api.ClientOptions{
@@ -119,6 +119,7 @@ func TestFetchPRsByRef(t *testing.T) {
 	require.Len(t, prs, 2)
 	require.Equal(t, "org/repo", prs[0].Repository.NameWithOwner)
 	require.Equal(t, 1, prs[0].Number)
+	require.Equal(t, "org/other#7", prs[1].requestedRef)
 	require.Equal(t, valueMerged, prs[1].State)
 	require.Equal(t, 7, prs[1].Number)
 }

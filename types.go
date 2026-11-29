@@ -153,6 +153,7 @@ type PullRequest struct {
 	UpdatedAt      time.Time   `json:"updatedAt"`
 	URL            string      `json:"url"`
 
+	requestedRef    string    // original CLI reference when GitHub redirects a renamed repository
 	statusFetchedAt time.Time // last successful merge/review status read
 	awaitingChecks  bool      // latest status read found no CI state on this head
 	headValidated   bool      // direct head read in this fetch, never persisted

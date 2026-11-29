@@ -76,7 +76,7 @@ func (p *prl) newTableRenderer(
 		// prl default: newest at top -> clib reverse=true.
 		// --reverse flag means oldest at top -> clib reverse=false.
 		// Non-TTY / interactive multi-select: always newest at top.
-		table.WithReverse(cli.Interactive || cli.IsInteractive() || !cli.Reverse || !tty),
+		table.WithReverse(cli.tuiFlag() != "" || cli.IsInteractive() || !cli.Reverse || !tty),
 		table.WithShowIndex(showIndex),
 		table.WithTermWidth(termWidth),
 	}

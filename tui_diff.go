@@ -1,12 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
+	"strings"
 	"time"
 
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	xslices "github.com/gechr/x/slices"
 )
 
 // fetchDiffCmd shares a single outstanding read per PR across review queues.
@@ -50,6 +53,60 @@ func (m *tuiModel) fetchDiffCmd(key prKey) tea.Cmd {
 		}
 		return msg
 	})
+}
+
+// Include folded stack members and use the command-line order for named PRs.
+func (m *tuiModel) startInDiff() bool {
+	var refs []prRef
+	if m.params != nil {
+		refs = m.params.PRRefs
+	} else {
+		// Resumed sessions can open from cached rows before rebuilding the search.
+		refs, _ = parsePRRefs(m.cli.Query)
+	}
+	keys := m.startupDiffKeys(refs)
+	if len(keys) == 0 {
+		return false
+	}
+	m.view = tuiViewDiff
+	m.initCmd = tea.Batch(m.initCmd, m.openDiffQueue(keys))
+	return true
+}
+
+func (m tuiModel) startupDiffKeys(refs []prRef) []prKey {
+	filter := m.displayFilter()
+	byRef := make(map[string]prKey, len(refs))
+	var keys []prKey
+	for i, row := range m.rows {
+		if m.rowHiddenBy(filter, i) {
+			continue
+		}
+		key := makePRKey(row.Item.PR)
+		if len(refs) == 0 {
+			keys = append(keys, key)
+			continue
+		}
+		ref := cmp.Or(row.Item.PR.requestedRef, string(key))
+		byRef[strings.ToLower(ref)] = key
+	}
+	if len(refs) == 0 {
+		return keys
+	}
+	for _, ref := range refs {
+		if key, ok := byRef[strings.ToLower(ref.String())]; ok {
+			keys = append(keys, key)
+		}
+	}
+	return xslices.Unique(keys)
+}
+
+func (m *tuiModel) openDiffQueue(keys []prKey) tea.Cmd {
+	m.clearDiffState()
+	if len(keys) > 1 {
+		m.diffQueue = keys[1:]
+		m.diffQueueTotal = len(keys)
+	}
+	return m.openDiff(keys[0], 0)
 }
 
 // Revisits show the last viewed diff while revalidating it. A speculative
@@ -174,6 +231,10 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	starting := m.view == tuiViewDiff && m.diffKey == ""
+	if starting && pr == nil && msg.err == nil {
+		msg.err = fmt.Errorf("pull request is no longer in the results")
+	}
 	from := m.diffAwaitFrom
 	m.diffLoading = false
 	m.diffAwaitKey, m.diffAwaitFrom = "", 0
@@ -182,6 +243,13 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 		// Skip to next in queue if available.
 		if advanced, nextCmd := advanceDiffQueue(&m, 0); advanced {
 			return m, tea.Batch(flashCmd, nextCmd)
+		}
+		if starting {
+			if !m.cli.diffOnly() {
+				return m, tea.Batch(flashCmd, m.exitDiffView())
+			}
+			m.exitErr = fmt.Errorf("opening diff for %s: %w", msg.key, msg.err)
+			return m, m.quit()
 		}
 		return m, tea.Batch(flashCmd, m.resumeOpenReview())
 	}

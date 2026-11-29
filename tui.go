@@ -437,6 +437,8 @@ type headValidationMsg struct {
 type tuiModel struct {
 	session              *tuiSession
 	quitting             bool
+	quitAfterActions     bool
+	exitErr              error
 	contentRevision      int
 	resumeTimeCutoff     *time.Time
 	resumeRefreshPending bool
@@ -990,6 +992,13 @@ func (m *tuiModel) exitDetailView() tea.Cmd {
 }
 
 func (m *tuiModel) exitDiffView() tea.Cmd {
+	if m.cli.diffOnly() {
+		if m.actionsInFlight > 0 {
+			m.quitAfterActions = true
+			return nil
+		}
+		return m.quit()
+	}
 	m.clearDiffState()
 	m.view = tuiViewList
 	return m.refreshOrReschedule()
@@ -1042,6 +1051,13 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	tm, ok := model.(tuiModel)
 	if !ok {
 		return model, cmd
+	}
+	if _, done := msg.(actionDoneMsg); done && tm.quitAfterActions {
+		if tm.flash.Err {
+			tm.quitAfterActions = false
+		} else if tm.actionsInFlight == 0 {
+			return tm, tm.quit()
+		}
 	}
 	if tm.view == tuiViewList && tm.filterInput.Focused() && tm.flash.Msg != m.flash.Msg {
 		// A flash can take a row from the list while the filter is open.
@@ -1124,7 +1140,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if keyMsg, ok := msg.(tea.KeyMsg); ok &&
 		(keyMsg.String() == key.CtrlC || keyMsg.String() == key.CtrlD) &&
 		!m.filterInput.Focused() {
-		return m.quit()
+		return m, m.quit()
 	}
 
 	if keypress, ok := msg.(tea.KeyPressMsg); ok && m.help != nil {
@@ -1609,6 +1625,9 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 		cmd := styleAccent.Bold(true).Render(hint.Hint)
 		m.showInfo("To also mute notifications, run:\n\n" + cmd)
 	}
+	if m.cli.diffOnly() && (msg.err != nil || hint != nil) {
+		return m, flashCmd
+	}
 	// A completed action may belong to a PR the user has already navigated away from.
 	if m.view == tuiViewDiff && !m.diffLoading && m.diffKey == msg.key {
 		nextCmd := m.advanceOrExitDiff()
@@ -1709,7 +1728,7 @@ func (m tuiModel) updateListView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.detailLoading || m.diffLoading {
 		switch msg.String() {
 		case key.Esc, tuiKeybindQuit:
-			return m.quit()
+			return m, m.quit()
 		default:
 			return m, nil
 		}
@@ -1746,10 +1765,10 @@ func (m tuiModel) updateListView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.dismissedEmpty = true
 			return m, nil
 		}
-		return m.quit()
+		return m, m.quit()
 
 	case tuiKeybindQuit:
-		return m.quit()
+		return m, m.quit()
 
 	case tuiKeybindFilter:
 		cmd := m.filterInput.Focus()
@@ -1944,14 +1963,14 @@ func (m tuiModel) updateListView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m tuiModel) quit() (tea.Model, tea.Cmd) {
+func (m *tuiModel) quit() tea.Cmd {
 	m.quitting = true
 	if m.session != nil {
 		_ = m.session.lock.Close()
 		_ = os.RemoveAll(m.session.dir)
 		m.session = nil
 	}
-	return m, tea.Quit
+	return tea.Quit
 }
 
 func (m tuiModel) View() tea.View {
@@ -2988,6 +3007,13 @@ func (m tuiModel) listHelpPairs() []key.Hint {
 }
 
 func (m tuiModel) diffHelpPairs() []key.Hint {
+	dismiss := key.Hint{Key: tuiKeybindDiff, Desc: tuiHelpDismiss}
+	if m.cli.diffOnly() {
+		dismiss.Desc = tuiHelpQuit
+	}
+	if m.diffLoading && m.diffKey == "" {
+		return []key.Hint{dismiss}
+	}
 	if m.inline != nil {
 		return []key.Hint{{Key: inlinePostKey, Desc: "post"}, {Key: key.Esc, Desc: "keep draft"}}
 	}
@@ -3067,8 +3093,7 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 			pairs = append(pairs, key.Hint{Key: tuiKeybindNext, Desc: tuiHelpNext})
 		}
 	}
-	pairs = append(pairs, key.Hint{Key: tuiKeybindDiff, Desc: tuiHelpDismiss})
-	return pairs
+	return append(pairs, dismiss)
 }
 
 func (m tuiModel) detailHelpPairs() []key.Hint {
@@ -3466,7 +3491,7 @@ func runTui(
 			clog.Debug().Err(cachedErr).Msg("list cache load failed")
 		}
 	}
-	cachedOK := saved != nil || !cachedAt.IsZero()
+	cachedOK := saved != nil || (!cachedAt.IsZero() && (!cli.Diff || len(cachedPRs) > 0))
 
 	var r fetchResult
 	if cachedOK {
@@ -3571,6 +3596,12 @@ func runTui(
 			model.initCmd = model.startRefresh(false)
 		}
 	}
+	// Restoring a session takes precedence, including a deliberate return to the list.
+	startDiff := cli.Diff && (saved == nil || saved.View == tuiViewDiff || cli.diffOnly())
+	if startDiff && model.view == tuiViewList && !model.startInDiff() && cli.diffOnly() {
+		fmt.Fprintln(os.Stderr, "No pull requests found")
+		return nil
+	}
 	var program *tea.Program
 	sw := scrollwheel.New(resolveWheelTarget, func(msg tea.Msg) {
 		if program != nil {
@@ -3585,9 +3616,12 @@ func runTui(
 		tea.WithFPS(tuiRenderFPS),
 		tea.WithFilter(sw.Filter),
 	)
-	_, err = program.Run()
+	final, err := program.Run()
 	if err != nil {
 		return fmt.Errorf("interactive TUI: %w", err)
+	}
+	if m, ok := final.(tuiModel); ok && m.exitErr != nil {
+		return m.exitErr
 	}
 	return errCanceled
 }

@@ -46,6 +46,7 @@ type cachedPullRequest struct {
 	NodeID               string     `json:"nodeId"`
 	Number               int        `json:"number"`
 	Repository           Repository `json:"repository"`
+	RequestedRef         string     `json:"requestedRef,omitempty"`
 	ReviewDecision       string     `json:"reviewDecision"`
 	ReviewDecisionLoaded bool       `json:"reviewDecisionLoaded"`
 	State                string     `json:"state"`
@@ -67,6 +68,7 @@ type listResultCacheIdentity struct {
 }
 
 type listResultCacheSearchIdentity struct {
+	Named      bool   `json:"named,omitempty"`
 	Query      string `json:"query"`
 	Sort       string `json:"sort"`
 	Order      string `json:"order"`
@@ -108,6 +110,7 @@ func cachedPR(pr PullRequest) cachedPullRequest {
 		NodeID:               pr.NodeID,
 		Number:               pr.Number,
 		Repository:           pr.Repository,
+		RequestedRef:         pr.requestedRef,
 		ReviewDecision:       pr.ReviewDecision,
 		ReviewDecisionLoaded: pr.reviewDecisionLoaded,
 		State:                pr.State,
@@ -144,6 +147,7 @@ func (pr cachedPullRequest) pullRequest() PullRequest {
 		Title:                pr.Title,
 		TitleRaw:             pr.TitleRaw,
 		UpdatedAt:            pr.UpdatedAt,
+		requestedRef:         pr.RequestedRef,
 		statusFetchedAt:      pr.StatusFetchedAt,
 		URL:                  pr.URL,
 		automergeLoaded:      pr.AutomergeLoaded,
@@ -258,6 +262,8 @@ func listResultCacheKey(cli *CLI, params *SearchParams) (string, error) {
 		Version: listResultCacheVersion,
 		Auth:    hashString(githubToken()),
 		Search: listResultCacheSearchIdentity{
+			// Older named snapshots lack the original reference for repository redirects.
+			Named:      len(params.PRRefs) > 0,
 			Query:      params.Query,
 			Sort:       params.Sort,
 			Order:      params.Order,
@@ -269,7 +275,7 @@ func listResultCacheKey(cli *CLI, params *SearchParams) (string, error) {
 			ClosedBy:    append([]string(nil), cli.ClosedBy.Values...),
 			Drift:       cli.Drift,
 			Draft:       draft,
-			Interactive: cli.Interactive,
+			Interactive: cli.tuiFlag() != "",
 			MergedBy:    append([]string(nil), cli.MergedBy.Values...),
 			NoBot:       cli.NoBot,
 			Output:      output,

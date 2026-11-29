@@ -12,6 +12,30 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestDiffFlag(t *testing.T) {
+	for _, tc := range []struct {
+		args        []string
+		interactive bool
+	}{
+		{[]string{"-d"}, false},
+		{[]string{"--diff"}, false},
+		{[]string{"-di"}, true},
+		{[]string{"--diff", "--interactive"}, true},
+	} {
+		var cli CLI
+		parser, err := kong.New(&cli)
+		require.NoError(t, err)
+		_, err = parser.Parse(append(tc.args, "--drift", "1d", "query"))
+		require.NoError(t, err)
+		require.True(t, cli.Diff)
+		require.Equal(t, tc.interactive, cli.Interactive)
+		require.Equal(t, "1d", cli.Drift)
+		require.Equal(t, []string{"query"}, cli.Query)
+	}
+	cli := &CLI{Diff: true, Watch: true}
+	require.EqualError(t, cli.Validate(), "--diff and --watch are mutually exclusive")
+}
+
 func TestThemeFlag(t *testing.T) {
 	for _, tc := range []struct {
 		args            []string
@@ -361,7 +385,7 @@ func TestValidate_IntervalRequiresInteractiveOrWatch(t *testing.T) {
 	interval := 30 * time.Second
 	cli := &CLI{Interval: &interval}
 
-	require.EqualError(t, cli.Validate(), "--interval requires --interactive or --watch")
+	require.EqualError(t, cli.Validate(), "--interval requires --diff, --interactive, or --watch")
 }
 
 func TestValidate_IntervalMustBePositive(t *testing.T) {

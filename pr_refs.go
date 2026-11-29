@@ -142,7 +142,11 @@ func fetchPRRefBatch(gql *api.GraphQLClient, refs []prRef) ([]PullRequest, error
 		if repo == nil || repo.PullRequest == nil {
 			return nil, fmt.Errorf("pull request not found: %s", ref)
 		}
-		prs = append(prs, toPullRequestGraphQL(*repo.PullRequest))
+		pr := toPullRequestGraphQL(*repo.PullRequest)
+		if key := ref.String(); !strings.EqualFold(key, string(makePRKey(pr))) {
+			pr.requestedRef = key
+		}
+		prs = append(prs, pr)
 	}
 	return prs, nil
 }
