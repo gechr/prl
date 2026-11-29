@@ -353,10 +353,11 @@ tui:
           URL: {prURL}
       gemini:
         # Optional: override the available model/effort choices.
-        # models: [gemini-4-argon, gemini-3.8-flash, gemini-3.7-flash, gemini-3.6-flash, gemini-3.1-pro]
+        # models: [gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-3.7-flash, gemini-3.6-flash, gemini-3.1-pro]
         # efforts:
         #   Gemini 3.1 Pro: [low, high]
-        #   Gemini Flash and Argon: [low, medium, high]
+        #   Gemini Flash and Carbon: [low, medium, high]
+        #   Gemini Neon and Hydrogen: [low, medium, high, xhigh]
         prompt: |
           Review PR #{prNumber} in {ownerWithRepo}.
 
@@ -442,7 +443,7 @@ authors:
 - `tui.presets.time.filters`: replaces the default time ranges with entries containing `name`, `max_age` and optional `color`. All Time is always available and is the initial selection. Durations use `gechr/x/human.ParseDuration`, supporting `10m`, `1h`, `1d`, `1w`, `30d`, `1y` and compounds such as `1w2d`. The default month is 30 days and year is 365 days. Filtering applies to the loaded results alongside other filters.
 - `tui.filters.time`: initial time range by name, before a saved session takes precedence
 - AI review placeholders: `{prNumber}`, `{repo}`, `{owner}`, `{ownerWithRepo}`, `{prURL}`, `{prRef}`, `{title}`
-- Gemini reviews require the Antigravity CLI (`agy`). Model and effort selections map to its model slugs (for example, `gemini-3.8-flash` with `high` selects `gemini-3.8-flash-high`) and `--effort` flag.
+- Gemini reviews require the Antigravity CLI (`agy`). The default is Gemini 4 Neon with high effort. Model and effort selections map to its model slugs (for example, `gemini-4-neon` with `xhigh` selects `gemini-4-neon-xhigh`) and `--effort` flag.
 
 ## Plugins
 

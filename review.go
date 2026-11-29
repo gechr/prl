@@ -102,12 +102,16 @@ const (
 	geminiReviewEffortLow    = "low"
 	geminiReviewEffortMedium = "medium"
 	geminiReviewEffortHigh   = "high"
+	geminiReviewEffortXHigh  = "xhigh"
 
-	geminiReviewModel31Pro   = "gemini-3.1-pro"
-	geminiReviewModel36Flash = "gemini-3.6-flash"
-	geminiReviewModel37Flash = "gemini-3.7-flash"
-	geminiReviewModel38Flash = "gemini-3.8-flash"
-	geminiReviewModel4Argon  = "gemini-4-argon"
+	geminiReviewModel31Pro     = "gemini-3.1-pro"
+	geminiReviewModel36Flash   = "gemini-3.6-flash"
+	geminiReviewModel37Flash   = "gemini-3.7-flash"
+	geminiReviewModel38Flash   = "gemini-3.8-flash"
+	geminiReviewModel4Argon    = "gemini-4-argon"
+	geminiReviewModel4Neon     = "gemini-4-neon"
+	geminiReviewModel4Carbon   = "gemini-4-carbon"
+	geminiReviewModel4Hydrogen = "gemini-4-hydrogen"
 
 	geminiModelPattern31Pro = "gemini-3.1-pro*"
 	geminiModelPatternAll   = "*"
@@ -164,14 +168,11 @@ var codexReviewConfig = reviewProviderConfig{
 }
 
 var geminiReviewConfig = reviewProviderConfig{
-	models: []filterChoice{
-		{label: geminiReviewModel36Flash, value: geminiReviewModel36Flash},
-		{label: geminiReviewModel37Flash, value: geminiReviewModel37Flash},
-		{label: geminiReviewModel38Flash, value: geminiReviewModel38Flash},
-		{label: geminiReviewModel31Pro, value: geminiReviewModel31Pro},
-		{label: geminiReviewModel4Argon, value: geminiReviewModel4Argon},
-	},
-	defaultModel: geminiReviewModel31Pro,
+	models: reviewChoices([]string{
+		geminiReviewModel4Neon, geminiReviewModel4Carbon, geminiReviewModel4Hydrogen,
+		geminiReviewModel37Flash, geminiReviewModel36Flash, geminiReviewModel31Pro,
+	}),
+	defaultModel: geminiReviewModel4Neon,
 }
 
 func reviewConfig(cfg *Config, provider reviewProvider) reviewProviderConfig {
@@ -411,7 +412,20 @@ var codexEffortRules = []reviewEffortRule{
 	},
 }
 
+var geminiExtendedEfforts = reviewChoices([]string{
+	geminiReviewEffortLow,
+	geminiReviewEffortMedium,
+	geminiReviewEffortHigh,
+	geminiReviewEffortXHigh,
+})
+
 var geminiEffortRules = []reviewEffortRule{
+	{pattern: geminiReviewModel4Neon, choices: geminiExtendedEfforts, def: geminiReviewEffortHigh},
+	{
+		pattern: geminiReviewModel4Hydrogen,
+		choices: geminiExtendedEfforts,
+		def:     geminiReviewEffortHigh,
+	},
 	{
 		pattern: geminiModelPattern31Pro,
 		choices: []filterChoice{
@@ -1018,12 +1032,9 @@ func buildClaudeReviewCommand(model, effort, promptExpr string, yolo bool) strin
 // buildGeminiReviewCommand expects promptExpr to be an already shell-safe
 // expression (e.g. "$(/bin/cat /path)"); it must not be further quoted.
 func buildGeminiReviewCommand(model, effort, promptExpr string, yolo bool) string {
-	switch model {
-	case geminiReviewModel31Pro,
-		geminiReviewModel36Flash,
-		geminiReviewModel37Flash,
-		geminiReviewModel38Flash,
-		geminiReviewModel4Argon:
+	// Explicitly configured older models still use their effort-qualified slugs.
+	if isChoiceValue(geminiReviewConfig.models, model) ||
+		model == geminiReviewModel4Argon || model == geminiReviewModel38Flash {
 		model += "-" + effort
 	}
 	return fmt.Sprintf(

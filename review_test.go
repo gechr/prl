@@ -512,11 +512,11 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{provider: reviewProviderGemini, model: geminiReviewModel31Pro},
+		reviewLaunch{provider: reviewProviderGemini},
 	)
 	require.Equal(
 		t,
-		baseCmd+"agy --sandbox --mode plan --model gemini-3.1-pro-high --effort high "+
+		baseCmd+"agy --sandbox --mode plan --model gemini-4-neon-high --effort high "+
 			"--prompt-interactive "+promptExpr+cleanup,
 		cmd,
 	)
@@ -650,6 +650,15 @@ Be thorough but concise.`,
 }
 
 func TestGeminiReviewHasEffortOptions(t *testing.T) {
+	require.Equal(t, geminiReviewModel4Neon, defaultReviewModel(nil, reviewProviderGemini))
+	require.Equal(t, reviewChoices([]string{
+		geminiReviewModel4Neon, geminiReviewModel4Carbon, geminiReviewModel4Hydrogen,
+		geminiReviewModel37Flash, geminiReviewModel36Flash, geminiReviewModel31Pro,
+	}), reviewModelChoices(nil, reviewProviderGemini))
+	for _, model := range []string{geminiReviewModel4Neon, geminiReviewModel4Hydrogen} {
+		require.Equal(t, reviewChoices([]string{"low", "medium", "high", "xhigh"}),
+			reviewEffortChoices(nil, reviewProviderGemini, model))
+	}
 	require.Equal(t, []filterChoice{
 		{label: geminiReviewEffortLow, value: geminiReviewEffortLow},
 		{label: geminiReviewEffortHigh, value: geminiReviewEffortHigh},
@@ -663,7 +672,7 @@ func TestGeminiReviewHasEffortOptions(t *testing.T) {
 			geminiReviewEffortMedium,
 		),
 	)
-	for _, model := range []string{geminiReviewModel36Flash, geminiReviewModel37Flash, geminiReviewModel38Flash, geminiReviewModel4Argon} {
+	for _, model := range []string{geminiReviewModel36Flash, geminiReviewModel37Flash, geminiReviewModel4Carbon} {
 		require.Equal(t, []filterChoice{
 			{label: geminiReviewEffortLow, value: geminiReviewEffortLow},
 			{label: geminiReviewEffortMedium, value: geminiReviewEffortMedium},
@@ -773,7 +782,8 @@ func TestBuildAIReviewCommandUsesConfiguredFallbackChoices(t *testing.T) {
 }
 
 func TestBuildAIReviewCommandUsesAntigravity(t *testing.T) {
-	for _, model := range []string{geminiReviewModel31Pro, geminiReviewModel36Flash, geminiReviewModel37Flash, geminiReviewModel38Flash, geminiReviewModel4Argon} {
+	for _, modelChoice := range reviewModelChoices(nil, reviewProviderGemini) {
+		model := modelChoice.value
 		t.Run(model, func(t *testing.T) {
 			for _, choice := range reviewEffortChoices(nil, reviewProviderGemini, model) {
 				t.Run(choice.value, func(t *testing.T) {
@@ -790,6 +800,18 @@ func TestBuildAIReviewCommandUsesAntigravity(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestGeminiCustomModelSlugs(t *testing.T) {
+	for _, tc := range []struct{ model, slug string }{
+		{geminiReviewModel4Argon, "gemini-4-argon-high"},
+		{geminiReviewModel38Flash, "gemini-3.8-flash-high"},
+		{"custom-model", "custom-model"},
+	} {
+		require.Equal(t, "agy --sandbox --mode plan --model "+tc.slug+
+			" --effort high --prompt-interactive review",
+			buildGeminiReviewCommand(tc.model, "high", "review", false))
 	}
 }
 
