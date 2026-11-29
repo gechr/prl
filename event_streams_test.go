@@ -629,6 +629,9 @@ func testEventStreams(createStatus int) *eventStreams {
 				if req.Method == http.MethodPost {
 					return jsonResponse(req, createStatus, `{"id":"one"}`), nil
 				}
+				if req.Method == http.MethodDelete {
+					return jsonResponse(req, http.StatusNoContent, ""), nil
+				}
 				resp := jsonResponse(req, http.StatusOK, "event: "+eventCheckSuite+"\ndata: {}\n\n")
 				resp.Header.Set("Content-Type", "text/event-stream")
 				return resp, nil
@@ -793,6 +796,11 @@ func TestEventStreamIdleReconnectAndCancellation(t *testing.T) {
 			CreateSubscriptionFunc: func(context.Context, string, []string) (*client.Subscription, bool, error) {
 				return &client.Subscription{ID: "one"}, true, nil
 			},
+			DeleteSubscriptionFunc: func(ctx context.Context, id string) error {
+				require.NoError(t, ctx.Err())
+				require.Equal(t, "one", id)
+				return nil
+			},
 			OpenStreamFunc: func(ctx context.Context, _ string) (io.ReadCloser, error) {
 				opens++
 				r, w := io.Pipe()
@@ -824,6 +832,7 @@ func TestEventStreamIdleReconnectAndCancellation(t *testing.T) {
 		)
 		require.ErrorIs(t, err, context.Canceled)
 		require.Len(t, mock.CreateSubscriptionCalls(), 1)
+		require.Len(t, mock.DeleteSubscriptionCalls(), 1)
 		require.Equal(t, 2, opens)
 		require.GreaterOrEqual(t, time.Since(start), 105*time.Second)
 		require.Less(t, time.Since(start), 107*time.Second)

@@ -13,6 +13,7 @@ import (
 	cliapi "github.com/cli/cli/v2/api"
 	"github.com/cli/cli/v2/pkg/cmd/event/client"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/clog"
 	"github.com/gechr/prl/internal/eventstream"
 )
 
@@ -24,7 +25,58 @@ func newEventClient() (client.EventClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	return client.NewEventClient(httpClient, "github.com"), nil
+	return &githubEventClient{
+		EventClient: client.NewEventClient(httpClient, githubHost),
+		api:         cliapi.NewClientFromHTTP(httpClient),
+	}, nil
+}
+
+type githubEventClient struct {
+	client.EventClient
+
+	api *cliapi.Client
+}
+
+// The CLI client's DeleteSubscription currently drops ctx. Pass the cleanup
+// deadline through to the HTTP request so detaching cannot hang shutdown.
+func (c *githubEventClient) DeleteSubscription(ctx context.Context, id string) error {
+	if id == "" || id == "." || id == ".." {
+		return errors.New("invalid event subscription ID")
+	}
+	resp, err := c.api.RequestWithContext(ctx, githubHost, http.MethodDelete,
+		"event-subscriptions/"+url.PathEscape(id), nil, cliapi.WithoutFollowingRedirects())
+	if err != nil {
+		if e, ok := errors.AsType[cliapi.HTTPError](
+			err,
+		); ok &&
+			e.StatusCode == http.StatusNotFound {
+			return nil
+		}
+		return err
+	}
+	return resp.Body.Close()
+}
+
+const eventCleanupTimeout = 5 * time.Second
+
+type eventSubscription struct {
+	id    string
+	owned bool
+}
+
+func (sub eventSubscription) release(ctx context.Context, c client.EventClient) {
+	if !sub.owned {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), eventCleanupTimeout)
+	defer cancel()
+	if err := c.DeleteSubscription(
+		ctx,
+		sub.id,
+	); err != nil &&
+		!errors.Is(err, client.ErrSubscriptionNotFound) {
+		clog.Warn().Err(err).Msg("Could not delete GitHub event subscription")
+	}
 }
 
 func (s *eventStreams) listenPREvents(
@@ -36,23 +88,32 @@ func (s *eventStreams) listenPREvents(
 	if err != nil {
 		return err
 	}
-	id, err := s.subscribePREvents(ctx, c, resource)
+	sub, err := s.subscribePREvents(ctx, c, resource)
 	if err != nil {
 		return err
 	}
+	defer func() { sub.release(ctx, c) }()
+
 	var renewed bool
 	backoff := eventBackoff(time.Second)
 	for ctx.Err() == nil {
-		delivered, streamErr := followSubscription(ctx, c, id, notify)
+		delivered, streamErr := followSubscription(ctx, c, sub.id, notify)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if delivered {
 			backoff = eventBackoff(time.Second)
+			renewed = false
 		}
-		missing := errors.Is(streamErr, client.ErrSubscriptionNotFound)
-		if missing && !renewed || errors.Is(streamErr, errRenewSubscription) {
-			id, err = s.subscribePREvents(ctx, c, resource)
+		// Another session may own and delete the same idempotent subscription.
+		missing := errors.Is(streamErr, client.ErrSubscriptionNotFound) ||
+			errors.Is(streamErr, errSubscriptionDeleted)
+		ended := errors.Is(streamErr, errRenewSubscription)
+		if missing || ended || errors.Is(streamErr, errSubscriptionEnded) {
+			sub.owned = false // the server has already retired this ID
+		}
+		if missing && !renewed || ended {
+			sub, err = s.subscribePREvents(ctx, c, resource)
 			if err != nil {
 				return err
 			}
@@ -75,21 +136,35 @@ func (s *eventStreams) subscribePREvents(
 	ctx context.Context,
 	c client.EventClient,
 	resource string,
-) (string, error) {
+) (eventSubscription, error) {
 	backoff := eventBackoff(time.Second)
 	for ctx.Err() == nil {
-		sub, _, err := c.CreateSubscription(ctx, resource, s.eventTypes)
-		if err == nil {
-			if sub.ID == "" {
-				return "", errors.New("GitHub returned an empty event subscription ID")
+		// A canceled POST can still create a subscription on GitHub. Give an
+		// outstanding creation a bounded chance to return the ID for cleanup.
+		requestCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		stop := context.AfterFunc(ctx, func() {
+			select {
+			case <-requestCtx.Done():
+			case <-time.After(eventCleanupTimeout):
+				cancel()
 			}
-			return sub.ID, nil
+		})
+		sub, created, err := c.CreateSubscription(requestCtx, resource, s.eventTypes)
+		stop()
+		cancel()
+		if err == nil {
+			if sub == nil || sub.ID == "" {
+				return eventSubscription{}, errors.New(
+					"GitHub returned an empty event subscription ID",
+				)
+			}
+			return eventSubscription{id: sub.ID, owned: created}, nil
 		}
 		if err = backoff.wait(ctx, err); err != nil {
-			return "", err
+			return eventSubscription{}, err
 		}
 	}
-	return "", ctx.Err()
+	return eventSubscription{}, ctx.Err()
 }
 
 type eventBackoff time.Duration
@@ -122,7 +197,11 @@ func (b *eventBackoff) wait(ctx context.Context, err error) error {
 	}
 }
 
-var errRenewSubscription = errors.New("event subscription needs renewal")
+var (
+	errRenewSubscription   = errors.New("event subscription needs renewal")
+	errSubscriptionEnded   = errors.New("GitHub ended the event subscription")
+	errSubscriptionDeleted = fmt.Errorf("%w (deleted)", errSubscriptionEnded)
+)
 
 func followSubscription(
 	ctx context.Context,
@@ -182,8 +261,10 @@ func streamEndError(data string) error {
 		return errors.New("GitHub returned an unknown event stream outcome")
 	}
 	switch end.Reason {
-	case "deleted", "access_revoked":
-		return fmt.Errorf("GitHub ended the event subscription (%s)", end.Reason)
+	case "deleted":
+		return errSubscriptionDeleted
+	case "access_revoked":
+		return fmt.Errorf("%w (%s)", errSubscriptionEnded, end.Reason)
 	default:
 		// The reason is optional. Create a subscription to continue following the resource.
 		return errRenewSubscription

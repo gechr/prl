@@ -64,6 +64,7 @@ type eventStreams struct {
 	eventTypes []string
 	client     func() (client.EventClient, error)
 	listeners  map[prKey]context.CancelFunc // owned by the watch or TUI loop
+	lastWorker map[prKey]chan struct{}
 	workers    sync.WaitGroup
 	stopped    chan struct{}
 	wake       chan struct{}
@@ -87,6 +88,7 @@ func newEventStreams(
 		eventTypes: eventTypes,
 		client:     getClient,
 		listeners:  make(map[prKey]context.CancelFunc),
+		lastWorker: make(map[prKey]chan struct{}),
 		stopped:    make(chan struct{}),
 		wake:       make(chan struct{}, 1),
 		failed:     make(chan struct{}, 1),
@@ -136,13 +138,32 @@ func (s *eventStreams) detachHidden(wanted eventTargets) {
 }
 
 func (s *eventStreams) attach(wanted eventTargets) {
+	for key, done := range s.lastWorker {
+		select {
+		case <-done:
+			delete(s.lastWorker, key)
+		default:
+		}
+	}
 	for key, url := range wanted {
 		if _, listening := s.listeners[key]; listening {
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		s.listeners[key] = cancel
+		previous := s.lastWorker[key]
+		done := make(chan struct{})
+		s.lastWorker[key] = done
 		s.workers.Go(func() {
+			defer close(done)
+			// Reusing a subscription while its previous worker is deleting it
+			// would leave the new stream attached to a retired ID.
+			if previous != nil {
+				<-previous
+			}
+			if ctx.Err() != nil {
+				return
+			}
 			err := s.listenPREvents(ctx, url, func(scope prEventScope) {
 				s.queue(ctx, key, scope)
 			})
