@@ -63,7 +63,7 @@ func (c *commentSelection) lines() LineRange {
 	if c.start.Line == 0 || c.end.Line == 0 {
 		return LineRange{}
 	}
-	if c.start.row > c.end.row {
+	if c.start.id > c.end.id {
 		return LineRange{Start: c.end.Anchor, End: c.start.Anchor}
 	}
 	return LineRange{Start: c.start.Anchor, End: c.end.Anchor}
@@ -135,6 +135,40 @@ func (v *View) lineAtRow(row int, right, oldContext bool) commentLine {
 		id:     c.ID,
 		row:    p.starts[pos.Line],
 		right:  right && v.Split,
+	}
+}
+
+// A context line can carry its old coordinate in a unified projection.
+func (v *View) locate(a Anchor) (*pane, int) {
+	if a.Line == 0 {
+		return nil, 0
+	}
+	p := &v.left
+	if v.Split && !a.Old {
+		p = &v.right
+	}
+	for i, c := range p.cells {
+		if c.Anchor == a || (a.Old && c.Path == a.Path && c.oldLine == a.Line) {
+			return p, i
+		}
+	}
+	return nil, 0
+}
+
+func (v *View) restoreComment(c commentSelection) {
+	if !v.options.Commentable || (!c.keyboard && !c.drag) {
+		return
+	}
+	restore := func(a Anchor) commentLine {
+		if p, i := v.locate(a); p != nil {
+			return v.lineAtRow(p.starts[i], p == &v.right, a.Old)
+		}
+		return commentLine{}
+	}
+	c.start, c.end = restore(c.start.Anchor), restore(c.end.Anchor)
+	if c.start.Line != 0 {
+		c.hover = c.end
+		v.comment = c
 	}
 }
 
@@ -271,6 +305,12 @@ func (v *View) MoveComment(step int, extend, swap bool) int {
 			right = !right
 		}
 		next := v.lineAtRow(row, right, extend && at.Old)
+		if v.Split && step != 0 && !extend && next.Line == 0 {
+			other := v.lineAtRow(row, !right, false)
+			if other.row != at.row {
+				next = other
+			}
+		}
 		if next.Line != 0 && next.Anchor != at.Anchor {
 			if extend {
 				if !c.extend(next, v.Split) {

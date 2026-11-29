@@ -13,6 +13,7 @@ import (
 	"getsteep.dev/steep"
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
+	"github.com/gechr/prl/internal/diff"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -497,5 +498,39 @@ func TestNativeDiffEmptyPaneBackground(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestInlineSelectionSurvivesThreadRefresh(t *testing.T) {
+	for _, grapheme := range []bool{false, true} {
+		m := inlineDiffModel(t, 170, themeLight, nil)
+		if grapheme {
+			m.p = m.p.withGraphemeWidth()
+			m.syncDiffView()
+		}
+		view := m.diffView.projection
+		require.True(t, view.SelectLine(0, 10))
+		view.MoveComment(1, true, false)
+		selection := view.SelectedRange()
+		require.Equal(t, 2, selection.End.Line)
+		head := m.diffCache[m.diffKey].headSHA
+		m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {loading: true}}
+		m.receiveThreads(inlineThreadsMsg{
+			key:           m.diffKey,
+			requestedHead: head,
+			head:          head,
+			threads: []diff.Thread{
+				{ID: "conversation", Range: diff.LineRange{End: selection.Start}},
+			},
+		})
+		require.True(t, m.diffView.projection.KeyboardComment())
+		require.Equal(t, selection, m.diffView.projection.SelectedRange())
+		m.applyWindowSize(80, 24)
+		require.False(t, m.diffView.projection.Split)
+		require.Equal(t, selection, m.diffView.projection.SelectedRange())
+		_, handled := m.inlineDiffKey(tea.KeyPressMsg{Code: tea.KeyEnter})
+		require.True(t, handled)
+		require.NotNil(t, m.inline)
+		require.Equal(t, selection, m.inline.target.lines)
 	}
 }

@@ -416,6 +416,7 @@ func (p *pane) at(row int) bloom.ViewportPos {
 
 // Reflow keeps the source at the top when paired and sequential rows change places.
 func (v *View) Reflow(old *View, pos bloom.ViewportPos) bloom.ViewportPos {
+	v.restoreComment(old.comment)
 	v.column = min(old.column, max(v.left.maxColumn(), v.right.maxColumn()))
 	if pos.Line >= len(old.left.cells) {
 		return bloom.ViewportEnd
@@ -434,6 +435,17 @@ func (v *View) Reflow(old *View, pos bloom.ViewportPos) bloom.ViewportPos {
 			return v.left.at(target)
 		}
 	}
+	// A split pane may show padding while its peer is still wrapping. Anchor
+	// to the first source character visible on that row in the populated pane.
+	p := &old.left
+	if old.Split && p.cells[pos.Line].Line == 0 {
+		p = &old.right
+	}
+	src := p.geometry.PosAt(image.Pt(0, row))
+	if target, i := v.locate(p.cells[src.Line].Anchor); target != nil {
+		cell, _ := target.geometry.CellOf(bloom.Pos{Line: i, Col: src.Col})
+		return v.left.at(cell.Y)
+	}
 	id := old.left.cells[pos.Line].ID
 	for i, c := range v.left.cells {
 		if c.ID == id {
@@ -447,7 +459,7 @@ func (v *View) Reflow(old *View, pos bloom.ViewportPos) bloom.ViewportPos {
 			}
 		}
 	}
-	return v.left.at(old.left.visual(pos))
+	return v.left.at(row)
 }
 
 // AnchorAt maps a terminal cell to a GitHub review line in either layout.
