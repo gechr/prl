@@ -358,10 +358,9 @@ tui:
       gemini:
         # Optional: override the available model/effort choices.
         # models: [gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-3.7-flash, gemini-3.6-flash, gemini-3.1-pro]
-        # efforts:
-        #   Gemini 3.1 Pro: [low, high]
-        #   Gemini Flash and Carbon: [low, medium, high]
-        #   Gemini Neon and Hydrogen: [low, medium, high, xhigh]
+        # efforts: [low, high] # Applies to all configured models.
+        # The built-in choices also include medium for Flash, Carbon, Neon, and Hydrogen,
+        # and xhigh for Neon and Hydrogen.
         prompt: |
           Review PR #{prNumber} in {ownerWithRepo}.
 
