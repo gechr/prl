@@ -136,7 +136,8 @@ func (m *tuiModel) handleDetailFetched(msg detailFetchedMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if msg.detail.MergeStatus != nil && *msg.detail.MergeStatus != msg.mergeStatus {
+	if m.rows[idx].Item.PR.State == valueOpen && msg.detail.MergeStatus != nil &&
+		*msg.detail.MergeStatus != msg.mergeStatus {
 		m.applyDetailMergeStatus(msg.key, msg.detail.MergeStatus)
 		msg.mergeStatus = *msg.detail.MergeStatus
 		idx = m.resolveIndex(msg.key, idx)

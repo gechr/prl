@@ -205,6 +205,22 @@ func (s *eventStreams) enqueue(key prKey, scope prEventScope) {
 	s.pending[key] |= scope
 }
 
+// Retry a failed watch read alongside any events received while it was in flight.
+func (s *eventStreams) retryRead(changed prEvents, err error) time.Time {
+	delay := eventReadRetryDelay(err)
+	if len(changed) == 0 || delay == 0 {
+		return time.Time{}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, scope := range changed {
+		if _, active := s.listeners[key]; active {
+			s.enqueue(key, scope)
+		}
+	}
+	return time.Now().Add(delay)
+}
+
 // takeChanges coalesces bursts and ignores events from PRs that left the list.
 func (s *eventStreams) takeChanges() prEvents {
 	if s == nil {

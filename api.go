@@ -436,17 +436,14 @@ func (a *ActionRunner) aggregateApproved(pr PullRequest) bool {
 	return pr.reviewDecisionLoaded && pr.ReviewDecision == valueReviewApproved
 }
 
-// fetchPRStatus re-reads a single PR's merge status, review decision and
-// viewer approval.
+// fetchPRStatus also checks lifecycle state when a cached review is reopened.
 func fetchPRStatus(gql *api.GraphQLClient, pr PullRequest) (PullRequest, error) {
 	if gql == nil || pr.NodeID == "" {
 		return pr, fmt.Errorf("GraphQL client unavailable")
 	}
 	snapshot := []PullRequest{pr}
-	_, err := hydrateListMetadata(gql, snapshot, listMetadataRequest{
-		mergeStatus:    true,
-		viewerApproval: true,
-	})
+	err := refreshEventFields(gql, snapshot, prEvents{makePRKey(pr): eventStatusAndReviews},
+		listMetadataRequest{automerge: true, mergeStatus: true, viewerApproval: true})
 	return snapshot[0], err
 }
 

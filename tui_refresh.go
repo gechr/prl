@@ -134,11 +134,24 @@ func (m *tuiModel) refreshChangedPRs() tea.Cmd {
 	}
 }
 
+func (m *tuiModel) requeueEvents(events prEvents) {
+	if m.pendingEvents == nil {
+		m.pendingEvents = make(prEvents)
+	}
+	for key, scope := range events {
+		m.pendingEvents[key] |= scope
+	}
+}
+
 func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 	m.changedRefreshInFlight = false
+	m.readingEvents = nil
 	if msg.queryGen != m.queryGen {
 		if msg.events != nil {
-			return nil // the newer list query supersedes this read
+			// The newer search may fail or use cached metadata. Reconcile the
+			// affected rows that are still present once it finishes.
+			m.requeueEvents(msg.events)
+			return nil
 		}
 		// Options or another list query changed while this read was running.
 		for key := range msg.gens {
@@ -147,6 +160,10 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		return nil
 	}
 	if msg.err != nil {
+		if delay := eventReadRetryDelay(msg.err); msg.events != nil && delay > 0 {
+			m.requeueEvents(msg.events)
+			m.nextEventListRead = time.Now().Add(delay)
+		}
 		return tea.Batch(
 			tuiFlashMessage(m, "PR refresh failed: "+msg.err.Error(), true),
 			m.scheduleMembershipCheck(),
@@ -156,6 +173,10 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		key := makePRKey(item.PR)
 		if msg.gens[key] != m.prChangeGen[key] {
 			continue // a later mutation already queued an authoritative read
+		}
+		if msg.events != nil && m.pendingEvents[key] != 0 {
+			m.pendingEvents[key] |= msg.events[key]
+			continue // fetch all affected fields after the newer notification
 		}
 		pr := m.confirmed.get(key)
 		display := m.itemForKey(key)
@@ -178,6 +199,15 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 			automerge:      msg.events != nil,
 		}, newTimelineActors())
 		if msg.events != nil {
+			if msg.events[key]&eventReviews != 0 && item.PR.viewerApprovalLoaded {
+				if m.diffStatus == nil {
+					m.diffStatus = make(map[prKey]reviewStamp)
+				}
+				m.diffStatus[key] = reviewStamp{
+					reviewVersion: m.reviewVersion(display.PR),
+					fetchedAt:     time.Now(),
+				}
+			}
 			m.eventStreams.followUpHead(item.PR, msg.events[key])
 		}
 	}
@@ -265,21 +295,18 @@ func (m *tuiModel) invalidateDiffHead(key prKey) {
 	m.diffHeadGen[key]++
 }
 
-// Invalidate review content as events arrive. The list still reconciles its
-// rows after review, coalescing all pending scopes for each PR.
+// Invalidate review content as events arrive. Reconcile the visible review
+// first and keep other rows queued until the list is visible.
 func (m *tuiModel) queueReviewEvents() tea.Cmd {
 	changed := m.eventStreams.takeChanges()
 	if len(changed) == 0 {
 		return nil
 	}
-	if m.pendingEvents == nil {
-		m.pendingEvents = make(prEvents)
-	}
+	m.requeueEvents(changed)
 	if m.prEventGen == nil {
 		m.prEventGen = make(map[prKey]int)
 	}
 	for key, scope := range changed {
-		m.pendingEvents[key] |= scope
 		m.prEventGen[key]++
 		if scope&eventReviews != 0 {
 			m.invalidateThreads(key)
@@ -292,6 +319,10 @@ func (m *tuiModel) queueReviewEvents() tea.Cmd {
 		return m.refreshOpenReview()
 	}
 	return nil
+}
+
+func (m tuiModel) eventReadPending(key prKey) bool {
+	return m.pendingEvents[key] != 0 || m.readingEvents[key] != 0
 }
 
 // Disk snapshots have no live cache entry until the first successful read.
@@ -325,6 +356,9 @@ func (m *tuiModel) resumeOpenReview() tea.Cmd {
 func (m *tuiModel) refreshOpenReview() tea.Cmd {
 	switch m.view {
 	case tuiViewDetail:
+		if m.gql != nil && m.eventReadPending(m.detailKey) {
+			return nil
+		}
 		pr := m.prForKey(m.detailKey)
 		cached, ok := m.detailCache[m.detailKey]
 		if pr != nil && (!ok || !m.reviewFresh(*pr, cached.reviewStamp)) {
@@ -348,8 +382,19 @@ type eventListReadTickMsg struct{}
 // Fetch the status fields of notified PRs from their confirmed rows. The list
 // query and local actions have priority over stream reads.
 func (m *tuiModel) refreshFromEvents() tea.Cmd {
-	if len(m.pendingEvents) == 0 || m.view != tuiViewList || m.refreshing ||
-		m.changedRefreshInFlight || m.actionsInFlight > 0 || m.gql == nil {
+	if len(m.pendingEvents) == 0 || m.refreshing || m.changedRefreshInFlight ||
+		m.actionsInFlight > 0 || m.gql == nil {
+		return nil
+	}
+	var reviewKey prKey
+	switch m.view {
+	case tuiViewDiff:
+		reviewKey = m.diffKey
+	case tuiViewDetail:
+		reviewKey = m.detailKey
+	case tuiViewList:
+	}
+	if m.view != tuiViewList && m.pendingEvents[reviewKey] == 0 {
 		return nil
 	}
 	// Event delivery can precede a list read by the entire time spent in review.
@@ -361,7 +406,14 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 		return scheduleTick(delay, eventListReadTickMsg{})
 	}
 	changed := m.pendingEvents
-	m.pendingEvents = nil
+	if m.view == tuiViewList {
+		m.pendingEvents = nil
+	} else {
+		// Review actions also need the viewer's latest approval. Fetch it in
+		// the same query as lifecycle state for the open review.
+		changed = prEvents{reviewKey: m.pendingEvents[reviewKey] | eventReviews}
+		delete(m.pendingEvents, reviewKey)
+	}
 	gens := make(map[prKey]int, len(changed))
 	for key := range changed {
 		gens[key] = m.prChangeGen[key]
@@ -371,6 +423,7 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 		return nil
 	}
 	m.changedRefreshInFlight = true
+	m.readingEvents = changed
 	m.nextEventListRead = time.Now().Add(watchMinInterval)
 	gql, resolver := m.gql, m.resolver
 	owner := singleOwner(m.cli.Owner.Values)

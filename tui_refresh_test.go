@@ -276,6 +276,26 @@ func TestMutationPreservesInitialLoadWithAutoRefreshDisabled(t *testing.T) {
 	require.True(t, m.changedPRs[key])
 }
 
+func TestSupersededQueryRetainsEventScopes(t *testing.T) {
+	pr := approvalTestPR(1)
+	key := makePRKey(pr)
+	m := approvalTestModel("", pr)
+	m.queryGen++
+	m.pendingEvents = prEvents{key: eventReviews}
+	m.applyChangedPRs(changedPRsMsg{events: prEvents{key: eventStatus | eventNewHead}})
+	require.Equal(t, prEvents{key: eventStatusAndReviews | eventNewHead}, m.pendingEvents)
+}
+
+func TestDiffStatusPreservesConfirmedLifecycleAction(t *testing.T) {
+	pr := approvalTestPR(1)
+	m := approvalTestModel("", pr)
+	key := makePRKey(pr)
+	m.applyActionState(key, tuiActionMarkedDraft)
+	m.applyPRStatus(prStatusMsg{key: key, pr: pr})
+	require.True(t, m.prForKey(key).IsDraft)
+	require.False(t, m.isApprovable(*m.prForKey(key)))
+}
+
 func TestStatusReplyBeforeMutationCannotOverwriteChangedPR(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1))
 	key := m.rowKeyAt(0)
@@ -338,6 +358,7 @@ func TestStatusEventKeepsConfirmedApprovalAndHiddenRows(t *testing.T) {
 	)
 	require.True(t, m.confirmed.get(key).viewerApproved)
 	require.True(t, m.items[0].PR.viewerApproved)
+	require.NotContains(t, m.diffStatus, key)
 	require.True(t, m.filterHidden[key])
 	require.True(t, m.filterHidden[other])
 }

@@ -261,7 +261,7 @@ func (m *tuiModel) approvalFlash(msg actionMsg) tea.Cmd {
 // statusCmd re-fetches the status of the PR shown in the diff view.
 func (m *tuiModel) statusCmd(key prKey) tea.Cmd {
 	pr := m.prForKey(key)
-	if pr == nil || m.gql == nil {
+	if pr == nil || m.gql == nil || m.eventReadPending(key) {
 		return nil
 	}
 	if stamp, ok := m.diffStatus[key]; ok && m.reviewFresh(*pr, stamp) {
@@ -317,14 +317,19 @@ func (m *tuiModel) applyPRStatus(msg prStatusMsg) {
 	fresh := msg.pr
 	m.updateConfirmed(msg.key, func(pr *PullRequest) {
 		if fresh.reviewDecisionLoaded {
+			pr.State = fresh.State
+			pr.IsDraft = fresh.IsDraft
+			pr.UpdatedAt = fresh.UpdatedAt
+			pr.Automerge = fresh.Automerge
+			pr.automergeLoaded = fresh.automergeLoaded
+			pr.awaitingChecks = fresh.awaitingChecks
+			pr.headValidated = fresh.headValidated
 			pr.statusFetchedAt = fresh.statusFetchedAt
 			pr.MergeStatus = fresh.MergeStatus
 			pr.behind = fresh.behind
 			pr.ReviewDecision = fresh.ReviewDecision
 			pr.reviewDecisionLoaded = true
-			if fresh.HeadSHA != "" {
-				pr.HeadSHA = fresh.HeadSHA
-			}
+			pr.HeadSHA = fresh.HeadSHA
 		}
 		if fresh.viewerApprovalLoaded && viewerCurrent {
 			pr.viewerApproved = fresh.viewerApproved
@@ -332,6 +337,7 @@ func (m *tuiModel) applyPRStatus(msg prStatusMsg) {
 			pr.viewerIsAuthor = fresh.viewerIsAuthor
 		}
 	})
+	m.reconcilePendingActions(false)
 	if !msg.stamp.fetchedAt.IsZero() {
 		m.diffStatus[msg.key] = reviewStamp{
 			reviewVersion: m.reviewVersion(*m.prForKey(msg.key)),

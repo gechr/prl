@@ -1,11 +1,51 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"strings"
+	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
 )
+
+// Event notifications have no replay. Retain transiently failed reads until the
+// API can reconcile them, respecting both the read interval and server cooldown.
+func eventReadRetryDelay(err error) time.Duration {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return 0
+	}
+	if e, ok := errors.AsType[*api.HTTPError](err); ok {
+		retryAfter, _ := parseRetryAfter(e.Headers.Get(headerRetryAfter))
+		reset, _ := parseRateLimitReset(e.Headers)
+		switch {
+		case e.StatusCode >= http.StatusInternalServerError,
+			e.StatusCode == http.StatusRequestTimeout, e.StatusCode == http.StatusTooManyRequests,
+			e.StatusCode == http.StatusForbidden && (retryAfter > 0 || reset > 0 || strings.Contains(strings.ToLower(e.Message), "rate limit")):
+			return max(watchMinInterval, retryAfter, reset)
+		}
+		return 0
+	}
+	if e, ok := errors.AsType[*api.GraphQLError](err); ok {
+		for _, item := range e.Errors {
+			switch item.Type {
+			case "INTERNAL", "RATE_LIMITED", "SERVICE_UNAVAILABLE":
+				return refreshCooldownDelay(watchMinInterval)
+			}
+		}
+	}
+	if _, ok := errors.AsType[net.Error](
+		err,
+	); ok || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, io.EOF) {
+		return watchMinInterval
+	}
+	return 0
+}
 
 // eventPRs copies just the rows that can be updated by this batch.
 func eventPRs(previous []PullRequest, changed prEvents) []PullRequest {
@@ -54,7 +94,10 @@ func applyEventState(prs []PullRequest, nodes []listMergeStatusNode) error {
 		pr.reviewDecisionLoaded = true
 		if pr.State != valueOpen {
 			pr.MergeStatus = MergeStatusUnknown
+			pr.awaitingChecks = false
 			pr.behind = false
+			pr.headValidated = node.HeadRefOID != ""
+			pr.statusFetchedAt = time.Now()
 		}
 	}
 	return nil

@@ -1002,12 +1002,20 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 
 	switch msg.String() {
 	case tuiKeybindApprove, tuiKeybindApproveNoConfirm, tuiKeybindMerge, tuiKeybindApproveMerge:
-		if m.reviewOutdated() {
+		if m.reviewOutdated() || m.eventReadPending(key) {
 			refresh := m.refreshOpenReview()
-			return m, tea.Batch(
-				refresh,
-				tuiFlashMessage(&m, "Refreshing PR before review.", false),
-			), true
+			message := "Refreshing PR before review."
+			if delay := time.Until(
+				m.nextEventListRead,
+			); delay > 0 && m.pendingEvents[key] != 0 &&
+				m.readingEvents[key] == 0 {
+				message = fmt.Sprintf(
+					"Waiting %s before refreshing this PR.",
+					max(time.Second, delay.Round(time.Second)),
+				)
+			}
+			flash := tuiFlashMessage(&m, message, false)
+			return m, tea.Batch(refresh, flash), true
 		}
 	case tuiKeybindOpen:
 		if err := openBrowser(ctx.pr.URL); err != nil {

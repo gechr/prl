@@ -162,6 +162,140 @@ func TestTUIEventClearsConflictWithPollingOff(t *testing.T) {
 	require.Nil(t, cmd)
 }
 
+func TestEventReadRetriesWithPollingOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pr := approvalTestPR(1)
+		key := makePRKey(pr)
+		m := approvalTestModel("", pr)
+		m.eventStreams = newEventStreams(true, pullRequestEvents, nil)
+		defer m.eventStreams.close()
+		m.eventStreams.listeners[key] = func() {}
+		gql, err := api.NewGraphQLClient(api.ClientOptions{
+			Host: "github.com", AuthToken: t.Name(),
+			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				resp := jsonResponse(req, http.StatusServiceUnavailable, `{"message":"busy"}`)
+				resp.Header.Set(headerRetryAfter, "30")
+				return resp, nil
+			}),
+		})
+		require.NoError(t, err)
+		m.gql = gql
+		m.pendingEvents = prEvents{key: eventStatus | eventNewHead}
+		first := m.refreshFromEvents()
+		require.NotNil(t, first)
+		m.pendingEvents = prEvents{key: eventReviews}
+		result, ok := first().(changedPRsMsg)
+		require.True(t, ok)
+		require.Error(t, result.err)
+		m.applyChangedPRs(result)
+		require.False(t, m.autoRefresh)
+		require.Equal(t, eventStatusAndReviews|eventNewHead, m.pendingEvents[key])
+		review := m
+		review.view, review.diffKey = tuiViewDiff, key
+		review, _ = pressKey(t, review, tuiKeybindApproveNoConfirm)
+		require.Zero(t, review.actionsInFlight)
+		require.Equal(t, "Waiting 30s before refreshing this PR.", review.flash.Msg)
+		wait := m.refreshFromEvents()
+		require.NotNil(t, wait)
+		require.False(t, m.changedRefreshInFlight)
+		require.Nil(t, m.refreshFromEvents())
+		require.IsType(t, eventListReadTickMsg{}, wait())
+		require.Equal(t, time.Now(), m.nextEventListRead)
+
+		m.gql = eventTestClient(t, mergedEventNode, eventStatusAndReviews)
+		retry := m.refreshFromEvents()
+		require.NotNil(t, retry)
+		result, ok = retry().(changedPRsMsg)
+		require.True(t, ok)
+		require.NoError(t, result.err)
+		m.applyChangedPRs(result)
+		require.Equal(t, valueMerged, m.prForKey(key).State)
+		require.Empty(t, m.pendingEvents)
+		require.Empty(t, m.readingEvents)
+		require.Nil(t, m.refreshFromEvents())
+	})
+}
+
+func TestWatchRetriesOnlySubscribedPRs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newEventStreams(true, pullRequestEvents, nil)
+		defer s.close()
+		const key prKey = "active"
+		s.listeners[key] = func() {}
+		s.queue(t.Context(), key, eventReviews)
+		s.wait()
+		before := time.Now()
+		s.pending[key] |= eventStatus
+		changed := s.takeChanges()
+		require.Equal(t, prEvents{key: eventStatusAndReviews}, changed)
+		changed["detached"] = eventStatus
+		retry := s.retryRead(changed, &api.HTTPError{StatusCode: http.StatusBadGateway})
+		require.Equal(t, before.Add(watchMinInterval), retry)
+		require.Empty(t, s.takeChanges())
+		s.wait()
+		require.Equal(t, prEvents{key: eventStatusAndReviews}, s.takeChanges())
+		require.Zero(t, s.retryRead(changed, &api.HTTPError{StatusCode: http.StatusForbidden}))
+		require.Empty(t, s.pending)
+	})
+}
+
+func TestEventReconcilesActiveReviewLifecycle(t *testing.T) {
+	for _, view := range []tuiView{tuiViewDiff, tuiViewDetail} {
+		pr := approvalTestPR(1)
+		other := approvalTestPR(2)
+		m := approvalTestModel("", pr, other)
+		key := makePRKey(pr)
+		m.view, m.detailKey, m.diffKey = view, key, key
+		m.eventStreams = newEventStreams(true, pullRequestEvents, nil)
+		m.eventStreams.listeners[key] = func() {}
+		m.pendingEvents = prEvents{key: eventStatus, makePRKey(other): eventStatus}
+		m.gql = eventTestClient(t, mergedEventNode, eventStatusAndReviews)
+		require.True(t, m.eventReadPending(key))
+		read := m.refreshFromEvents()
+		require.NotNil(t, read)
+		require.True(t, m.eventReadPending(key))
+		require.Nil(t, m.statusCmd(key))
+		msg, ok := read().(changedPRsMsg)
+		require.True(t, ok)
+		require.NoError(t, msg.err)
+		m.applyChangedPRs(msg)
+		pr = *m.prForKey(key)
+		require.Equal(t, valueMerged, pr.State)
+		require.False(t, m.isApprovable(pr))
+		ctx, ok := m.actionContextForKey(key)
+		require.True(t, ok)
+		require.False(t, ctx.actionable)
+		require.Equal(t, prEvents{makePRKey(other): eventStatus}, m.pendingEvents)
+		require.Nil(t, m.refreshFromEvents())
+		m.eventStreams.close()
+	}
+}
+
+func TestDiffStatusReadReopensAsDraft(t *testing.T) {
+	pr := approvalTestPR(1)
+	pr.State, pr.MergeStatus = valueClosed, MergeStatusUnknown
+	m := approvalTestModel("", pr)
+	m.gql = eventTestClient(
+		t,
+		`{"id":"PR_node","state":"OPEN","isDraft":true,"updatedAt":"2026-01-03T10:00:00Z","headRefOid":"new-head","mergeStateStatus":"BLOCKED","autoMergeRequest":{"enabledAt":"2026-01-03T10:00:00Z"}}`,
+		eventStatusAndReviews,
+	)
+	key := makePRKey(pr)
+	read, ok := m.statusCmd(key)().(readDoneMsg)
+	require.True(t, ok)
+	msg, ok := read.msg.(prStatusMsg)
+	require.True(t, ok)
+	require.NoError(t, msg.err)
+	m.applyPRStatus(msg)
+	fresh := m.prForKey(key)
+	require.Equal(t, valueOpen, fresh.State)
+	require.True(t, fresh.IsDraft)
+	require.True(t, fresh.Automerge)
+	require.Equal(t, "new-head", fresh.HeadSHA)
+	require.False(t, fresh.UpdatedAt.IsZero())
+	require.False(t, m.isApprovable(*fresh))
+}
+
 func TestTUIEventStreamsFollowFilteredViewport(t *testing.T) {
 	var prs []PullRequest
 	for n := 1; n <= maxEventStreams+1; n++ {

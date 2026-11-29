@@ -498,12 +498,13 @@ func runWatch(
 	}
 
 	var (
-		fetching    bool
-		interval    time.Duration
-		lastOutput  string
-		lastPRs     []PullRequest
-		nextFetchAt time.Time
-		spinnerTick int
+		fetching     bool
+		interval     time.Duration
+		lastOutput   string
+		lastPRs      []PullRequest
+		nextFetchAt  time.Time
+		eventRetryAt time.Time
+		spinnerTick  int
 	)
 
 	streams := newEventStreams(cfg.Features.EventStreams, pullRequestEvents, clients.events)
@@ -548,6 +549,9 @@ func runWatch(
 			refreshFailed = r.err != nil
 			switch {
 			case r.err != nil:
+				if r.events != nil {
+					eventRetryAt = streams.retryRead(r.events, r.err)
+				}
 				clog.Error().Err(withGitHubErrorDetail(r.err)).Msg("Refresh failed")
 			case r.output != "":
 				lastOutput = r.output
@@ -623,7 +627,7 @@ func runWatch(
 				fetching = true
 				spinnerTick = 0
 				fetch(nil, nil)
-			default:
+			case !time.Now().Before(eventRetryAt):
 				if changed := streams.takeChanges(); len(changed) > 0 {
 					fetching = true
 					spinnerTick = 0

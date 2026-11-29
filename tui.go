@@ -563,6 +563,7 @@ type tuiModel struct {
 	eventTargets           eventTargets
 	eventAttachGen         int
 	pendingEvents          prEvents
+	readingEvents          prEvents
 	nextEventListRead      time.Time
 	eventListReadScheduled bool
 	streamFailed           bool
