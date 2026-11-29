@@ -20,7 +20,7 @@ func TestInlineDraftSurvivesRestartAndConcurrentEdits(t *testing.T) {
 		})
 	}
 	m := setup()
-	require.NoError(t, m.loadInlineDrafts("writer"))
+	require.NoError(t, m.loadInlineState("writer"))
 	a := diff.Anchor{Path: "sample.txt", Line: 2}
 	r := diff.LineRange{Start: a, End: a}
 	m.showInlineEditor(r, "")
@@ -30,7 +30,7 @@ func TestInlineDraftSurvivesRestartAndConcurrentEdits(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 	resumed := setup()
-	require.NoError(t, resumed.loadInlineDrafts("writer"))
+	require.NoError(t, resumed.loadInlineState("writer"))
 	resumed.resumeInlineDraft(target)
 	require.Equal(t, "Pending thought", resumed.inline.input.Value())
 	resumed.updateInlineInput(tea.PasteMsg{Content: " revised"})
@@ -40,10 +40,79 @@ func TestInlineDraftSurvivesRestartAndConcurrentEdits(t *testing.T) {
 		"draft changed in another prl session",
 	)
 	other := setup()
-	require.NoError(t, other.loadInlineDrafts("reader"))
+	require.NoError(t, other.loadInlineState("reader"))
 	require.Empty(t, other.inlineDrafts)
 	resumed, _ = updateModel(t, resumed, inlineButtonMsg{editor: resumed.inline})
 	require.NoFileExists(t, filepath.Join(m.draftDir, target.fileName()))
+}
+
+func TestThreadFoldsSurviveRestart(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	open := func(login string, ids ...string) tuiModel {
+		t.Helper()
+		m := inlineDiffModel(t, 120, themeDark, func(req *http.Request) (*http.Response, error) {
+			return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		})
+		require.NoError(t, m.loadInlineState(login))
+		key := m.diffKey
+		m.threadCache = map[prKey]*threadCacheEntry{key: {}}
+		var threads []diff.Thread
+		for i, id := range ids {
+			at := diff.Anchor{Path: "sample.txt", Line: i + 1}
+			threads = append(
+				threads,
+				diff.Thread{ID: id, Range: diff.LineRange{Start: at, End: at}},
+			)
+		}
+		head := m.diffCache[key].headSHA
+		m.receiveThreads(
+			inlineThreadsMsg{key: key, head: head, requestedHead: head, threads: threads},
+		)
+		return m
+	}
+	first := open("reader", "a", "b")
+	second := open("reader", "a", "b")
+	first.toggleThreadFold("a")
+	second.toggleThreadFold("b")
+	require.False(t, second.threadSnapshot(second.diffKey).collapsed("a"))
+	resumed := open("reader", "a", "b", "c")
+	folds := resumed.threadSnapshot(resumed.diffKey)
+	require.True(t, folds.collapsed("a"))
+	require.True(t, folds.collapsed("b"))
+	require.False(t, folds.collapsed("c"))
+
+	resumed.toggleThreadFold("")
+	resumed.toggleThreadFold("b")
+	resumed = open("reader", "a", "b", "c", "d")
+	folds = resumed.threadSnapshot(resumed.diffKey)
+	require.True(t, folds.collapsed("a"))
+	require.False(t, folds.collapsed("b"))
+	require.True(t, folds.collapsed("d"))
+	require.False(t, resumed.loadThreadFolds("sample/other#2").collapsed("a"))
+	other := open("another-reader", "a", "b")
+	require.False(t, other.threadSnapshot(other.diffKey).collapsed("a"))
+
+	resumed.toggleThreadFold("")
+	resumed.toggleThreadFold("")
+	path := resumed.threadFoldPath(resumed.diffKey)
+	require.NoFileExists(t, path)
+	require.NoError(t, os.WriteFile(path, []byte("{"), inlineStateFileMode))
+	resumed = open("reader", "a", "b")
+	require.False(t, resumed.threadSnapshot(resumed.diffKey).collapsed("a"))
+	resumed.toggleThreadFold("b")
+	resumed = open("reader", "a", "b")
+	require.True(t, resumed.threadSnapshot(resumed.diffKey).collapsed("b"))
+
+	lock, err := lockInlineState(resumed.threadFoldDir)
+	require.NoError(t, err)
+	defer lock.Close()
+	require.NotNil(t, resumed.toggleThreadFold("a"))
+	require.True(t, resumed.threadSnapshot(resumed.diffKey).collapsed("a"))
+	require.Equal(
+		t,
+		"Could not save thread folds: another session is updating inline review state",
+		resumed.flash.Msg,
+	)
 }
 
 func TestInlineDraftReanchorsOnNewRevision(t *testing.T) {
@@ -51,12 +120,12 @@ func TestInlineDraftReanchorsOnNewRevision(t *testing.T) {
 	m := inlineDiffModel(t, 100, themeDark, func(r *http.Request) (*http.Response, error) {
 		return jsonResponse(r, http.StatusNotFound, "{}"), nil
 	})
-	require.NoError(t, m.loadInlineDrafts("reader"))
+	require.NoError(t, m.loadInlineState("reader"))
 	line := diff.Anchor{Path: "sample.txt", Line: 1}
 	lines := diff.LineRange{Start: line, End: line}
 	previous := inlineTarget{key: m.diffKey, head: "older-revision", lines: lines}
 	require.NoError(t, m.writeInlineDraft(previous, "", "Saved text"))
-	require.NoError(t, m.loadInlineDrafts("reader"))
+	require.NoError(t, m.loadInlineState("reader"))
 	m.resumeInlineDraft(previous)
 	require.Nil(t, m.inline)
 	line.Line++
@@ -72,7 +141,7 @@ func TestInlineDraftConflictCanDismiss(t *testing.T) {
 	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
 		return jsonResponse(req, http.StatusNotFound, "{}"), nil
 	})
-	require.NoError(t, m.loadInlineDrafts("reader"))
+	require.NoError(t, m.loadInlineState("reader"))
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
 	r := diff.LineRange{Start: at, End: at}
 	m.showInlineEditor(r, "")

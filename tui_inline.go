@@ -24,6 +24,7 @@ const (
 	inlineDraftKey       = "I"
 	inlinePrevThreadKey  = "["
 	inlineNextThreadKey  = "]"
+	inlineFoldKey        = "z"
 	inlineButtonGap      = 2
 	inlineMinFieldHeight = 5
 	inlineContextRows    = 2 // sticky file header and the selected source line
@@ -120,6 +121,11 @@ func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.
 type inlineButtonMsg struct {
 	editor *inlineComposer
 	post   bool
+}
+
+type inlineFoldMsg struct {
+	key    prKey
+	thread string
 }
 
 type inlineReplyMsg struct {
@@ -577,9 +583,14 @@ func (m *tuiModel) finishInlinePost(msg inlinePostedMsg) tea.Cmd {
 
 func (m tuiModel) appendThreadHints(hints []key.Hint) []key.Hint {
 	v := m.diffView
-	if v == nil || v.projection == nil || len(m.currentThreads(m.diffKey)) == 0 {
+	if v == nil || v.projection == nil || v.threads == nil {
 		return hints
 	}
+	label := "collapse threads"
+	if v.threads.allCollapsed() {
+		label = "expand threads"
+	}
+	hints = append(hints, key.Hint{Key: inlineFoldKey, Desc: label})
 	if _, _, ok := v.nextThread(-1); ok {
 		hints = append(hints, key.Hint{Key: inlinePrevThreadKey, Desc: "previous thread"})
 	}
@@ -621,6 +632,8 @@ func (m *tuiModel) inlineDiffKey(k tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	switch k.String() {
+	case inlineFoldKey:
+		return m.toggleThreadFold(""), true
 	case inlineDraftKey:
 		targets := m.draftTargets(m.diffKey)
 		if len(targets) == 0 {

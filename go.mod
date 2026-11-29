@@ -14,7 +14,7 @@ require (
 	charm.land/lipgloss/v2 v2.1.1
 	getsteep.dev/steep v0.0.0-alpha.18
 	getsteep.dev/steep/reel v0.0.0-alpha.18
-	github.com/alecthomas/chroma/v3 v3.0.0
+	github.com/alecthomas/chroma/v3 v3.1.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/atotto/clipboard v0.1.4
 	github.com/aymanbagabas/go-udiff v0.4.2

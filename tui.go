@@ -527,6 +527,7 @@ type tuiModel struct {
 	inlineDraftGen  int
 	lastInlineDraft inlineTarget
 	draftDir        string
+	threadFoldDir   string
 	reanchorDrafts  map[prKey]inlineTarget
 	threadCache     map[prKey]*threadCacheEntry
 
@@ -1343,6 +1344,13 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case inlinePasteMsg:
 		if m.inline == msg.editor && !m.inline.sending {
 			cmd := m.updateInlineInput(msg.msg)
+			return m, cmd
+		}
+		return m, nil
+	case inlineFoldMsg:
+		if m.view == tuiViewDiff && m.diffKey == msg.key && !m.confirmUsesDialog() &&
+			m.help == nil {
+			cmd := m.toggleThreadFold(msg.thread)
 			return m, cmd
 		}
 		return m, nil
@@ -3574,8 +3582,8 @@ func runTui(
 		metadataCache:   r.cache,
 	}
 
-	if draftErr := model.loadInlineDrafts(login); draftErr != nil {
-		warnStateSaveErr(draftErr, "inline drafts")
+	if stateErr := model.loadInlineState(login); stateErr != nil {
+		clog.Warn().Err(stateErr).Msg("Failed to load inline review state")
 	}
 	model.replaceListItems(r.items)
 	model.eventStreams = newEventStreams(cfg.Features.EventStreams, clients.events)

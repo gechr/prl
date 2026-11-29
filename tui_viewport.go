@@ -91,6 +91,7 @@ func (m tuiModel) diffOptions(threads *threadSnapshot) diff.Options {
 		return opts
 	}
 	opts.Threads = threads.threads
+	opts.ThreadCollapsed = threads.collapsed
 	if p, resolver := m.p, m.resolver; p != nil {
 		compact := compactTimeAtWidth(m.width - m.listPrefixWidth())
 		opts.ThreadTime = func(stamp time.Time) string { return p.renderTimeAgo(stamp, compact, false) }
@@ -179,6 +180,7 @@ func (m tuiModel) reviewViewport(
 		v.commentable = opts.Commentable
 		v.projection = patch.Project(width, method, opts)
 		v.projection.OnReply = func(thread string) tea.Cmd { return func() tea.Msg { return inlineReplyMsg{key: key, thread: thread} } }
+		v.projection.OnThreadToggle = func(thread string) tea.Cmd { return func() tea.Msg { return inlineFoldMsg{key: key, thread: thread} } }
 		v.projection.OnFileClick = v.jumpToRow
 		v.scrollMotion = navigationMotion()
 	}
@@ -186,6 +188,9 @@ func (m tuiModel) reviewViewport(
 		v.pos = old.pos
 		if patch != nil && old.patch == patch {
 			v.pos = v.projection.Reflow(old.projection, old.pos)
+			if row, ok := v.projection.ThreadRow(old.threadFocus); ok {
+				v.threadFocus, v.threadRow = old.threadFocus, row
+			}
 		}
 	}
 	v.resetInput()

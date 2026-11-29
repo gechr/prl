@@ -318,6 +318,28 @@ func TestReviewRangeUsesGitHubCoordinates(t *testing.T) {
 	}
 }
 
+func TestAdjacentCollapsedThreads(t *testing.T) {
+	doc := diff.Parse(sample, "github", nil)
+	require.NotNil(t, doc)
+	for _, layout := range []string{"split", "unified"} {
+		for _, tc := range []struct {
+			first, second bool
+			rows          int
+		}{{true, true, 1}, {true, false, 2}, {false, true, 3}, {false, false, 3}} {
+			folded := map[string]bool{"first": tc.first, "second": tc.second}
+			view := doc.Project(100, ansi.WcWidth, diff.Options{
+				Layout: layout, Threads: []diff.Thread{{ID: "first"}, {ID: "second"}},
+				ThreadCollapsed: func(id string) bool { return folded[id] },
+			})
+			first, ok := view.ThreadRow("first")
+			require.True(t, ok)
+			second, ok := view.ThreadRow("second")
+			require.True(t, ok)
+			require.Equal(t, tc.rows, second-first, "%s: %+v", layout, tc)
+		}
+	}
+}
+
 func TestThreadHeadingKeepsRangeAndState(t *testing.T) {
 	doc := diff.Parse(sample, "github", nil)
 	require.NotNil(t, doc)
@@ -333,7 +355,7 @@ func TestThreadHeadingKeepsRangeAndState(t *testing.T) {
 		frame := bloom.New().
 			Render(width, height, view.Node("body", bloom.ViewportPos{}, height, nil))
 		heading := strings.Split(ansi.Strip(frame), "\n")[row]
-		_, suffix, found := strings.Cut(heading, "╭ …")
+		_, suffix, found := strings.Cut(heading, "╭ ▾ …")
 		require.True(t, found)
 		_, status, found := strings.Cut(suffix, " · ")
 		require.True(t, found)

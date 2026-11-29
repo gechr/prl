@@ -42,6 +42,7 @@ type Options struct {
 	ReplyButton, ReplyHover     lg.Style
 	ThreadAuthor                func(login string) (string, lg.Style)
 	ThreadTime                  func(time.Time) string
+	ThreadCollapsed             func(string) bool
 	Threads                     []Thread
 	Drafts                      map[Anchor]Draft
 	DraftMark                   lg.Style
@@ -56,6 +57,7 @@ type headerRow struct {
 	createdAt     time.Time
 	commentURL    string
 	editorStart   bool
+	collapsed     bool
 	discussion    threadRow
 	old           bool
 }
@@ -76,6 +78,7 @@ type View struct {
 	composerFirst, composerLast int // inclusive source IDs in unified diff order
 	OnFileClick                 func(row int) tea.Cmd
 	OnReply                     func(string) tea.Cmd
+	OnThreadToggle              func(string) tea.Cmd
 	comment                     commentSelection
 	threads                     []threadPosition
 	editorRow                   int
@@ -165,8 +168,9 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 	}
 	discussionEnd := -1
 	discussions.emit = func(h headerRow, source int) {
-		if h.thread != "" && len(left) == discussionEnd {
-			appendHeader(headerRow{style: opts.Base}, source)
+		if h.discussion == threadHeading && len(left) == discussionEnd &&
+			(!h.collapsed || !headers[len(left)-1].collapsed) {
+			appendHeader(headerRow{style: opts.Base, thread: h.thread}, source)
 		}
 		appendHeader(h, source)
 		discussionEnd = len(left)
@@ -245,7 +249,7 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 		}
 	}
 	if opts.Composer != nil && !discussions.editorPlaced {
-		discussions.composer(0)
+		discussions.composer(0, "")
 	}
 	lh := v.left.heights(left, method)
 	var rh []int
@@ -259,7 +263,7 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 			switch {
 			case header.file:
 				v.fileRows = append(v.fileRows, row)
-			case header.thread != "":
+			case header.discussion == threadHeading:
 				v.threads = append(v.threads, threadPosition{id: header.thread, row: row})
 			case header.editorStart:
 				v.editorRow = row
@@ -415,6 +419,20 @@ func (v *View) Reflow(old *View, pos bloom.ViewportPos) bloom.ViewportPos {
 	v.column = min(old.column, max(v.left.maxColumn(), v.right.maxColumn()))
 	if pos.Line >= len(old.left.cells) {
 		return bloom.ViewportEnd
+	}
+	row := old.left.visual(pos)
+	if prev := old.headers[row]; prev.thread != "" {
+		start, ok := v.ThreadRow(prev.thread)
+		if ok {
+			previous, _ := old.ThreadRow(prev.thread)
+			target := start + row - previous
+			if next := v.headers[target]; next.thread != prev.thread ||
+				(next.collapsed && !prev.collapsed) {
+				// Keep the folded heading below the pinned file header.
+				target = max(0, start-1)
+			}
+			return v.left.at(target)
+		}
 	}
 	id := old.left.cells[pos.Line].ID
 	for i, c := range v.left.cells {

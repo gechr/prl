@@ -29,6 +29,18 @@ type threadPosition struct {
 
 func (v *View) EditorRow() int { return v.editorRow }
 
+func (v *View) ThreadRow(id string) (int, bool) {
+	if id == "" {
+		return 0, false
+	}
+	for _, t := range v.threads {
+		if t.id == id {
+			return t.row, true
+		}
+	}
+	return 0, false
+}
+
 func (v *View) NextThread(row, step int) (string, int, bool) {
 	i, found := slices.BinarySearchFunc(
 		v.threads,

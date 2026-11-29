@@ -17,7 +17,7 @@ import (
 	"github.com/gofrs/flock"
 )
 
-const draftFileMode = 0o600
+const inlineStateFileMode = 0o600
 
 type inlineDraft struct {
 	body, saved string // current text and the version last saved by this editor
@@ -61,7 +61,7 @@ func (t inlineTarget) fileName() string {
 	) + ".json"
 }
 
-func (m *tuiModel) loadInlineDrafts(login string) error {
+func (m *tuiModel) loadInlineState(login string) error {
 	dir, err := shell.StateDir()
 	if err != nil {
 		return err
@@ -70,7 +70,9 @@ func (m *tuiModel) loadInlineDrafts(login string) error {
 	if account == "" {
 		account = hashString(githubToken())
 	}
-	m.draftDir = filepath.Join(dir, programName, "drafts", hashString(account))
+	accountDir := hashString(account)
+	m.draftDir = filepath.Join(dir, programName, "drafts", accountDir)
+	m.threadFoldDir = filepath.Join(dir, programName, "thread-folds", accountDir)
 	entries, err := os.ReadDir(m.draftDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -115,25 +117,33 @@ func readInlineDraft(path string) (storedInlineDraft, error) {
 	return d, err
 }
 
+func lockInlineState(dir string) (*flock.Flock, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	lock := flock.New(filepath.Join(dir, "write.lock"))
+	const wait, retry = 75 * time.Millisecond, 5 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	locked, err := lock.TryLockContext(ctx, retry)
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return nil, err
+	}
+	if !locked {
+		return nil, errors.New("another session is updating inline review state")
+	}
+	return lock, nil
+}
+
 // Compare the previous body under the lock so another running browser cannot
 // overwrite newer edits or remove them when an older submission finishes.
 func (m tuiModel) writeInlineDraft(t inlineTarget, previous, body string) error {
 	if m.draftDir == "" {
 		return nil
 	}
-	if err := os.MkdirAll(m.draftDir, 0o700); err != nil {
+	lock, err := lockInlineState(m.draftDir)
+	if err != nil {
 		return err
-	}
-	lock := flock.New(filepath.Join(m.draftDir, "write.lock"))
-	const wait, retry = 75 * time.Millisecond, 5 * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
-	defer cancel()
-	locked, err := lock.TryLockContext(ctx, retry)
-	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return err
-	}
-	if !locked {
-		return errors.New("draft is being saved by another session")
 	}
 	defer lock.Close()
 	path := filepath.Join(m.draftDir, t.fileName())
@@ -165,7 +175,7 @@ func (m tuiModel) writeInlineDraft(t inlineTarget, previous, body string) error 
 	}
 	// Each edit is visible to other sessions immediately. As with session resume
 	// state, avoid a power-loss sync on the input loop for every keystroke.
-	return xos.AtomicWrite(path, data, draftFileMode, xos.WithNoSync())
+	return xos.AtomicWrite(path, data, inlineStateFileMode, xos.WithNoSync())
 }
 
 func (m *tuiModel) saveInlineInput(e *inlineComposer) error {

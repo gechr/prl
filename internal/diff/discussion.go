@@ -75,7 +75,10 @@ func ComposerFrameFits(width, height int) bool {
 	return width >= minWidth && height >= MinComposerFrameHeight
 }
 
-const discussionIndent = 2 // rail and space on each side of a conversation
+const (
+	discussionIndent  = 2 // rail and space on each side of a conversation
+	threadToggleWidth = 2 // disclosure arrow and space before the title
+)
 
 type threadRow uint8
 
@@ -108,14 +111,14 @@ func (l *discussionLayout) afterLine(a Anchor, source int) {
 		l.thread(i, source)
 	}
 	if e := l.editor; e != nil && (e.Thread == "" || l.replyUnloaded) && e.Range.End == a {
-		l.composer(source)
+		l.composer(source, "")
 	}
 }
 
-func (l *discussionLayout) composer(source int) {
+func (l *discussionLayout) composer(source int, thread string) {
 	l.editorPlaced = true
 	for i := range l.editor.Height {
-		l.emit(headerRow{editorStart: i == 0}, source)
+		l.emit(headerRow{editorStart: i == 0, thread: thread}, source)
 	}
 }
 
@@ -151,6 +154,7 @@ func (l *discussionLayout) thread(i, source int) {
 		if h.discussion == 0 {
 			h.discussion = threadBody
 		}
+		h.thread = t.ID
 		h.old = t.Range.End.Old
 		l.emit(h, source)
 	}
@@ -161,18 +165,24 @@ func (l *discussionLayout) thread(i, source int) {
 	if t.Resolved {
 		title += " · resolved"
 	}
-	if over := l.method.StringWidth(title) - width; over > 0 {
+	if over := l.method.StringWidth(title) - max(1, width-threadToggleWidth); over > 0 {
 		title = l.method.TruncateLeft(title, over+1, "…")
 	}
+	editing := l.editor != nil && l.editor.Thread == t.ID
+	collapsed := !editing && l.view.options.ThreadCollapsed != nil &&
+		l.view.options.ThreadCollapsed(t.ID)
 	panel := l.view.options.ThreadPanel
 	emit(
 		headerRow{
 			text:       title,
 			style:      l.view.options.ThreadTitle,
-			thread:     t.ID,
+			collapsed:  collapsed,
 			discussion: threadHeading,
 		},
 	)
+	if collapsed {
+		return
+	}
 	for j, c := range t.Comments {
 		emit(headerRow{style: panel})
 		emit(l.author(c))
@@ -192,14 +202,14 @@ func (l *discussionLayout) thread(i, source int) {
 			}
 		}
 	}
-	if l.editor != nil && l.editor.Thread == t.ID {
+	if editing {
 		l.view.replyTo = &l.threads[i].Range
 		if ComposerFrameFits(rect.Dx(), l.editor.Height) {
 			emit(headerRow{style: panel})
 		} else {
 			emit(headerRow{style: panel, discussion: threadFooter})
 		}
-		l.composer(source)
+		l.composer(source, t.ID)
 		return
 	}
 	footer := headerRow{style: panel, discussion: threadFooter}
@@ -262,11 +272,23 @@ func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
 			edge(border.BottomLeft+border.Bottom),
 			bloom.Fill(bloom.Box(rule.MarginRight(1), nil)),
 			bloom.Auto(button),
+			bloom.Fixed(1, bloom.Space()),
 			edge(border.Bottom+border.BottomRight),
 		)
 	}
+	arrow := "▾"
+	if label.collapsed {
+		arrow = "▸"
+		border.TopLeft, border.TopRight = " ", " "
+	}
+	toggle := bloom.Text(arrow + " ").NoWrap().ID(bloom.ID("diff-fold-" + label.thread)).
+		Style(label.style).HoverStyle(label.style.Reverse(true))
+	if v.OnThreadToggle != nil {
+		toggle = toggle.On(on.Click(func() tea.Cmd { return v.OnThreadToggle(label.thread) }))
+	}
 	return bloom.Row(
 		edge(border.TopLeft+" "),
+		bloom.Fixed(threadToggleWidth, toggle),
 		bloom.Auto(text),
 		bloom.Fill(bloom.Box(rule.MarginLeft(1), nil)),
 		edge(border.Top+border.TopRight),

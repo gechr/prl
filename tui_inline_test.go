@@ -192,6 +192,128 @@ func TestInlineKeyboardAndReply(t *testing.T) {
 	}
 }
 
+func TestFoldInlineThreads(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+	})
+	first := diff.Anchor{Path: "sample.txt", Line: 1}
+	second := diff.Anchor{Path: "sample.txt", Line: 2}
+	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+		head: "revision-one",
+		threads: []diff.Thread{
+			{
+				ID:       "one",
+				Range:    diff.LineRange{Start: first, End: first},
+				CanReply: true,
+				RootID:   1,
+				Comments: []diff.Comment{{Body: "First observation"}},
+			},
+			{
+				ID: "two", Range: diff.LineRange{Start: second, End: second}, Resolved: true,
+				Comments: []diff.Comment{{Body: "Second observation"}},
+			},
+		},
+	}}}
+	m.applyWindowSize(170, 38)
+	h := newTUIHarness(t, m)
+	h.Wait("First observation").Wait("Second observation")
+	h.Locate(reel.Contains("▾ sample.txt · R1")).LeftClick().Wait("▸ sample.txt · R1").
+		AssertNot("First observation").Assert("Second observation")
+	h.Key("z").Wait("▸ sample.txt · R2 · resolved").AssertNot("Second observation").
+		Assert("z expand threads").AssertNot("╭").AssertNot("╮")
+	h.Resize(90, 38).Wait("▸ sample.txt · R1").AssertNot("First observation").
+		AssertNot("╭").AssertNot("╮")
+	h.Locate(reel.Contains("▸ sample.txt · R2")).LeftClick().Wait("Second observation").
+		AssertNot("First observation")
+	h.Key("z").WaitNot("Second observation").Key("z").Wait("First observation").
+		Assert("Second observation").Assert("z collapse threads")
+
+	h.Key("]").Wait("enter reply").Key("z").Wait("▸ sample.txt · R1").Assert("enter reply")
+	h.Key("enter").Wait("Write a reply").Assert("First observation")
+	h.Paste("Draft").Key("z").Wait("Draftz")
+	h.Locate(reel.Contains("▾ sample.txt · R1")).LeftClick().Wait("▸ sample.txt · R1").
+		AssertNot("Draftz")
+	h.Key(inlineDraftKey).Wait("Draftz").Assert("First observation")
+}
+
+func TestFoldStackedThreadsKeepsScroll(t *testing.T) {
+	for _, layout := range []string{"unified", "split"} {
+		t.Run(layout, func(t *testing.T) {
+			m := inlineDiffModel(
+				t,
+				120,
+				themeDark,
+				func(req *http.Request) (*http.Response, error) {
+					return jsonResponse(req, http.StatusNotFound, "{}"), nil
+				},
+			)
+			m.cfg.TUI.Diff.Layout = layout
+			at := diff.Anchor{Path: "sample.txt", Line: 5}
+			lines := diff.LineRange{Start: at, End: at}
+			m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+				head: "revision-one",
+				threads: []diff.Thread{
+					{
+						ID: "earlier", Range: lines, CanReply: true, RootID: 2,
+						Comments: []diff.Comment{{Body: strings.Repeat("A paragraph.\n\n", 10)}},
+					},
+					{ID: "later", Range: lines, Comments: []diff.Comment{{Body: "A follow-up."}}},
+				},
+			}}}
+			m.syncDiffView()
+			row, ok := m.diffView.projection.ThreadRow("later")
+			require.True(t, ok)
+			m.diffView.setOffset(row - 1)
+			m.toggleThreadFold("later")
+			require.Equal(
+				t,
+				row-1,
+				m.diffView.offset(),
+				"keep the disclosure below the pinned file",
+			)
+
+			m.showInlineEditor(lines, "earlier")
+			row = m.diffView.projection.EditorRow() + 3
+			m.diffView.setOffset(row)
+			m.toggleThreadFold("later")
+			require.Equal(t, row, m.diffView.offset(), "keep the reply editor in place")
+		})
+	}
+}
+
+func TestRefreshPreservesThreadFolds(t *testing.T) {
+	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
+		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+	})
+	key := m.diffKey
+	m.threadCache = map[prKey]*threadCacheEntry{key: {}}
+	at := diff.Anchor{Path: "sample.txt", Line: 14}
+	msg := inlineThreadsMsg{
+		key: key, head: "revision-one", requestedHead: "revision-one",
+		threads: []diff.Thread{{ID: "one", Range: diff.LineRange{Start: at, End: at}}, {ID: "two"}},
+	}
+	m.receiveThreads(msg)
+	row, ok := m.diffView.projection.ThreadRow("one")
+	require.True(t, ok)
+	m.diffView.setOffset(row) // The pinned filename covers the thread heading here.
+	m.toggleThreadFold("")
+	row, ok = m.diffView.projection.ThreadRow("one")
+	require.True(t, ok)
+	require.Equal(t, row-1, m.diffView.offset())
+	m.toggleThreadFold("two")
+	msg.threads = append(msg.threads, diff.Thread{ID: "three"})
+	m.receiveThreads(msg)
+	s := m.threadSnapshot(key)
+	require.True(t, s.collapsed("one"))
+	require.False(t, s.collapsed("two"))
+	require.True(t, s.collapsed("three"))
+	m.toggleThreadFold("")
+	require.True(t, m.threadSnapshot(key).allCollapsed())
+	m.toggleThreadFold("")
+	require.False(t, m.threadSnapshot(key).collapsed("one"))
+}
+
 func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 	m := inlineDiffModel(t, 120, themeDark, func(req *http.Request) (*http.Response, error) {
 		return jsonResponse(req, http.StatusNotFound, "{}"), nil
@@ -283,6 +405,20 @@ func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	require.NotNil(t, m.inline)
 	require.Equal(t, "last", m.inline.target.thread)
+
+	m, _ = pressKey(t, m, "esc")
+	m, _ = pressKey(t, m, "g")
+	m.diffView.animations = true
+	m, _ = pressKey(t, m, "]")
+	m, _ = pressKey(t, m, "]")
+	require.Equal(t, "middle", m.diffView.threadFocus)
+	require.True(t, m.diffView.scrollMotion.Animating())
+	require.Zero(t, m.diffView.offset())
+	m, _ = pressKey(t, m, inlineFoldKey)
+	require.Equal(t, "middle", m.diffView.threadFocus)
+	require.False(t, m.diffView.scrollMotion.Animating())
+	geo = m.diffView.geometry()
+	require.Equal(t, min(m.diffView.threadRow-1, geo.TotalRows-geo.Rows), geo.Row)
 }
 
 func TestInlineRefusesChangedHead(t *testing.T) {
@@ -547,7 +683,9 @@ func TestInlineThreadPresentation(t *testing.T) {
 			require.Equal(t, "╌", screen[reply.Y][name.X-1].Content)
 			require.Equal(t, "╌", screen[reply.Y][tc.width-4].Content)
 			rightCap := m.reviewWidthMethod().StringWidth(activeIcons.PillRight)
-			require.Equal(t, tc.width-3, reply.X+len("Reply")+2+rightCap)
+			gapX := reply.X + len("Reply") + 1 + rightCap
+			require.Equal(t, tc.width-5, gapX)
+			require.Empty(t, strings.TrimSpace(screen[reply.Y][gapX].Content))
 			for _, y := range []int{name.Y - 2, reply.Y} {
 				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, railColor)
 				require.Empty(t, screen[y][tc.width-3].Link.URL)
@@ -617,7 +755,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 			waitCellStyle(t, h, reply, func(s reel.CellStyle) bool { return s.Bg != normal.Bg })
 			requireScreenColor(t, cellStyle(h, reply).Fg, colorReplyText)
 			requireScreenColor(t, cellStyle(h, reply).Bg, colorAccent)
-			reply.Offset(-14, 0).LeftClick()
+			reply.Offset(gapX-reply.X, 0).LeftClick()
 			waitCellStyle(t, h, reply, func(s reel.CellStyle) bool { return s.Bg == normal.Bg })
 			h.AssertNot("Write a reply")
 			edge := reply.Offset(-1, 0)

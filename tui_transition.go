@@ -53,8 +53,12 @@ func (m *tuiModel) interruptNavigation(msg tea.Msg) {
 			switch binding {
 			case inlinePrevThreadKey, inlineNextThreadKey, key.Enter:
 				return
+			case inlineFoldKey:
+				// Finish the jump so folding keeps its heading in view.
+				v.setPosition(v.scrollGeometry.AtRow(max(0, v.threadRow-1)))
+			default:
+				v.threadFocus = ""
 			}
-			v.threadFocus = ""
 		}
 		v.scrollMotion.Set(v.scrollMotion.Float())
 	}

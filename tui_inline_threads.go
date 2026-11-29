@@ -2,6 +2,7 @@ package main
 
 import (
 	"reflect"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -9,8 +10,44 @@ import (
 )
 
 type threadSnapshot struct {
+	threadFolds
+
 	head    string
 	threads []diff.Thread
+}
+
+func (s *threadSnapshot) allCollapsed() bool {
+	return !slices.ContainsFunc(s.threads, func(t diff.Thread) bool { return !s.collapsed(t.ID) })
+}
+
+func (m *tuiModel) toggleThreadFold(id string) tea.Cmd {
+	s := m.threadSnapshot(m.diffKey)
+	if s == nil || m.diffView == nil || m.diffView.threads != s || m.diffLoading {
+		return nil
+	}
+	if id != "" && m.findThread(id) == nil {
+		return nil
+	}
+	collapse := !s.collapsed(id)
+	var notice tea.Cmd
+	if id != "" && m.inline != nil && m.inline.target.thread == id {
+		if m.inline.sending {
+			return nil
+		}
+		notice = m.dismissInlineEditor(true)
+		collapse = true
+	}
+	if id == "" {
+		collapse = !s.allCollapsed()
+	}
+	next := *s
+	next.threadFolds = s.withFold(id, collapse)
+	m.threadCache[m.diffKey].snapshot = &next
+	m.syncDiffView()
+	if err := m.saveThreadFold(m.diffKey, id, collapse); err != nil && notice == nil {
+		notice = tuiFlashMessage(m, "Could not save thread folds: "+err.Error(), true)
+	}
+	return notice
 }
 
 type threadCacheEntry struct {
@@ -120,7 +157,13 @@ func (m *tuiModel) receiveThreads(msg inlineThreadsMsg) tea.Cmd {
 	}
 	if entry.snapshot == nil || entry.snapshot.head != msg.head ||
 		!reflect.DeepEqual(entry.snapshot.threads, msg.threads) {
-		entry.snapshot = &threadSnapshot{head: msg.head, threads: msg.threads}
+		next := &threadSnapshot{head: msg.head, threads: msg.threads}
+		if entry.snapshot != nil {
+			next.threadFolds = entry.snapshot.threadFolds
+		} else {
+			next.threadFolds = m.loadThreadFolds(msg.key)
+		}
+		entry.snapshot = next
 	}
 	if msg.head != msg.requestedHead {
 		m.invalidateDiffHead(msg.key)
