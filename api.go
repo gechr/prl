@@ -850,8 +850,10 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 					commits(last: 1) {
 						nodes {
 							commit {
+								id
 								checkSuites(first: 50) {
 									totalCount
+									pageInfo { hasNextPage endCursor }
 									nodes {
 										conclusion
 										checkRuns(first: 1) { totalCount }
@@ -890,7 +892,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 		map[string]any{"id": nodeID},
 		&result,
 	)
-	if err != nil {
+	if err != nil && (result.Node == nil || !deniedCheckSuites(err)["node"]) {
 		return prDetailFirstPage{}, err
 	}
 	if result.Node == nil {
@@ -898,8 +900,12 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 	}
 
 	ciState := ""
-	if len(result.Node.Commits.Nodes) > 0 {
-		ciState = result.Node.Commits.Nodes[0].Commit.ciState()
+	if result.Node.MergeStateStatus != valueMergeStateDirty && len(result.Node.Commits.Nodes) > 0 {
+		commit := &result.Node.Commits.Nodes[0].Commit
+		if err := fetchCheckSuitePages(a.gql, []*checkStatusCommit{commit}); err != nil {
+			return prDetailFirstPage{}, err
+		}
+		ciState = commit.ciState()
 	}
 	mergeStatus := resolveMergeStatus(
 		ciState,

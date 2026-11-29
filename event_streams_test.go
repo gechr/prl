@@ -425,7 +425,7 @@ func TestEventStreamsBatchBursts(t *testing.T) {
 }
 
 const eventStatusFields = "id headRefOid mergeStateStatus reviewDecision " +
-	"commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}} " +
+	"commits(last:1){nodes{commit{id statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}} " +
 	"state isDraft updatedAt"
 
 func TestHeadEventCIProbes(t *testing.T) {

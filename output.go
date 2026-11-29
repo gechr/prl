@@ -617,7 +617,7 @@ func buildMergeStatusRoot(req listMetadataRequest, includeState bool) string {
 		"headRefOid",
 		"mergeStateStatus",
 		"reviewDecision",
-		"commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}}",
+		"commits(last:1){nodes{commit{id statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}}",
 	}
 	if !req.mergeStatus {
 		fields = []string{"id", "headRefOid", "reviewDecision"}
@@ -702,7 +702,9 @@ type listMetadataResult struct {
 }
 
 type listCheckSuites struct {
-	TotalCount int `json:"totalCount"`
+	remainingUnreadable bool
+	PageInfo            detailPageInfo `json:"pageInfo"`
+	TotalCount          int            `json:"totalCount"`
 	// Nullable: GitHub nulls out individual suites the token cannot read, and a
 	// value type would decode those into zero-value suites indistinguishable
 	// from real ones.
@@ -772,6 +774,7 @@ func resolveMergeStatus(
 }
 
 type checkStatusCommit struct {
+	ID                string              `json:"id"`
 	CheckSuites       listCheckSuites     `json:"checkSuites"`
 	StatusCheckRollup *commitStatusRollup `json:"statusCheckRollup"`
 }
@@ -846,17 +849,18 @@ func checkSuitesCIState(suites listCheckSuites, rollup *commitStatusRollup) (str
 		}
 	}
 
-	if readable == 0 {
-		return "", false
-	}
 	if startupFailed {
 		return valueCIStartupFailed, true
 	}
-	if pending {
+	if pending || suites.PageInfo.HasNextPage ||
+		suites.TotalCount > len(suites.Nodes) && !suites.remainingUnreadable {
 		return valueCIPending, true
 	}
+	if readable == 0 {
+		return "", false
+	}
 	if suites.TotalCount > readable {
-		// The rollup covers the whole commit, including suites outside this page.
+		// The rollup covers the whole commit, including results from suites we cannot read.
 		if rollup != nil && rollup.Contexts.TotalCount > 0 && rollup.State != "" {
 			return rollup.State, true
 		}
@@ -1371,6 +1375,18 @@ func hydrateListMetadataBatch(
 			Msg("Partial list metadata response")
 	}
 
+	var commits []*checkStatusCommit
+	for _, node := range result.MergeNodes {
+		if node.MergeStateStatus != valueMergeStateDirty && len(node.Commits.Nodes) > 0 {
+			commit := &node.Commits.Nodes[0].Commit
+			if commit.CheckSuites.PageInfo.HasNextPage {
+				commits = append(commits, commit)
+			}
+		}
+	}
+	if err := fetchCheckSuitePages(gql, commits); err != nil {
+		return timelineActors{}, err
+	}
 	if len(events) > 0 {
 		if err := applyEventState(prs, result.MergeNodes); err != nil {
 			return timelineActors{}, err

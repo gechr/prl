@@ -269,7 +269,7 @@ func TestHydrateListMetadataBatchesGraphQLRequests(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(
 			t,
-			`query ListMetadata($timelineIDs: [ID!]!, $automergeIDs: [ID!]!, $mergeIDs: [ID!]!){timelineNodes:nodes(ids:$timelineIDs){... on PullRequest{id closed:timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{actor{login}}}} merged:timelineItems(itemTypes:[MERGED_EVENT],last:1){nodes{... on MergedEvent{actor{login}}}}}} automergeNodes:nodes(ids:$automergeIDs){... on PullRequest{id autoMergeRequest{enabledAt}}} mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{id headRefOid mergeStateStatus reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}} autoMergeRequest{enabledAt}}}}`,
+			`query ListMetadata($timelineIDs: [ID!]!, $automergeIDs: [ID!]!, $mergeIDs: [ID!]!){timelineNodes:nodes(ids:$timelineIDs){... on PullRequest{id closed:timelineItems(itemTypes:[CLOSED_EVENT],last:1){nodes{... on ClosedEvent{actor{login}}}} merged:timelineItems(itemTypes:[MERGED_EVENT],last:1){nodes{... on MergedEvent{actor{login}}}}}} automergeNodes:nodes(ids:$automergeIDs){... on PullRequest{id autoMergeRequest{enabledAt}}} mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{id headRefOid mergeStateStatus reviewDecision commits(last:1){nodes{commit{id statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}} autoMergeRequest{enabledAt}}}}`,
 			got.Query,
 		)
 		require.Equal(
@@ -686,7 +686,7 @@ func TestHydrateListMetadataSkipsAutomergeFieldWhenNotRequested(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(
 			t,
-			`query ListMetadata($mergeIDs: [ID!]!){mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{id headRefOid mergeStateStatus reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount nodes{conclusion checkRuns(first:1){totalCount}}}}}}}}}`,
+			`query ListMetadata($mergeIDs: [ID!]!){mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{id headRefOid mergeStateStatus reviewDecision commits(last:1){nodes{commit{id statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}}}}}`,
 			got.Query,
 		)
 		require.Equal(t, map[string][]string{"mergeIDs": {"PR_1"}}, got.Variables)
@@ -1304,7 +1304,7 @@ func TestCommitCIStateUsesRollupForIncompleteSuites(t *testing.T) {
 		want   string
 	}{
 		{"hidden and empty", listCheckSuites{TotalCount: 2, Nodes: []*listCheckSuite{nil, testCheckSuite(nil, 0)}}, valueCISuccess},
-		{"capped page", listCheckSuites{TotalCount: 60, Nodes: passes}, valueCISuccess},
+		{"capped page", listCheckSuites{TotalCount: 60, Nodes: passes}, valueCIPending},
 		{"observed pending", listCheckSuites{TotalCount: 2, Nodes: []*listCheckSuite{testCheckSuite(nil, 1)}}, valueCIPending},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
