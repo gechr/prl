@@ -279,20 +279,30 @@ func TestNativeDiffClipsAndPansLongLines(t *testing.T) {
 }
 
 func TestNativeDiffNewFileHeading(t *testing.T) {
-	cfg := TUIDiffConfig{}
-	m := nativeDiffModel(t, 90, cfg)
-	const raw = "diff --git a/sample.txt b/sample.txt\nnew file mode 100644\n--- /dev/null\n+++ b/sample.txt\n@@ -0,0 +1 @@\n+example\n"
-	m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: cfg.parse(raw, "")})
-	h := newTUIHarness(t, m)
-	name := h.Locate(reel.Contains("sample.txt"))
-	marker := h.Locate(reel.Contains("(new)"))
-	stats := h.Locate(reel.Contains("+1"))
-	require.NotZero(t, cellStyle(h, name).Attrs&vt.AttrBold)
-	require.Zero(t, cellStyle(h, name).Attrs&vt.AttrItalic)
-	require.NotZero(t, cellStyle(h, marker).Attrs&vt.AttrItalic)
-	require.Zero(t, cellStyle(h, marker).Attrs&vt.AttrBold)
-	require.Zero(t, cellStyle(h, stats).Attrs&(vt.AttrBold|vt.AttrItalic))
-	require.Equal(t, name.Y+1, h.Locate(reel.Contains("example")).Y)
+	const raw = "diff --git a/sample.txt b/sample.txt\nnew file mode 100755\n--- /dev/null\n+++ b/sample.txt\n@@ -0,0 +1 @@\n+example\n"
+	for _, theme := range []string{themeLight, themeDark} {
+		t.Run(theme, func(t *testing.T) {
+			cfg := TUIDiffConfig{Theme: theme}
+			m := nativeDiffModel(t, 90, cfg)
+			m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: cfg.parse(raw, "")})
+			h := newTUIHarness(t, m)
+			name := h.Locate(reel.Contains("sample.txt"))
+			marker := h.Locate(reel.Contains("(new)"))
+			mode := h.Locate(reel.Contains("100755"))
+			stats := h.Locate(reel.Contains("+1"))
+			palette := cfg.options()
+			for _, at := range []steep.Location{name, marker, mode} {
+				requireScreenColor(t, cellStyle(h, at).Fg, palette.FileTitle.GetForeground())
+			}
+			requireScreenColor(t, cellStyle(h, stats).Fg, palette.Added.Gutter.GetForeground())
+			require.NotZero(t, cellStyle(h, name).Attrs&vt.AttrBold)
+			require.Zero(t, cellStyle(h, name).Attrs&vt.AttrItalic)
+			require.NotZero(t, cellStyle(h, marker).Attrs&vt.AttrItalic)
+			require.Zero(t, cellStyle(h, marker).Attrs&vt.AttrBold)
+			require.Zero(t, cellStyle(h, stats).Attrs&(vt.AttrBold|vt.AttrItalic))
+			require.Equal(t, name.Y+1, h.Locate(reel.Contains("example")).Y)
+		})
+	}
 }
 
 func TestNativeDiffFileHeaderBackground(t *testing.T) {

@@ -517,6 +517,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 			reply := h.Locate(reel.Contains("Reply"))
 			next := h.Locate(reel.Contains("· resolved"))
 			palette := m.diffConfig().options()
+			railColor := palette.ThreadRail.GetForeground()
 			screen := h.Session().Screen().Cells
 			require.Equal(t, name.Y+2, body.Y)
 			require.Equal(t, body.Y+2, reply.Y)
@@ -526,7 +527,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 				requireScreenColor(
 					t,
 					screen[next.Y][x].Style.Fg,
-					palette.ThreadTitle.GetForeground(),
+					railColor,
 				)
 				requireScreenColor(
 					t,
@@ -534,20 +535,21 @@ func TestInlineThreadPresentation(t *testing.T) {
 					palette.ThreadPanel.GetBackground(),
 				)
 			}
-			require.NotEqual(t, screen[next.Y][name.X].Style.Fg, screen[next.Y][name.X-2].Style.Fg)
+			require.Equal(t, screen[next.Y][name.X].Style.Fg, screen[next.Y][name.X-2].Style.Fg)
 			require.Equal(t, "╭", screen[name.Y-2][name.X-2].Content)
 			for _, y := range []int{name.Y - 1, name.Y + 1, reply.Y - 1} {
-				require.Equal(t, "│", screen[y][name.X-2].Content)
-				requireScreenColor(t, screen[y][name.X-2].Style.Fg, colorAccent)
+				require.Equal(t, "¦", screen[y][name.X-2].Content)
+				requireScreenColor(t, screen[y][name.X-2].Style.Fg, railColor)
 				require.Empty(t, strings.TrimSpace(screen[y][name.X].Content))
 			}
-			require.Equal(t, "─", screen[name.Y-2][tc.width-4].Content)
-			require.Equal(t, "─", screen[reply.Y][name.X-1].Content)
-			require.Equal(t, " ", screen[reply.Y][tc.width-4].Content)
+			require.Equal(t, "╌", screen[name.Y-2][tc.width-4].Content)
+			require.Equal(t, "╌", screen[name.Y-2][tc.width-5].Content)
+			require.Equal(t, "╌", screen[reply.Y][name.X-1].Content)
+			require.Equal(t, "╌", screen[reply.Y][tc.width-4].Content)
 			rightCap := m.reviewWidthMethod().StringWidth(activeIcons.PillRight)
 			require.Equal(t, tc.width-3, reply.X+len("Reply")+2+rightCap)
 			for _, y := range []int{name.Y - 2, reply.Y} {
-				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, colorAccent)
+				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, railColor)
 				require.Empty(t, screen[y][tc.width-3].Link.URL)
 			}
 			require.Equal(t, "╮", screen[name.Y-2][tc.width-3].Content)
@@ -556,8 +558,8 @@ func TestInlineThreadPresentation(t *testing.T) {
 			require.Equal(t, "╰", screen[end][name.X-2].Content)
 			require.Equal(t, "╯", screen[end][tc.width-3].Content)
 			for y := name.Y - 1; y < reply.Y; y++ {
-				require.Equal(t, "│", screen[y][tc.width-3].Content)
-				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, colorAccent)
+				require.Equal(t, "¦", screen[y][tc.width-3].Content)
+				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, railColor)
 				requireScreenColor(
 					t,
 					screen[y][tc.width-3].Style.Bg,
@@ -565,7 +567,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 				)
 			}
 			require.Equal(t, "╰", screen[reply.Y][name.X-2].Content)
-			requireScreenColor(t, screen[reply.Y][name.X-2].Style.Fg, colorAccent)
+			requireScreenColor(t, screen[reply.Y][name.X-2].Style.Fg, railColor)
 			requireScreenColor(
 				t,
 				screen[name.Y][name.X-2].Style.Bg,
@@ -609,9 +611,11 @@ func TestInlineThreadPresentation(t *testing.T) {
 			require.Empty(t, screen[name.Y][tc.width-3].Link.URL)
 			require.Empty(t, strings.TrimSpace(screen[reply.Y+1][name.X-2].Content))
 			normal := cellStyle(h, reply)
-			requireScreenColor(t, normal.Bg, colorTitle)
+			requireScreenColor(t, normal.Fg, colorReplyText)
+			requireScreenColor(t, normal.Bg, railColor)
 			reply.Hover()
 			waitCellStyle(t, h, reply, func(s reel.CellStyle) bool { return s.Bg != normal.Bg })
+			requireScreenColor(t, cellStyle(h, reply).Fg, colorReplyText)
 			requireScreenColor(t, cellStyle(h, reply).Bg, colorAccent)
 			reply.Offset(-14, 0).LeftClick()
 			waitCellStyle(t, h, reply, func(s reel.CellStyle) bool { return s.Bg == normal.Bg })
@@ -625,9 +629,22 @@ func TestInlineThreadPresentation(t *testing.T) {
 			divider := h.Locate(reel.Contains("Reply to sample.txt · R1"))
 			lastBody := h.Locate(reel.Contains("One observation"))
 			screen = h.Session().Screen().Cells
-			require.Equal(t, lastBody.Y+1, divider.Y)
-			require.Equal(t, "├", screen[divider.Y][name.X-2].Content)
-			require.Equal(t, "┤", screen[divider.Y][tc.width-3].Content)
+			require.Equal(t, lastBody.Y+2, divider.Y)
+			require.Empty(t, strings.TrimSpace(screen[divider.Y-1][lastBody.X].Content))
+			require.Equal(t, "¦", screen[divider.Y-1][tc.width-3].Content)
+			require.Equal(t, "¦", screen[divider.Y][name.X-2].Content)
+			require.Equal(t, "¦", screen[divider.Y][tc.width-3].Content)
+			require.Equal(t, "╌", screen[divider.Y][tc.width-5].Content)
+			require.Equal(t, "¦", screen[divider.Y+1][tc.width-3].Content)
+			for _, y := range []int{divider.Y, divider.Y + 1, divider.Y + inlineEditorHeight - 1} {
+				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, railColor)
+			}
+			requireScreenColor(t, screen[divider.Y][tc.width-4].Style.Fg, railColor)
+			requireScreenColor(t, screen[divider.Y][divider.X].Style.Fg, railColor)
+			post := h.Locate(reel.Nth(-1, reel.Contains(" Reply "))).Offset(1, 0)
+			require.Equal(t, divider.Y+inlineEditorHeight-2, post.Y)
+			requireScreenColor(t, cellStyle(h, post).Bg, railColor)
+			require.Equal(t, "╌", screen[divider.Y+inlineEditorHeight-1][tc.width-5].Content)
 			requireScreenColor(
 				t,
 				screen[divider.Y][divider.X].Style.Bg,

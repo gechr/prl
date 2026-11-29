@@ -337,6 +337,6 @@ func TestThreadHeadingKeepsRangeAndState(t *testing.T) {
 		require.True(t, found)
 		_, status, found := strings.Cut(suffix, " · ")
 		require.True(t, found)
-		require.Equal(t, "R5 · outdated · resolved", strings.TrimRight(status, " ─╮"))
+		require.Equal(t, "R5 · outdated · resolved", strings.TrimRight(status, " ╌╮"))
 	}
 }

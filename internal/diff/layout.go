@@ -34,6 +34,7 @@ type Options struct {
 	NoWrap                      bool
 	Commentable                 bool
 	Base, Panel, Header, Number lg.Style
+	FileTitle                   lg.Style
 	Added, Removed              ChangeStyle
 	Comment, Selected           lg.Style
 	ThreadPanel, ThreadRail     lg.Style
@@ -304,15 +305,15 @@ func (b block) heading(width int, method ansi.Method, opts Options) headerRow {
 	titleWidth := max(0, width-countWidth-headerPadding-1)
 	var suffix string
 	if b.mode != "" && titleWidth > method.StringWidth(b.mode)+1 {
-		suffix = " " + b.mode
+		suffix = " " + opts.FileTitle.Render(b.mode)
 		titleWidth -= method.StringWidth(suffix)
 	}
 	const newLabel = "(new)"
 	if b.newFile && titleWidth > len(newLabel)+1 {
-		suffix = " " + lg.NewStyle().Italic(true).Render(newLabel) + suffix
+		suffix = " " + opts.FileTitle.Italic(true).Render(newLabel) + suffix
 		titleWidth -= 1 + len(newLabel)
 	}
-	title := lg.NewStyle().Bold(true).Render(method.Truncate(" "+b.meta, titleWidth, "…")) + suffix
+	title := opts.FileTitle.Bold(true).Render(method.Truncate(" "+b.meta, titleWidth, "…")) + suffix
 	gap := max(1, width-method.StringWidth(title)-countWidth-headerPadding)
 	return headerRow{text: title + strings.Repeat(" ", gap) + counts, style: opts.Panel, file: true}
 }

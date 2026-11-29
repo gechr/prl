@@ -131,6 +131,7 @@ func (c TUIDiffConfig) options() diff.Options {
 		}
 	}
 	threadPanel := base.Background(pick(lg.Color("#e1e9f1"), lg.Color("#303944")))
+	threadAccent := pick(lg.Color("#9e798c"), lg.Color("#efdce6"))
 	return diff.Options{
 		DraftMark: lg.NewStyle().
 			Bold(true).
@@ -140,16 +141,16 @@ func (c TUIDiffConfig) options() diff.Options {
 			Bold(true).
 			Foreground(lg.Color("#ffffff")).
 			Background(pick(lg.Color("#0969da"), lg.Color("#1f6feb"))),
-		Selected:    base.Background(pick(lg.Color("#ddeaf9"), lg.Color("#21354f"))),
-		Light:       light,
-		Base:        base,
-		Panel:       panel,
-		ThreadPanel: threadPanel,
-		ThreadTitle: threadPanel.Bold(true).
-			Foreground(pick(lg.Color("#93466d"), lg.Color("#d59cb9"))),
-		ThreadRail:    lg.NewStyle().Foreground(colorAccent),
-		ReplyButton:   formPill(colorTitle),
-		ReplyHover:    formPill(colorAccent),
+		Selected:      base.Background(pick(lg.Color("#ddeaf9"), lg.Color("#21354f"))),
+		Light:         light,
+		Base:          base,
+		Panel:         panel,
+		ThreadPanel:   threadPanel,
+		FileTitle:     lg.NewStyle().Foreground(pick(lg.Color("#486683"), lg.Color("#9fb9d4"))),
+		ThreadTitle:   threadPanel.Bold(true).Foreground(threadAccent),
+		ThreadRail:    lg.NewStyle().Foreground(threadAccent),
+		ReplyButton:   formPill(colorReplyText, threadAccent),
+		ReplyHover:    formPill(colorReplyText, colorAccent),
 		Layout:        c.Layout,
 		SplitMinWidth: c.SplitMinWidth,
 		LineNumbers:   c.LineNumbers == nil || *c.LineNumbers,

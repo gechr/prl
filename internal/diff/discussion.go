@@ -194,7 +194,9 @@ func (l *discussionLayout) thread(i, source int) {
 	}
 	if l.editor != nil && l.editor.Thread == t.ID {
 		l.view.replyTo = &l.threads[i].Range
-		if !ComposerFrameFits(rect.Dx(), l.editor.Height) {
+		if ComposerFrameFits(rect.Dx(), l.editor.Height) {
+			emit(headerRow{style: panel})
+		} else {
 			emit(headerRow{style: panel, discussion: threadFooter})
 		}
 		l.composer(source)
@@ -208,7 +210,16 @@ func (l *discussionLayout) thread(i, source int) {
 	emit(footer)
 }
 
+// ThreadBorder frames both a review conversation and its attached reply editor.
+func ThreadBorder() lg.Border {
+	border := lg.RoundedBorder()
+	border.Top, border.Bottom = "╌", "╌"
+	border.Left, border.Right = "¦", "¦"
+	return border
+}
+
 func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
+	border := ThreadBorder()
 	rail := v.options.ThreadRail
 	edge := func(glyphs string) bloom.SlotNode {
 		return bloom.Fixed(
@@ -227,16 +238,20 @@ func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
 		}
 		bar := bloom.Fixed(
 			1,
-			bloom.Text("│").Style(rail.Background(v.options.ThreadPanel.GetBackground())),
+			bloom.Text(border.Left).Style(rail.Background(v.options.ThreadPanel.GetBackground())),
 		)
 		pad := bloom.Fixed(1, bloom.Space())
 		return bloom.Row(bar, pad, bloom.Fill(text), pad, bar)
 	}
-	rule := lg.NewStyle().Border(lg.NormalBorder(), true, false, false, false).
+	rule := lg.NewStyle().Border(border, true, false, false, false).
 		BorderForeground(rail.GetForeground())
 	if label.discussion == threadFooter {
 		if label.reply == "" {
-			return bloom.Row(edge("╰─"), bloom.Fill(bloom.Box(rule, nil)), edge("─╯"))
+			return bloom.Row(
+				edge(border.BottomLeft+border.Bottom),
+				bloom.Fill(bloom.Box(rule, nil)),
+				edge(border.Bottom+border.BottomRight),
+			)
 		}
 		button := bloom.Text("Reply").NoWrap().ID(bloom.ID("diff-reply-" + label.reply)).
 			Style(v.options.ReplyButton).HoverStyle(v.options.ReplyHover)
@@ -244,16 +259,16 @@ func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
 			button = button.On(on.Click(func() tea.Cmd { return v.OnReply(label.reply) }))
 		}
 		return bloom.Row(
-			edge("╰─"),
+			edge(border.BottomLeft+border.Bottom),
 			bloom.Fill(bloom.Box(rule.MarginRight(1), nil)),
 			bloom.Auto(button),
-			edge(" ╯"),
+			edge(border.Bottom+border.BottomRight),
 		)
 	}
 	return bloom.Row(
-		edge("╭ "),
+		edge(border.TopLeft+" "),
 		bloom.Auto(text),
 		bloom.Fill(bloom.Box(rule.MarginLeft(1), nil)),
-		edge("─╮"),
+		edge(border.Top+border.TopRight),
 	)
 }

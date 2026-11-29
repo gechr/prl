@@ -286,8 +286,8 @@ func formFooterHint(hint form.FooterHint, label string, width int) bloom.Child {
 	return bloom.Column(lines...).Align(bloom.Start)
 }
 
-func formPill(background color.Color) lg.Style {
-	body := lg.NewStyle().Background(background).Foreground(colorBlack).Bold(true).Padding(0, 1)
+func formPill(foreground, background color.Color) lg.Style {
+	body := lg.NewStyle().Background(background).Foreground(foreground).Bold(true).Padding(0, 1)
 	return pillButtonStyle(body, background, false)
 }
 
@@ -320,7 +320,7 @@ func (m tuiModel) confirmButtons() (bloom.Child, int) {
 	}
 	const gap = 2
 	if d.info {
-		add(confirmOKID, "OK", formPill(colorTitle))
+		add(confirmOKID, "OK", formPill(colorBlack, colorTitle))
 	} else {
 		no, yes := m.styles.confirmNoDim, m.styles.confirmYesDim
 		if cmp.Or(d.hovered, s.focus.Current()) == confirmYesID {

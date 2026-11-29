@@ -171,7 +171,11 @@ func (e *inlineComposer) button(label string, post bool) bloom.Child {
 	id := bloom.ID("inline-" + label)
 	style := pillButtonStyle(styleAccent.Padding(0, 1), colorAccent, true)
 	if e.hovered == id || (post && e.hovered == "") {
-		style = formPill(colorTitle)
+		if post && e.target.thread != "" {
+			style = e.palette.ReplyButton
+		} else {
+			style = formPill(colorBlack, colorTitle)
+		}
 	}
 	button := bloom.Text(label).NoWrap().Style(style).ID(id)
 	if e.sending {
@@ -214,6 +218,9 @@ func (e *inlineComposer) render(width, height int, replyTo *diff.LineRange) bloo
 	framed := diff.ComposerFrameFits(width, height)
 	if !framed {
 		frame = lg.NewStyle()
+	} else if e.target.thread != "" {
+		frame = frame.BorderStyle(diff.ThreadBorder()).
+			BorderForeground(e.palette.ThreadRail.GetForeground())
 	}
 	w := max(1, width-frame.GetHorizontalFrameSize())
 	h := max(1, height-frame.GetVerticalFrameSize())
@@ -257,35 +264,40 @@ func (e *inlineComposer) render(width, height int, replyTo *diff.LineRange) bloo
 	)
 	var child bloom.Child = box
 	if framed {
-		prefix := ""
-		if e.target.thread != "" {
-			prefix = "Reply to "
-		}
-		lines := e.target.lines
-		if replyTo != nil {
-			lines = *replyTo
-		}
-		title := prefix + lines.Label()
-		if over := lg.Width(title) - (width - titlebox.Chrome); over > 0 {
-			title = ansi.TruncateLeft(title, over+1, "…")
-		}
-		accent := styleAccent.Bold(true).Background(background)
-		framedTitle := titlebox.Render(
-			title,
-			"",
-			width,
-			titlebox.Styles{Border: accent, Title: accent},
-		)
-		top, _, _ := strings.Cut(framedTitle, nl)
-		if replyTo != nil {
-			top = accent.Render("├") + ansi.Cut(top, 1, width-1) + accent.Render("┤")
-		}
+		top := e.titleRow(width, replyTo, styleAccent.Bold(true).Background(background))
 		child = bloom.Overlay(
 			box,
 			bloom.Layer(bloom.Text(top).NoWrap()).Place(image.Rect(0, 0, width, 1)),
 		)
 	}
 	return bloom.Box(panel, child).ID("inline-composer")
+}
+
+func (e *inlineComposer) titleRow(width int, replyTo *diff.LineRange, accent lg.Style) string {
+	lines := e.target.lines
+	if replyTo != nil {
+		lines = *replyTo
+	}
+	title := lines.Label()
+	if e.target.thread != "" {
+		title = "Reply to " + title
+	}
+	if over := lg.Width(title) - (width - titlebox.Chrome); over > 0 {
+		title = ansi.TruncateLeft(title, over+1, "…")
+	}
+	if e.target.thread == "" {
+		box := titlebox.Render(title, "", width, titlebox.Styles{Border: accent, Title: accent})
+		top, _, _ := strings.Cut(box, nl)
+		return top
+	}
+	border := diff.ThreadBorder()
+	left, right := border.TopLeft, border.TopRight
+	if replyTo != nil {
+		left, right = border.Left, border.Right
+	}
+	rule := strings.Repeat(border.Top, max(0, width-lg.Width(title)-titlebox.Chrome))
+	rail := e.palette.ThreadRail.Background(accent.GetBackground())
+	return rail.Render(left+" ") + e.palette.ThreadTitle.Render(title) + rail.Render(" "+rule+right)
 }
 
 func (m tuiModel) inlineAvailable() bool {
