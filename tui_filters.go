@@ -825,6 +825,27 @@ func (m tuiModel) filterLayer() bloom.LayerNode {
 		width+box.GetHorizontalFrameSize(), visible+gap+footH+box.GetVerticalFrameSize())
 }
 
+func initialTUISearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
+	applyTUIFilterDefaults(cli, cfg)
+	params, err := buildSearchQuery(cli, cfg)
+	if err != nil || len(params.PRRefs) == 0 {
+		return params, err
+	}
+
+	// Named PRs start with every row visible. Treat these filter values as
+	// session overrides so opening the options dialog preserves saved defaults.
+	cli.State, cli.stateExplicit = valueAll, true
+	cli.Draft, cli.draftExplicit = nil, true
+	cli.NoBot, cli.noBotExplicit = false, true
+	cli.Archived, cli.archivedExplicit = true, true
+	cli.CI, cli.ciExplicit = "", true
+	cli.Review, cli.reviewExplicit = "", true
+	cli.Drift = ""
+	cli.ClosedBy, cli.MergedBy = CSVFlag{}, CSVFlag{}
+	cli.preset, cli.timePreset = "", ""
+	return params, nil
+}
+
 func applyTUIFilterDefaults(cli *CLI, cfg *Config) bool {
 	f := cfg.TUI.Filters
 	changed := false

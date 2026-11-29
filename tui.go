@@ -3412,9 +3412,8 @@ func runTui(
 	if saved != nil {
 		saved.applySettings(cli, cfg)
 	} else {
-		applyTUIFilterDefaults(cli, cfg)
 		var err error
-		params, err = buildSearchQuery(cli, cfg)
+		params, err = initialTUISearchQuery(cli, cfg)
 		if err != nil {
 			return err
 		}

@@ -1870,6 +1870,39 @@ func TestHeadValidationMsgIgnoredWhenStale(t *testing.T) {
 	require.Equal(t, 2, bm.queryGen)
 }
 
+func TestBrowseNamedPRsAcrossStates(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	cli := testCLI()
+	cli.Query = []string{"https://github.com/org/repo/pull/1", "org/repo#2", "org/repo#3"}
+	cli.Drift = "7d"
+	cli.ClosedBy.Values = []string{"someone"}
+	saved := TUIFiltersConfig{
+		State: valueOpen, Draft: new(false), Bots: new(true), Archived: new(false),
+		CI: ciStatusSuccess, Review: valueReviewFilterRequired,
+		Preset: "Mergeable", Time: "1 day",
+	}
+	cfg := &Config{TUI: TUIConfig{Filters: saved}}
+	params, err := initialTUISearchQuery(cli, cfg)
+	require.NoError(t, err)
+	require.Len(t, params.PRRefs, 3)
+	require.Empty(t, cli.Drift)
+	require.Empty(t, cli.ClosedBy.Values)
+
+	m := tuiModel{cli: cli, cfg: cfg}
+	for i, state := range []string{valueOpen, valueClosed, valueMerged} {
+		m.rows = append(m.rows, testFilterRow(i+1, func(item *PRRowModel) {
+			item.PR.State = state
+			item.PR.IsDraft = true
+			item.Author.IsBot = true
+		}))
+	}
+	require.Equal(t, []int{0, 1, 2}, m.visibleIndices())
+
+	m.optionsPicker = m.newFilterPicker()
+	m.persistFilterState()
+	require.Equal(t, saved, cfg.TUI.Filters)
+}
+
 func TestApplyTUIFilterDefaultsSetsNonExplicitFields(t *testing.T) {
 	cli := &CLI{}
 	cli.Normalize(&Config{
