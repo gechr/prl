@@ -122,9 +122,13 @@ func (a *ActionRunner) diffRESTClient() (*api.RESTClient, error) {
 		if a.diffClient != nil {
 			return
 		}
-		a.diffClient, a.diffClientErr = api.NewRESTClient(api.ClientOptions{
-			Headers: map[string]string{"Accept": mediaTypeGitHubDiff},
-		})
+		opts, err := githubAPIOptions(api.ClientOptions{})
+		if err != nil {
+			a.diffClientErr = err
+			return
+		}
+		opts.Headers["Accept"] = mediaTypeGitHubDiff
+		a.diffClient, a.diffClientErr = api.NewRESTClient(opts)
 	})
 	return a.diffClient, a.diffClientErr
 }

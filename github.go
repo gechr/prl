@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -10,34 +11,64 @@ import (
 	"github.com/cli/cli/v2/pkg/cmd/event/client"
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/cli/go-gh/v2/pkg/auth"
+	ghconfig "github.com/cli/go-gh/v2/pkg/config"
 	xslices "github.com/gechr/x/slices"
 )
+
+const githubHost = "github.com"
 
 const envKeyGitHubToken = "PRL_GITHUB_TOKEN" //nolint:gosec // env var name, not a credential
 
 var tokenEnvKeys = []string{envKeyGitHubToken, "GITHUB_TOKEN", "GH_TOKEN"}
 
-func githubToken() string {
+func githubEnvToken() string {
 	for _, key := range tokenEnvKeys {
 		if token := os.Getenv(key); token != "" {
 			return token
 		}
 	}
-	if token, _ := auth.TokenForHost("github.com"); token != "" {
-		return token
-	}
 	return ""
 }
 
+type githubCredentialStore struct {
+	mu    sync.Mutex
+	value string
+}
+
+var storedGitHubCredential = new(githubCredentialStore)
+
+// Looking up a keyring credential may run gh. Reuse a successful lookup for
+// API clients and cache identities until GitHub rejects it.
+func (s *githubCredentialStore) resolve(refresh bool) string {
+	if value := githubEnvToken(); value != "" {
+		return value
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.value == "" || refresh {
+		value, _ := auth.TokenForHost(githubHost)
+		if value == "" {
+			return "" // retain the last known identity if the lookup failed
+		}
+		s.value = value
+	}
+	return s.value
+}
+
+func githubToken() string {
+	return storedGitHubCredential.resolve(false)
+}
+
 func ensureGHAuth() error {
-	token := githubToken()
-	if token == "" {
+	if value := githubEnvToken(); value != "" {
+		return os.Setenv("GH_TOKEN", value)
+	}
+	if githubToken() == "" {
 		return fmt.Errorf(
 			"not authenticated with GitHub (set %s or run 'gh auth login')",
 			tokenEnvKeys[0],
 		)
 	}
-	_ = os.Setenv("GH_TOKEN", token)
 	return nil
 }
 
@@ -119,10 +150,109 @@ type githubClients struct {
 	events  func() (client.EventClient, error)
 }
 
+// go-gh resolves authentication when it builds an HTTP client. Keep a client
+// per credential generation so concurrent streams can rotate without closing
+// healthy connections, and let go-gh enforce its host restrictions on each try.
+type githubAuthTransport struct {
+	mu      sync.Mutex
+	current *http.Client
+	options api.ClientOptions
+}
+
+func (t *githubAuthTransport) newClient(refresh bool) (*http.Client, error) {
+	opts := t.options
+	if strings.EqualFold(opts.Host, githubHost) {
+		opts.AuthToken = storedGitHubCredential.resolve(refresh)
+		if opts.AuthToken == "" {
+			return nil, errors.New("GitHub authentication unavailable")
+		}
+	}
+	return api.NewHTTPClient(opts)
+}
+
+func newGitHubHTTPClient(opts api.ClientOptions) (*http.Client, error) {
+	t := &githubAuthTransport{options: opts}
+	initial, err := t.newClient(false)
+	if err != nil {
+		return nil, err
+	}
+	t.current = initial
+	return &http.Client{Transport: t}, nil
+}
+
+func (t *githubAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	t.mu.Lock()
+	current := t.current
+	t.mu.Unlock()
+
+	// go-gh adds headers to its input. Keep the original untouched for a replay.
+	first := req.Clone(req.Context())
+	resp, err := current.Transport.RoundTrip(first)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || req.Context().Err() != nil ||
+		first.Header.Get("Authorization") == "" || req.Header.Get("Authorization") != "" ||
+		req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+		return resp, err
+	}
+	next, err := t.renew(current)
+	if err != nil {
+		return resp, nil //nolint:nilerr // Preserve the 401 response when authentication cannot be renewed.
+	}
+	retry := req.Clone(req.Context())
+	if req.GetBody != nil {
+		retry.Body, err = req.GetBody()
+		if err != nil {
+			return resp, nil //nolint:nilerr // The original request received a valid 401 response.
+		}
+	}
+	resp.Body.Close()
+	return next.Transport.RoundTrip(retry)
+}
+
+func (t *githubAuthTransport) renew(previous *http.Client) (*http.Client, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.current == previous {
+		if err := ghconfig.Reload(nil); err != nil {
+			return nil, err
+		}
+		next, err := t.newClient(true)
+		if err != nil {
+			return nil, err
+		}
+		t.current = next
+	}
+	return t.current, nil
+}
+
+// REST and GraphQL delegate authentication and default headers to the same
+// renewing transport. Diff downloads construct one with an unbuffered base.
+func githubAPIOptions(opts api.ClientOptions) (api.ClientOptions, error) {
+	opts.Host, _ = auth.DefaultHost()
+	httpClient, err := newGitHubHTTPClient(opts)
+	if err != nil {
+		return api.ClientOptions{}, err
+	}
+	if strings.EqualFold(opts.Host, githubHost) {
+		opts.AuthToken = githubToken() // prevent a second keyring lookup by the outer client
+	}
+	return api.ClientOptions{
+		Host:               opts.Host,
+		AuthToken:          opts.AuthToken,
+		Transport:          httpClient.Transport,
+		LogIgnoreEnv:       true,
+		Headers:            map[string]string{"Authorization": ""},
+		SkipDefaultHeaders: true,
+	}, nil
+}
+
 func newGitHubClients(debug bool) (*githubClients, error) {
 	opts := api.ClientOptions{Transport: sharedGitHubRateLimiter.wrap(nil)}
 	if debug {
 		opts.Log = os.Stderr
+	}
+	opts, err := githubAPIOptions(opts)
+	if err != nil {
+		return nil, fmt.Errorf("creating GitHub client: %w", err)
 	}
 	rest, err := api.NewRESTClient(opts)
 	if err != nil {

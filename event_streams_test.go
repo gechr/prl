@@ -831,6 +831,8 @@ func TestEventStreamIdleReconnectAndCancellation(t *testing.T) {
 }
 
 func TestEventClientStreamsWithEnvironmentAuthentication(t *testing.T) {
+	t.Setenv(envKeyGitHubToken, "")
+	t.Setenv("GITHUB_TOKEN", "")
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("GH_CONFIG_DIR", t.TempDir())
 	t.Setenv("GH_TOKEN", "test")

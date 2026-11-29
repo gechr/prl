@@ -18,7 +18,9 @@ import (
 
 func newEventClient() (client.EventClient, error) {
 	// Event streams are long-lived. The ordinary REST transport buffers GETs for conditional reads.
-	httpClient, err := api.NewHTTPClient(api.ClientOptions{Host: "github.com", LogIgnoreEnv: true})
+	httpClient, err := newGitHubHTTPClient(
+		api.ClientOptions{Host: githubHost, LogIgnoreEnv: true},
+	)
 	if err != nil {
 		return nil, err
 	}

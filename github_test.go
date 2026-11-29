@@ -3,11 +3,14 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"testing"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	ghconfig "github.com/cli/go-gh/v2/pkg/config"
 	"github.com/stretchr/testify/require"
 )
 
@@ -138,6 +141,128 @@ func TestWithGitHubErrorDetailReturnsErrorUnchangedWithoutDetail(t *testing.T) {
 
 	require.Same(t, err, withGitHubErrorDetail(err))
 	require.NoError(t, withGitHubErrorDetail(nil))
+}
+
+func TestCredentialStoreRemainsLiveAfterStartup(t *testing.T) {
+	for _, key := range tokenEnvKeys {
+		t.Setenv(key, "")
+	}
+	cfg := ghconfig.ReadFromString("")
+	path := []string{"hosts", githubHost, "oauth_token"}
+	cfg.Set(path, t.Name())
+	read, store := ghconfig.Read, storedGitHubCredential
+	t.Cleanup(func() { ghconfig.Read, storedGitHubCredential = read, store })
+	storedGitHubCredential = new(githubCredentialStore)
+	var lookups int
+	ghconfig.Read = func(*ghconfig.Config) (*ghconfig.Config, error) {
+		lookups++
+		return cfg, nil
+	}
+
+	require.NoError(t, ensureGHAuth())
+	promoted := os.Getenv("GH_TOKEN") != ""
+	require.False(t, promoted)
+	next := t.Name() + "-renewed"
+	cfg.Set(path, next)
+	for range 5 {
+		cached := githubToken() == t.Name()
+		require.True(t, cached)
+	}
+	require.Equal(t, 1, lookups)
+	renewed := storedGitHubCredential.resolve(true) == next && githubToken() == next
+	require.True(t, renewed)
+	require.Equal(t, 2, lookups)
+}
+
+func TestGitHubRequestsRenewAuthenticationOnce(t *testing.T) {
+	for _, operation := range []string{"subscribe", "stream", "graphql", "diff", "unchanged", "forbidden"} {
+		t.Run(operation, func(t *testing.T) {
+			t.Setenv("GH_HOST", "github.com")
+			t.Setenv("GH_CONFIG_DIR", t.TempDir())
+			t.Setenv("GH_TOKEN", t.Name())
+			t.Setenv("GITHUB_TOKEN", "")
+			t.Setenv(envKeyGitHubToken, "")
+			t.Setenv("GH_DEBUG", "")
+			next := t.Name() + "-renewed"
+			var attempts int
+			var firstBody []byte
+			original := http.DefaultTransport
+			t.Cleanup(func() { http.DefaultTransport = original })
+			http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				attempts++
+				if operation == "diff" {
+					require.Equal(t, mediaTypeGitHubDiff, req.Header.Get("Accept"))
+				}
+				if req.Body != nil {
+					body, err := io.ReadAll(req.Body)
+					require.NoError(t, err)
+					require.NoError(t, req.Body.Close())
+					if attempts == 1 {
+						firstBody = body
+					} else {
+						require.Equal(t, firstBody, body)
+					}
+				}
+				if attempts == 1 || operation == "unchanged" {
+					authenticated := req.Header.Get("Authorization") == "token "+t.Name()
+					require.True(t, authenticated)
+					if operation == "forbidden" {
+						return jsonResponse(req, http.StatusForbidden, "{}"), nil
+					}
+					if operation != "unchanged" {
+						t.Setenv("GH_TOKEN", next)
+					}
+					return jsonResponse(req, http.StatusUnauthorized, "{}"), nil
+				}
+				authenticated := req.Header.Get("Authorization") == "token "+next
+				require.True(t, authenticated)
+				if operation == "stream" {
+					resp := jsonResponse(req, http.StatusOK, "")
+					resp.Header.Set("Content-Type", "text/event-stream")
+					return resp, nil
+				}
+				return jsonResponse(req, http.StatusOK, `{"id":"sub","data":{}}`), nil
+			})
+
+			clients, err := newGitHubClients(false)
+			require.NoError(t, err)
+			streams, err := clients.events()
+			require.NoError(t, err)
+			switch operation {
+			case "diff":
+				actions := NewActionRunner(clients.rest, nil)
+				_, _, err = actions.fetchDiff("owner", "repo", 1, false)
+			case "graphql":
+				gql, gqlErr := clients.graphQL()
+				require.NoError(t, gqlErr)
+				err = gql.Do("query { viewer { login } }", nil, &struct{}{})
+			case "stream":
+				body, openErr := streams.OpenStream(t.Context(), "sub")
+				require.NoError(t, openErr)
+				require.NoError(t, body.Close())
+			default:
+				_, _, err = streams.CreateSubscription(
+					t.Context(),
+					approvalTestPR(1).URL,
+					pullRequestEvents,
+				)
+			}
+			switch operation {
+			case "forbidden":
+				require.Error(t, err)
+				require.Equal(t, 1, attempts)
+			case "unchanged":
+				require.Error(t, err)
+				require.Equal(t, 2, attempts)
+			default:
+				require.NoError(t, err)
+				require.Equal(t, 2, attempts)
+				if operation != "stream" && operation != "diff" {
+					require.NotEmpty(t, firstBody)
+				}
+			}
+		})
+	}
 }
 
 func TestCommandSharesClientsWithActions(t *testing.T) {
