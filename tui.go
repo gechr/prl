@@ -460,6 +460,7 @@ type tuiModel struct {
 	patch                *diff.Document
 	diffKey              prKey
 	diffView             *reviewViewport
+	diffWordWrap         *bool
 	detail               PRDetail
 	detailLines          []string
 	detailKey            prKey
@@ -3054,8 +3055,13 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 			key.Hint{Key: inlineKey, Desc: "cancel"},
 		)
 	}
+	wrapAction := "hard wrap"
+	if m.diffConfig().wrapMode() == bloom.WrapNone {
+		wrapAction = "soft wrap"
+	}
 	pairs := []key.Hint{
 		{Key: key.ArrowsVertical, Desc: tuiHelpScroll},
+		{Key: tuiKeybindWrap, Desc: wrapAction},
 	}
 	if m.inlineAvailable() {
 		pairs = append(pairs, key.Hint{Key: inlineKey, Desc: "inline comment"})

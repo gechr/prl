@@ -72,6 +72,9 @@ func (m tuiModel) diffConfig() TUIDiffConfig {
 	if m.cfg != nil {
 		cfg = m.cfg.TUI.Diff
 	}
+	if m.diffWordWrap != nil {
+		cfg.WordWrap = m.diffWordWrap
+	}
 	switch {
 	case cfg.Theme == "" && m.cli != nil:
 		cfg.Theme = m.cli.Theme

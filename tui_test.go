@@ -1124,9 +1124,9 @@ func TestViewDiffShowsWrappedContinuationRows(t *testing.T) {
 
 	// The "review" shortcut only renders where an AI-review launcher
 	// exists (darwin).
-	footer := "open  alt+copy  slack  ctrl+r copilot  dismiss"
+	footer := "comment  Close  open  alt+copy  slack  ctrl+r copilot  dismiss"
 	if xos.IsDarwin() {
-		footer = "open  alt+copy  slack  review  ctrl+r copilot  dismiss"
+		footer = "comment  Close  open  alt+copy  slack  review  ctrl+r copilot  dismiss"
 	}
 	require.Equal(
 		t,
@@ -1135,7 +1135,7 @@ func TestViewDiffShowsWrappedContinuationRows(t *testing.T) {
 			"+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"+
 			"aaaaaaaa\n\n"+
 			"────────────────────────────────────────────────────────────────────────────────\n"+
-			" ↕ scroll  automerge  Draft  approve  Approve/merge  unsubscribe  comment  Close\n"+
+			" ↕ scroll  hard wrap  automerge  Draft  approve  Approve/merge  unsubscribe\n"+
 			footer,
 		out,
 	)

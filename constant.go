@@ -306,6 +306,7 @@ const (
 	tuiKeybindApproveNoConfirm    = key.AltA
 	tuiKeybindCopyURL             = key.AltC
 	tuiKeybindDiff                = key.D
+	tuiKeybindWrap                = key.W
 	tuiKeybindDraftToggle         = "D"
 	tuiKeybindMerge               = key.M
 	tuiKeybindApproveMerge        = "A"

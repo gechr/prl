@@ -286,6 +286,8 @@ func TestNativeDiffClipsAndPansLongLines(t *testing.T) {
 				10*time.Millisecond,
 			)
 			h.LeftClick(0, track.Y).Wait("before ").AssertNot("new-end")
+			h.Assert("soft wrap").Key("w").Wait("new-end").Assert("hard wrap").AssertNot("━")
+			h.Key("w").Wait("━").Assert("soft wrap").AssertNot("new-end")
 			h.Resize(320, m.height).Wait("new-end").AssertNot("━")
 		})
 	}

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"bloomfx.dev/bloom"
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/primer/key"
@@ -1234,6 +1235,15 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case tuiKeybindQuit, key.Esc, tuiKeybindDiff:
 		return m, m.exitDiffView()
+	case tuiKeybindWrap:
+		m.diffWordWrap = new(m.diffConfig().wrapMode() == bloom.WrapNone)
+		if err := updateTUIState(
+			func(st *tuiState) { st.Diff.WordWrap = m.diffWordWrap },
+		); err != nil {
+			warnStateSaveErr(err, "diff word wrap")
+		}
+		m.syncDiffView()
+		return m, nil
 	case tuiKeybindNext, key.Right:
 		// Skip to next in queue without approving.
 		_, cmd := m.advanceDiff(fx.Right)

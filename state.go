@@ -1,15 +1,20 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"github.com/gechr/clog"
+	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	goyaml "github.com/goccy/go-yaml"
+	"github.com/gofrs/flock"
 )
+
+const tuiStateFileMode = 0o644
 
 // TUI state is mutable runtime state that prl rewrites as the user interacts
 // with the interactive browser (toggling auto-refresh, sorting columns, and
@@ -25,12 +30,17 @@ import (
 // tuiState is the persisted subset of TUIConfig, reusing the config types so
 // the state file is a structural mirror of the config's `tui:` subtree.
 type tuiState struct {
-	Filters      TUIFiltersConfig     `yaml:"filters"`
-	Refresh      TUIAutoRefreshConfig `yaml:"refresh"`
-	Review       tuiReviewState       `yaml:"review"`
-	Sort         TUISortConfig        `yaml:"sort"`
-	Stacks       TUIStacksConfig      `yaml:"stacks"`
-	FoldedStacks []string             `yaml:"folded_stacks,omitempty"`
+	Diff         tuiDiffState          `yaml:"diff,omitempty"`
+	Filters      *TUIFiltersConfig     `yaml:"filters,omitempty"`
+	Refresh      *TUIAutoRefreshConfig `yaml:"refresh,omitempty"`
+	Review       *tuiReviewState       `yaml:"review,omitempty"`
+	Sort         *TUISortConfig        `yaml:"sort,omitempty"`
+	Stacks       *TUIStacksConfig      `yaml:"stacks,omitempty"`
+	FoldedStacks []string              `yaml:"folded_stacks,omitempty"`
+}
+
+type tuiDiffState struct {
+	WordWrap *bool `yaml:"word_wrap,omitempty"`
 }
 
 // tuiReviewState nests the remembered review defaults under `review.default`,
@@ -76,11 +86,20 @@ func loadTUIState() (*tuiState, error) {
 	return &doc.TUI, nil
 }
 
-// saveTUIState writes a complete snapshot of the persisted TUI settings, taken
-// from cfg, to disk. Writing the full `tui:` subtree every time (rather than
-// sparse per-field deltas) keeps the file a faithful, unambiguous mirror of the
-// effective settings - e.g. `draft: null` always means "no draft filter".
+// saveTUIState saves the config-backed TUI settings, including cleared filters.
 func saveTUIState(cfg *Config) error {
+	return updateTUIState(func(st *tuiState) {
+		st.Filters = &cfg.TUI.Filters
+		st.Refresh = &cfg.TUI.AutoRefresh
+		st.Review = &tuiReviewState{Default: cfg.TUI.Review.Default}
+		st.Sort = &cfg.TUI.Sort
+		st.Stacks = &cfg.TUI.Stacks
+		st.FoldedStacks = cfg.TUI.FoldedStacks
+	})
+}
+
+// Apply the update to the latest saved state while holding the file lock.
+func updateTUIState(update func(*tuiState)) error {
 	sp, err := statePath()
 	if err != nil {
 		return err
@@ -88,20 +107,29 @@ func saveTUIState(cfg *Config) error {
 	if mkErr := os.MkdirAll(filepath.Dir(sp), 0o755); mkErr != nil {
 		return fmt.Errorf("creating state directory: %w", mkErr)
 	}
-	doc := stateDocument{TUI: tuiState{
-		Filters:      cfg.TUI.Filters,
-		Refresh:      cfg.TUI.AutoRefresh,
-		Review:       tuiReviewState{Default: cfg.TUI.Review.Default},
-		Sort:         cfg.TUI.Sort,
-		Stacks:       cfg.TUI.Stacks,
-		FoldedStacks: cfg.TUI.FoldedStacks,
-	}}
+	lock := flock.New(sp + ".lock")
+	if lockErr := lock.Lock(); lockErr != nil {
+		return lockErr
+	}
+	defer lock.Close()
+
+	var doc stateDocument
+	previous, err := loadTUIState()
+	if err != nil {
+		if _, ok := errors.AsType[*os.PathError](err); ok {
+			return err
+		}
+		clog.Warn().Msg("Rebuilding invalid TUI state")
+	}
+	if previous != nil {
+		doc.TUI = *previous
+	}
+	update(&doc.TUI)
 	data, err := goyaml.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("marshalling state: %w", err)
 	}
-	//nolint:gosec // state file, not sensitive
-	return os.WriteFile(sp, data, 0o644)
+	return xos.AtomicWrite(sp, data, tuiStateFileMode)
 }
 
 // applyTUIState overlays persisted state onto cfg.TUI. The whole persisted
@@ -112,12 +140,25 @@ func applyTUIState(cfg *Config, st *tuiState) {
 	if st == nil {
 		return
 	}
-	cfg.TUI.Filters = st.Filters
-	cfg.TUI.AutoRefresh = st.Refresh
-	cfg.TUI.Sort = st.Sort
-	cfg.TUI.Stacks = st.Stacks
-	cfg.TUI.FoldedStacks = slices.Clone(st.FoldedStacks)
-	applyReviewState(cfg, st.Review.Default)
+	if st.Diff.WordWrap != nil {
+		cfg.TUI.Diff.WordWrap = st.Diff.WordWrap
+	}
+	if st.Filters != nil {
+		cfg.TUI.Filters = *st.Filters
+	}
+	if st.Refresh != nil {
+		cfg.TUI.AutoRefresh = *st.Refresh
+	}
+	if st.Sort != nil {
+		cfg.TUI.Sort = *st.Sort
+	}
+	if st.Stacks != nil {
+		cfg.TUI.Stacks = *st.Stacks
+		cfg.TUI.FoldedStacks = slices.Clone(st.FoldedStacks)
+	}
+	if st.Review != nil {
+		applyReviewState(cfg, st.Review.Default)
+	}
 }
 
 // applyReviewState restores the last-chosen review provider/model/effort for

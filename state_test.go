@@ -82,6 +82,37 @@ func TestSaveTUIStateMirrorsConfigSubtree(t *testing.T) {
 `, string(data))
 }
 
+func TestDiffWordWrapSurvivesRestart(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	open := func(defaultWrap bool) tuiModel {
+		t.Helper()
+		m := nativeDiffModel(t, 100, TUIDiffConfig{WordWrap: new(defaultWrap)})
+		state, err := loadTUIState()
+		require.NoError(t, err)
+		applyTUIState(m.cfg, state)
+		m.syncDiffView()
+		return m
+	}
+	other := open(true)
+	m := open(false)
+	require.True(t, m.diffConfig().options().NoWrap)
+	m, _ = pressKey(t, m, "w")
+	require.False(t, m.diffConfig().options().NoWrap)
+	state, err := loadTUIState()
+	require.NoError(t, err)
+	other.cfg.TUI.Sort.Key = "updated"
+	applyTUIState(other.cfg, state)
+	require.Equal(t, "updated", other.cfg.TUI.Sort.Key)
+	other.cfg.TUI.Sort.Key = "title"
+	require.NoError(t, saveTUIState(other.cfg))
+	require.False(t, open(false).diffConfig().options().NoWrap)
+	m, _ = pressKey(t, m, "w")
+	require.True(t, m.diffConfig().options().NoWrap)
+	m = open(true)
+	require.True(t, m.diffConfig().options().NoWrap)
+	require.Equal(t, "title", m.cfg.TUI.Sort.Key)
+}
+
 // TestSaveLoadTUIStateRoundTrip verifies a snapshot survives a save/load cycle.
 func TestSaveLoadTUIStateRoundTrip(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
@@ -127,9 +158,9 @@ func TestApplyTUIStateOverridesConfig(t *testing.T) {
 	}}
 
 	applyTUIState(cfg, &tuiState{
-		Refresh: TUIAutoRefreshConfig{Enabled: false},
-		Sort:    TUISortConfig{Key: "", Order: ""},
-		Filters: TUIFiltersConfig{
+		Refresh: &TUIAutoRefreshConfig{Enabled: false},
+		Sort:    &TUISortConfig{Key: "", Order: ""},
+		Filters: &TUIFiltersConfig{
 			State:    "",
 			Draft:    nil,       // clears the config default
 			Bots:     new(true), // overrides config's false
