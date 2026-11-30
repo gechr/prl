@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"getsteep.dev/steep/reel"
+	"github.com/gechr/primer/key"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	"github.com/stretchr/testify/require"
@@ -395,6 +396,32 @@ func TestBuildAIReviewAppleScriptITerm2UsesNewTab(t *testing.T) {
 end run`, script)
 }
 
+func TestReviewMergedPR(t *testing.T) {
+	bin := t.TempDir()
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(bin, "herdr"), []byte("#!/bin/sh\nexit 0\n"), 0o700),
+	)
+	t.Setenv("PATH", bin)
+	t.Setenv(herdrEnvVar, "1")
+	pr := testReviewPullRequest()
+	pr.State = "MERGED"
+	for view, hints := range map[tuiView]func(tuiModel) []key.Hint{
+		tuiViewList: tuiModel.listHelpPairs, tuiViewDetail: tuiModel.detailHelpPairs, tuiViewDiff: tuiModel.diffHelpPairs,
+	} {
+		m := actionViewTestModel(view, pr)
+		m.cli.State = valueAll
+		require.Contains(t, hints(m), key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
+		m, _ = pressKey(t, m, tuiKeybindReview)
+		require.Equal(t, tuiActionReview, m.confirmAction, "view %v", view)
+		require.Equal(t, pr.URL, m.confirmReviewPR.URL)
+	}
+	m := actionViewTestModel(tuiViewList, pr)
+	m.cli.State = valueAll
+	m, _ = pressKey(t, m, tuiKeybindReviewNoConfirm)
+	require.Equal(t, 1, m.actionsInFlight)
+}
+
 func TestBuildAIReviewAppleScriptUnsupported(t *testing.T) {
 	_, err := buildAIReviewAppleScript(aiReviewLauncherNone)
 
@@ -427,14 +454,14 @@ func TestReviewDialogDefaults(t *testing.T) {
 			title := h.Locate(reel.Contains("Launch AI review for " + pr.Ref() + "?"))
 			lastY := title.Y
 			for _, row := range rows {
-				want := regexp.QuoteMeta(row.label) + " +‹ " + regexp.QuoteMeta(row.value) + " ›"
+				want := regexp.QuoteMeta(row.label) + " +❮ " + regexp.QuoteMeta(row.value) + " ❯"
 				at := h.Locate(reel.Matches(regexp.MustCompile(want)))
 				require.Greater(t, at.Y, lastY)
 				lastY = at.Y
 			}
 			require.Greater(t, h.Locate(reel.Contains("Prompt (optional)")).Y, lastY)
-			h.Key("tab").Key("tab").Key("tab").KeyRight().Wait("‹ yes ›")
-			h.KeyLeft().Wait("‹ no ›")
+			h.Key("tab").Key("tab").Key("tab").KeyRight().Wait("❮ yes ❯")
+			h.KeyLeft().Wait("❮ no ❯")
 		})
 	}
 }

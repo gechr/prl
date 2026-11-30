@@ -3007,7 +3007,7 @@ func (m tuiModel) listHelpPairs() []key.Hint {
 		key.Hint{Key: tuiKeybindOpen, Desc: tuiHelpOpen},
 		key.Hint{Key: tuiKeybindCopyURL, Desc: tuiHelpCopy},
 	)
-	if actionable && hasAIReviewLauncher() {
+	if ok && hasAIReviewLauncher() {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
 	}
 	if m.autoRefresh {
@@ -3073,7 +3073,7 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 		}
 		pairs = m.appendThreadHints(pairs)
 	}
-	ctx, _ := m.actionContextForKey(m.diffKey)
+	ctx, ok := m.actionContextForKey(m.diffKey)
 	actionable := ctx.actionable
 	if actionable && !ctx.draft {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindMerge, Desc: mergeHelpForPR(&ctx.pr)})
@@ -3107,7 +3107,7 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindSlack, Desc: tuiHelpSlack})
 	}
 
-	if actionable && hasAIReviewLauncher() {
+	if ok && hasAIReviewLauncher() {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
 	}
 	if actionable && !ctx.draft {
@@ -3129,7 +3129,7 @@ func (m tuiModel) detailHelpPairs() []key.Hint {
 		{Key: key.ArrowsVertical, Desc: tuiHelpScroll},
 		{Key: tuiKeybindDiff, Desc: tuiHelpDiff},
 	}
-	ctx, _ := m.actionContextForKey(m.detailKey)
+	ctx, ok := m.actionContextForKey(m.detailKey)
 	actionable := ctx.actionable
 	if actionable && !ctx.draft {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindMerge, Desc: mergeHelpForPR(&ctx.pr)})
@@ -3156,7 +3156,7 @@ func (m tuiModel) detailHelpPairs() []key.Hint {
 	if actionable && m.detail.MergeableState == valueBehind {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindUpdateBranch, Desc: tuiHelpUpdateBranch})
 	}
-	if actionable && hasAIReviewLauncher() {
+	if ok && hasAIReviewLauncher() {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
 	}
 	if actionable && !ctx.draft {

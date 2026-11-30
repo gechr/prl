@@ -717,10 +717,6 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if pr == nil {
 			return m, nil, true
 		}
-		state := strings.ToLower(pr.State)
-		if state == valueMerged || state == valueClosed {
-			return m, flashResult(&m, "Cannot review:", "PR is "+state, "", true), true
-		}
 		idx := m.cursor
 		prCopy := *pr
 		m = m.prepareAIReviewConfirm(prCopy, idx)
@@ -733,10 +729,6 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		pr := m.currentPR()
 		if pr == nil {
-			return m, nil, true
-		}
-		state := strings.ToLower(pr.State)
-		if state == valueMerged || state == valueClosed {
 			return m, nil, true
 		}
 		idx := m.cursor
@@ -1166,9 +1158,6 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			}
 			m.showInfo(tuiAIReviewUnsupported)
 			return m, exitCmd, true
-		}
-		if !ctx.actionable {
-			return m, nil, true
 		}
 		var exitCmd tea.Cmd
 		if m.view == tuiViewDetail {

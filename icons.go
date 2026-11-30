@@ -72,8 +72,6 @@ type iconSet struct {
 	Warning           string
 	PillLeft          string
 	PillRight         string
-	ChevronLeft       string
-	ChevronRight      string
 	StackExpanded     string
 	StackCollapsed    string
 	SortAscending     string
@@ -107,8 +105,6 @@ var iconsUnicode = iconSet{
 	Warning:           "⚠",
 	PillLeft:          "",
 	PillRight:         "",
-	ChevronLeft:       "",
-	ChevronRight:      "",
 	StackExpanded:     "▾",
 	StackCollapsed:    "▸",
 	SortAscending:     "▲",
@@ -142,8 +138,6 @@ var iconsNerd = iconSet{
 	Warning:           "\uf421", // nf-oct-alert
 	PillLeft:          "\ue0b6", // nf-ple-left_half_circle_thick
 	PillRight:         "\ue0b4", // nf-ple-right_half_circle_thick
-	ChevronLeft:       "\uf104", // nf-fa-angle_left
-	ChevronRight:      "\uf105", // nf-fa-angle_right
 	StackExpanded:     "\uf47c", // nf-oct-chevron_down
 	StackCollapsed:    "\uf460", // nf-oct-chevron_right
 	SortAscending:     "\ueab7", // nf-cod-chevron_up

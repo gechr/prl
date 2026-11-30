@@ -10,7 +10,10 @@ import (
 	"github.com/gechr/primer/form"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/pill"
+	"github.com/gechr/primer/prompt"
 )
+
+var reviewChevrons = pill.Chevrons{Left: "❮", Right: "❯"}
 
 func (m *tuiModel) confirmUsesDialog() bool {
 	return m.confirmAction != ""
@@ -71,13 +74,15 @@ func (m *tuiModel) syncConfirmDialog() {
 	}
 }
 
+func confirmFieldStyle(focused bool) lg.Style {
+	return styleAccent.Bold(true).Faint(!focused)
+}
+
 func (m *tuiModel) newConfirmFormModel(
 	defs []filterOptionDef,
 	values []string,
 	inputValue string,
 ) form.Model {
-	boldAccent := styleAccent.Bold(true)
-	dimAccent := styleAccent.Faint(true)
 	fields := make([]form.FieldSpec, 0, len(defs)+1)
 	for i, def := range defs {
 		initial := ""
@@ -111,15 +116,12 @@ func (m *tuiModel) newConfirmFormModel(
 		Fields: fields,
 		Width:  m.confirmInputWidth(),
 		Styles: form.Styles{
-			Title: styleText,
-			Chevrons: pill.Chevrons{
-				Left:  activeIcons.ChevronLeft,
-				Right: activeIcons.ChevronRight,
-			},
-			Label:         dimAccent.Bold(true),
-			LabelFocused:  boldAccent,
-			Border:        dimAccent.Bold(true),
-			BorderFocused: boldAccent,
+			Title:         styleText,
+			Chevrons:      reviewChevrons,
+			Label:         confirmFieldStyle(false),
+			LabelFocused:  confirmFieldStyle(true),
+			Border:        confirmFieldStyle(false),
+			BorderFocused: confirmFieldStyle(true),
 			HintKey:       m.styles.helpKey,
 			HintText:      m.styles.helpText,
 			Question:      styleWarning,
@@ -275,7 +277,18 @@ func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
 		values = append(values, yolo)
 	}
 	if len(next) != len(d.options) {
+		focused, _, _ := fm.FocusRegion()
 		*fm = m.newConfirmFormModel(next, values, promptValue)
+		first, _, _ := fm.FocusRegion()
+		// Selectors each occupy one logical row, followed by the prompt.
+		row := len(next)
+		if old := focused - first; old >= 0 && old < len(d.options) {
+			row = reviewOptionRow(next, d.options[old].label)
+			if row < 0 {
+				row = min(old, len(next))
+			}
+		}
+		fm.FocusAt(0, first+row)
 		d.options = next
 		d.provider = provider
 		return
@@ -284,9 +297,51 @@ func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
 		fm.SetOptions(i, confirmChoiceLabels(def.choices))
 		fm.SetValue(i, values[i])
 	}
-	fm.SetValue(len(next), promptValue)
+	if fm.Value(len(next)) != promptValue {
+		fm.SetValue(len(next), promptValue)
+	}
 	d.options = next
 	d.provider = provider
+}
+
+func (m *tuiModel) stepReviewOption(label, direction string) {
+	d := m.screen.dialog
+	row := reviewOptionRow(d.options, label)
+	if row < 0 || len(d.options[row].choices) < 2 {
+		return
+	}
+	choices := d.options[row].choices
+	current := choiceIndex(choices, confirmChoiceValue(choices, d.form.Value(row)))
+	delta := 1
+	if direction == key.Left {
+		delta = -1
+	}
+	next := prompt.StepChoice(current, len(choices), delta, true)
+	d.form.SetValue(row, choices[next].label)
+	m.syncReviewDialogForm(d)
+}
+
+func (m *tuiModel) confirmFormClick(click tea.MouseClickMsg) string {
+	d := m.screen.dialog
+	if click.Button != tea.MouseLeft || d.measuredAt != image.Pt(m.width, m.height) {
+		return ""
+	}
+	id, direction, _ := strings.CutLast(string(m.screen.hitID(click.X, click.Y)), "/")
+	if label, ok := strings.CutPrefix(id, chevronPrefix); ok {
+		m.stepReviewOption(label, direction)
+		return ""
+	}
+	if !strings.HasPrefix(id, formHintPrefix) {
+		m.screen.focusFormAt(click)
+		return ""
+	}
+	_, hints := d.footer()
+	for _, hint := range hints {
+		if hint.Enabled && string(formHintID(hint)) == id {
+			return hint.Key
+		}
+	}
+	return ""
 }
 
 func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -298,24 +353,20 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.updateConfirmButtons(msg)
 	}
 	if click, ok := msg.(tea.MouseClickMsg); ok {
-		if click.Button != tea.MouseLeft || d.measuredAt != image.Pt(m.width, m.height) {
+		binding := m.confirmFormClick(click)
+		if binding == "" {
 			return m, nil
 		}
-		id, _, _ := strings.CutLast(string(m.screen.hitID(click.X, click.Y)), "/")
-		if !strings.HasPrefix(id, formHintPrefix) {
-			m.screen.focusFormAt(click)
-			return m, nil
-		}
-		_, hints := d.form.Footer()
-		for _, hint := range hints {
-			if hint.Enabled && string(formHintID(hint)) == id {
-				return m.updateConfirmDialog(key.Replay(hint.Key))
-			}
-		}
-		return m, nil
+		msg = key.Replay(binding)
 	}
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		d.manualScroll = false
+		if d.action == tuiActionReview && keyMsg.String() == key.CtrlX {
+			d.form.SetValue(len(d.options), "")
+			// The prompt is the final field. Focus it so typing can start immediately.
+			d.form.FocusAt(0, strings.Count(d.form.Body(), nl)-1)
+			return m, nil
+		}
 		if keyMsg.String() == key.AltEnter {
 			msg = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
 		}
@@ -340,6 +391,16 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return model, tea.Batch(cmd, dismissCmd)
 	}
 	return m, cmd
+}
+
+func (d *confirmDialog) footer() (string, []form.FooterHint) {
+	message, hints := d.form.Footer()
+	if d.action == tuiActionReview {
+		hints = append(hints, form.FooterHint{
+			Key: key.CtrlX, Desc: "clear prompt", Enabled: true,
+		})
+	}
+	return message, hints
 }
 
 func (m tuiModel) updateConfirmButtons(msg tea.Msg) (tea.Model, tea.Cmd) {

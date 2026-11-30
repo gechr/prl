@@ -434,6 +434,107 @@ func TestReviewConfirmDialogUpdatesDependentFields(t *testing.T) {
 	}
 }
 
+func TestReviewConfirmDialogClickChevrons(t *testing.T) {
+	for _, mode := range []IconMode{IconUnicode, IconNerd} {
+		t.Run(fmt.Sprint(mode), func(t *testing.T) {
+			old := activeIcons
+			useIcons(iconsFor(mode))
+			t.Cleanup(func() { useIcons(old) })
+
+			pr := testReviewPullRequest()
+			m := approvalTestModel("", pr)
+			m.width, m.height = 100, 36
+			m = m.prepareAIReviewConfirm(pr, 0)
+			h := newTUIHarness(t, openPlainConfirm(t, m))
+			const left, right = "❮", "❯"
+			for i, def := range m.confirmOptions {
+				row := h.Locate(reel.Contains(def.label))
+				line := strings.Split(h.View(), nl)[row.Y]
+				require.Equal(t, []string{def.label, left, m.selectedConfirmOptionValue(i), right},
+					strings.Fields(strings.Trim(strings.TrimSpace(line), "│")))
+			}
+			selector := func(value string) steep.Location {
+				return h.Locate(reel.Contains(left + " " + value + " " + right))
+			}
+			start := selector(reviewYoloNo)
+			at := selector(reviewYoloNo).Offset(3+len(reviewYoloNo), 0)
+			normalLeft, normalRight := cellStyle(h, start), cellStyle(h, at)
+			at.Hover()
+			waitCellStyle(t, h, at, func(s reel.CellStyle) bool { return s.Fg != normalRight.Fg })
+			requireScreenColor(t, cellStyle(h, at).Fg, colorTitle)
+			require.Equal(t, normalRight.Bg, cellStyle(h, at).Bg)
+			require.Equal(t, normalRight.Attrs, cellStyle(h, at).Attrs)
+			require.Equal(t, normalLeft, cellStyle(h, start))
+			start.Offset(1, 0).Hover()
+			waitCellStyle(t, h, at, func(s reel.CellStyle) bool { return s == normalRight })
+			require.Equal(t, normalLeft, cellStyle(h, start))
+			start.Offset(1, 0).LeftClick().Assert(left + " " + reviewYoloNo + " " + right)
+			start.Offset(2, 0).LeftClick()
+			at.LeftClick().Wait(left + " " + reviewYoloYes + " " + right)
+			selector(reviewYoloYes).LeftClick().Wait(left + " " + reviewYoloNo + " " + right)
+
+			provider := string(defaultReviewProvider)
+			selector(provider).Offset(3+len(provider), 0).LeftClick().
+				Wait(left + " " + string(reviewProviderGemini) + " " + right).
+				Assert(defaultReviewModel(nil, reviewProviderGemini))
+			selector(
+				string(reviewProviderGemini),
+			).LeftClick().
+				Wait(defaultReviewModel(nil, defaultReviewProvider))
+			h.KeyRight().Wait(left + " " + reviewYoloYes + " " + right)
+
+			h.Key("ctrl+x").Paste("example text").Wait("example text").KeyLeft()
+			selector(reviewYoloYes).LeftClick().Wait(left + " " + reviewYoloNo + " " + right)
+			h.Paste("!").Wait("example tex!t")
+		})
+	}
+}
+
+func TestReviewConfirmDialogWrappedChevron(t *testing.T) {
+	pr := testReviewPullRequest()
+	m := approvalTestModel("", pr)
+	m.width, m.height = 28, 20
+	m = m.prepareAIReviewConfirm(pr, 0)
+	h := newTUIHarness(t, openPlainConfirm(t, m))
+	model := strings.TrimPrefix(defaultReviewModel(nil, defaultReviewProvider), "gpt-")
+	end := h.Locate(reel.Contains(model+" ❯")).Offset(len(model)+1, 0)
+	require.Greater(t, end.Y, h.Locate(reel.Contains("Model")).Y)
+	end.LeftClick().WaitNot(model + " ❯")
+	h.Locate(reel.Contains("Model")).LeftClick().KeyLeft().Wait(model + " ❯")
+}
+
+func TestReviewChevronKeepsFocusWhenEffortRowDisappears(t *testing.T) {
+	pr := testReviewPullRequest()
+	m := approvalTestModel("", pr)
+	m.cfg = &Config{}
+	m.cfg.TUI.Review.Providers.Codex.Models = []string{codexReviewModel62Astra, "example/model"}
+	m.width, m.height = 100, 36
+	m = m.prepareAIReviewConfirm(pr, 0)
+	h := newTUIHarness(t, openPlainConfirm(t, m))
+	h.Locate(reel.Contains("YOLO")).LeftClick()
+	h.Locate(reel.Contains(codexReviewModel62Astra+" ❯")).Offset(len(codexReviewModel62Astra)+1, 0).
+		LeftClick().Wait("example/model").AssertNot("Effort")
+	h.KeyRight().Wait("❮ yes ❯")
+}
+
+func TestReviewConfirmDialogClearPrompt(t *testing.T) {
+	pr := testReviewPullRequest()
+	m := approvalTestModel("", pr)
+	m.width, m.height = 100, 36
+	m = m.prepareAIReviewConfirm(pr, 0)
+	m.confirmInputValue = "First line\nSecond line"
+	h := newTUIHarness(t, openPlainConfirm(t, m))
+	h.Wait("Second line").Key("ctrl+x").Wait(m.confirmInputPlaceholder).
+		AssertNot("First line").Paste("Replacement").Wait("Replacement")
+	h.Paste("\nAnother line").
+		Wait("Another line").
+		Key("ctrl+u").
+		WaitNot("Another line").
+		Assert("Replacement")
+	h.Locate(reel.Contains("clear prompt")).LeftClick().Wait(m.confirmInputPlaceholder).
+		AssertNot("Replacement")
+}
+
 func TestModalBackdropTracksTerminalColors(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

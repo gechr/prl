@@ -30,6 +30,7 @@ const (
 	modalBodyID     bloom.ID = "modal-body"
 	optionsModalID  bloom.ID = "filter-options"
 	formHintPrefix           = "form-hint/"
+	chevronPrefix            = "review-chevron/"
 	modalDim                 = 0.5
 )
 
@@ -116,17 +117,66 @@ func (s *tuiScreen) focusFormAt(click tea.MouseClickMsg) {
 
 // Wrap long prompts and selector values while retaining Primer's logical row
 // coordinates for mouse input and for keeping the editor's caret in view.
-func (d *confirmDialog) wrapForm(width int, method ansi.Method) string {
+func (d *confirmDialog) wrapForm(width int, method ansi.Method) (string, []bloom.LayerNode) {
 	body := strings.TrimSuffix(d.form.Body(), nl)
 	d.formRows = append(d.formRows[:0], 0)
 	lines := strings.Split(body, nl)
+	var chevrons []bloom.LayerNode
+	focused, _, _ := d.form.FocusRegion()
+	option := 0
 	for i, line := range lines {
 		if method.StringWidth(line) > width {
 			lines[i] = method.Wrap(line, width, "")
 		}
+		if d.action == tuiActionReview && option < len(d.options) &&
+			strings.HasPrefix(ansi.Strip(line), d.options[option].label) {
+			chevrons = append(
+				chevrons,
+				reviewChevronLayers(
+					lines[i],
+					d.options[option].label,
+					d.formRows[i],
+					method,
+					confirmFieldStyle(i == focused),
+				)...)
+			option++
+		}
 		d.formRows = append(d.formRows, d.formRows[i]+1+strings.Count(lines[i], nl))
 	}
-	return strings.Join(lines, nl)
+	return strings.Join(lines, nl), chevrons
+}
+
+// A selector can wrap across several rows. Measure its two glyphs in the
+// wrapped text so padding and the value itself remain focus-only targets.
+func reviewChevronLayers(
+	line, label string,
+	y int,
+	method ansi.Method,
+	style lg.Style,
+) []bloom.LayerNode {
+	left, right := reviewChevrons.Left, reviewChevrons.Right
+	var layers []bloom.LayerNode
+	rows := strings.Split(line, nl)
+	add := func(row int, prefix, glyph, direction string) {
+		x, w := method.StringWidth(prefix), method.StringWidth(glyph)
+		node := bloom.Text(glyph).
+			NoWrap().
+			ID(bloom.ID(chevronPrefix + label + "/" + direction)).
+			Style(style).
+			HoverStyle(style.Foreground(colorTitle))
+		layers = append(layers, bloom.Layer(node).Place(image.Rect(x, y+row, x+w, y+row+1)))
+	}
+	for i, row := range rows {
+		if prefix, _, ok := strings.Cut(ansi.Strip(row), left); ok {
+			add(i, prefix, left, key.Left)
+			break
+		}
+	}
+	last := len(rows) - 1
+	if prefix, ok := strings.CutSuffix(ansi.Strip(rows[last]), right); ok {
+		add(last, prefix, right, key.Right)
+	}
+	return layers
 }
 
 func (d *confirmDialog) scrollTo(offset int) tea.Cmd {
@@ -152,6 +202,7 @@ func (m tuiModel) confirmLayer() bloom.LayerNode {
 	innerW := max(1, m.width-box.GetHorizontalFrameSize())
 	innerH := m.height - box.GetVerticalFrameSize()
 	body := d.prompt
+	var chevrons []bloom.LayerNode
 	var footer bloom.Child
 	var footerWidth, footerHeight, gap int
 	method := m.reviewWidthMethod()
@@ -160,7 +211,7 @@ func (m tuiModel) confirmLayer() bloom.LayerNode {
 		footerHeight, gap = 1, 1
 	} else {
 		d.form.SetWidth(min(innerW, m.confirmInputWidth()))
-		body = d.wrapForm(innerW, method)
+		body, chevrons = d.wrapForm(innerW, method)
 		footer = m.formFooter(innerW)
 		size := bloom.Measure(innerW, 0, footer)
 		footerWidth, footerHeight = size.W, size.H
@@ -205,7 +256,11 @@ func (m tuiModel) confirmLayer() bloom.LayerNode {
 		}
 	}
 
-	viewport := bloom.Scroll(bloom.Text(body).NoWrap(), d.offset).ID(modalBodyID)
+	var content bloom.Child = bloom.Text(body).NoWrap()
+	if len(chevrons) > 0 {
+		content = bloom.Overlay(content, chevrons...)
+	}
+	viewport := bloom.Scroll(content, d.offset).ID(modalBodyID)
 	var columns []bloom.Child
 	if d.maxOffset > 0 {
 		width = max(width, footerWidth-tuiScrollbarWidth)
@@ -243,7 +298,7 @@ func formHintID(hint form.FooterHint) bloom.ID {
 }
 
 func (m tuiModel) formFooter(width int) bloom.Child {
-	message, hints := m.screen.dialog.form.Footer()
+	message, hints := m.screen.dialog.footer()
 	renderer := m.shortcutRenderer()
 	buttons := make([]bloom.Child, 0, len(hints))
 	method := m.reviewWidthMethod()
