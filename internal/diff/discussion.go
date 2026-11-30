@@ -22,6 +22,10 @@ type LineRange struct {
 }
 
 func (r LineRange) Label() string {
+	return strings.Join(r.labelParts(), " · ")
+}
+
+func (r LineRange) labelParts() []string {
 	line := func(a Anchor) string {
 		side := "R"
 		if a.Old {
@@ -29,14 +33,14 @@ func (r LineRange) Label() string {
 		}
 		return fmt.Sprintf("%s%d", side, a.Line)
 	}
-	label := clean(r.End.Path)
+	parts := []string{clean(r.End.Path)}
 	if r.End.Line == 0 {
-		return label
+		return parts
 	}
 	if r.Start.Line != 0 && r.Start != r.End {
-		return label + " · " + line(r.Start) + "-" + line(r.End)
+		return append(parts, line(r.Start)+"-"+line(r.End))
 	}
-	return label + " · " + line(r.End)
+	return append(parts, line(r.End))
 }
 
 type Comment struct {
@@ -159,13 +163,18 @@ func (l *discussionLayout) thread(i, source int) {
 		h.old = t.Range.End.Old
 		l.emit(h, source)
 	}
-	title := t.Range.Label()
+	titleStyle := l.view.options.ThreadTitle
+	parts := t.Range.labelParts()
 	if t.Outdated {
-		title += " · outdated"
+		parts = append(parts, "outdated")
 	}
 	if t.Resolved {
-		title += " · resolved"
+		parts = append(parts, "resolved")
 	}
+	for i, part := range parts {
+		parts[i] = titleStyle.Render(part)
+	}
+	title := strings.Join(parts, titleStyle.Faint(true).Render(" · "))
 	if over := l.method.StringWidth(title) - max(1, width-threadToggleWidth); over > 0 {
 		title = l.method.TruncateLeft(title, over+1, "…")
 	}
@@ -176,7 +185,7 @@ func (l *discussionLayout) thread(i, source int) {
 	emit(
 		headerRow{
 			text:       title,
-			style:      l.view.options.ThreadTitle,
+			style:      titleStyle,
 			collapsed:  collapsed,
 			discussion: threadHeading,
 		},

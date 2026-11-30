@@ -142,9 +142,11 @@ func (m tuiModel) helpLayer() bloom.LayerNode {
 	var viewport bloom.Child = bloom.Scroll(h.body, h.offset)
 	if h.showBar {
 		bar := bloom.Scrollbar(h.total, h.visible, h.offset).
-			Style(reviewBarStyle()).
 			OnScroll(h.scrollTo)
-		viewport = bloom.Row(bloom.Fill(viewport), bloom.Fixed(tuiScrollbarWidth, bar))
+		viewport = bloom.Row(
+			bloom.Fill(viewport),
+			bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(bar)),
+		)
 	}
 	panel := bloom.Column(bloom.Fixed(h.visible, viewport), bloom.Fixed(h.footerHeight, h.footer))
 	return m.screen.modalLayer(bloom.Box(h.box, panel)).Size(

@@ -1069,6 +1069,12 @@ func TestUpdateDiffViewBottomUsesContentViewport(t *testing.T) {
 	m.diff = strings.Join(lines, nl)
 	h := newTUIHarness(t, m)
 	h.Wait("1-8/20 (0%)").Assert([]string{"line 01", "line 08"}).AssertNot("line 09")
+	slash := h.Locate(reel.Contains("1-8/20")).Offset(3, 0)
+	style := cellStyle(h, slash)
+	requireScreenColor(t, style.Fg, m.styles.statusOK.GetForeground())
+	require.NotZero(t, style.Attrs&vt.AttrFaint)
+	require.Zero(t, cellStyle(h, slash.Offset(-1, 0)).Attrs&vt.AttrFaint)
+	require.Zero(t, cellStyle(h, slash.Offset(1, 0)).Attrs&vt.AttrFaint)
 	h.Key("G").Wait("13-20/20 (100%)").Assert([]string{"line 13", "line 20"}).AssertNot("line 12")
 	h.Key("g").Wait("1-8/20 (0%)").Assert("line 01")
 }
@@ -1267,8 +1273,8 @@ func testViewportScrollbar(t *testing.T, m tuiModel, first, last string) {
 	h.Wait(first).AssertNot(last)
 	require.Equal(t, cansi.ModeSet, h.ModeSetting(cansi.ModeMouseAnyEvent))
 
-	top := h.Locate(reel.Contains("█"))
-	bottom := h.Locate(reel.Nth(-1, reel.Contains("┃")))
+	top := h.Locate(reel.Contains("╻"))
+	bottom := h.Locate(reel.Contains("╵"))
 	bottom.LeftClick().Wait(last).AssertNot(first)
 	bottom.LeftDrag(top).Wait(first).AssertNot(last)
 
@@ -1285,7 +1291,7 @@ func TestScrollbarTrackClickJumpsConfirmViewport(t *testing.T) {
 	m.syncConfirmDialog()
 	h := newTUIHarness(t, m)
 	h.Wait("First message").AssertNot("Last message")
-	h.Locate(reel.Nth(-1, reel.Contains("┃"))).
+	h.Locate(reel.Contains("╵")).
 		LeftClick().
 		Wait("Last message").
 		AssertNot("First message")

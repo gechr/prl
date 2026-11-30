@@ -16,10 +16,10 @@ const reviewBodyID bloom.ID = "review-body"
 
 const diffScrollbarGap = 1
 
-func reviewBarStyle() bloom.ScrollbarStyle {
+func reviewBarStyle(track, thumb string) bloom.ScrollbarStyle {
 	return bloom.ScrollbarStyle{
-		Thumb: "█", ThumbStyle: lg.NewStyle().Foreground(colorAccent),
-		Track: "┃", TrackStyle: lg.NewStyle().Foreground(colorAccent).Faint(true),
+		Thumb: thumb, ThumbStyle: lg.NewStyle().Foreground(colorAccent),
+		Track: track, TrackStyle: lg.NewStyle().Foreground(colorAccent).Faint(true),
 	}
 }
 
@@ -239,11 +239,11 @@ func (v *reviewViewport) sizeBody(height int) (bloom.ID, bool) {
 }
 
 func (v *reviewViewport) withScrollbar(body bloom.Child) bloom.Child {
-	bar := bloom.ScrollbarOf(reviewBodyID).Style(reviewBarStyle())
+	bar := bloom.ScrollbarOf(reviewBodyID)
 	return bloom.Row(
 		bloom.Fill(body),
 		bloom.Fixed(v.barGap, bloom.Space()),
-		bloom.Fixed(tuiScrollbarWidth, bar),
+		bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(bar)),
 	)
 }
 

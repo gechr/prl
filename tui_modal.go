@@ -210,11 +210,15 @@ func (m tuiModel) confirmLayer() bloom.LayerNode {
 	if d.maxOffset > 0 {
 		width = max(width, footerWidth-tuiScrollbarWidth)
 		if width+tuiScrollbarWidth > innerW {
-			// Borrow a padding cell so the bar never clips the last column of a form field.
+			// Borrow right padding so the bar does not clip the last column of a form field.
 			box = box.PaddingRight(box.GetPaddingRight() - tuiScrollbarWidth)
 		}
-		bar := bloom.Scrollbar(total, height, d.offset).Style(reviewBarStyle()).OnScroll(d.scrollTo)
-		columns = append(columns, bloom.Fixed(width, viewport), bloom.Fixed(tuiScrollbarWidth, bar))
+		bar := bloom.Scrollbar(total, height, d.offset).OnScroll(d.scrollTo)
+		columns = append(
+			columns,
+			bloom.Fixed(width, viewport),
+			bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(bar)),
+		)
 		width += tuiScrollbarWidth
 	} else {
 		columns = append(columns, bloom.Fixed(width, viewport))

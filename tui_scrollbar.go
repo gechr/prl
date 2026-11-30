@@ -2,10 +2,9 @@ package main
 
 import (
 	"bloomfx.dev/bloom"
+	"bloomfx.dev/bloom/canvas"
 	tea "charm.land/bubbletea/v2"
 )
-
-const scrollbarID bloom.ID = "scrollbar"
 
 // A terminal can lose a release outside its window. End the gesture at the
 // last held cell before Bloom handles the event that reveals the release.
@@ -45,10 +44,13 @@ func (p *scrollPointer) update(root *bloom.Root, frame *pointerFrame, msg tea.Ms
 	return frame.update(root, msg)
 }
 
-const prListID bloom.ID = "pr-list"
+const (
+	prListID    bloom.ID = "pr-list"
+	scrollbarID bloom.ID = "scrollbar"
+)
 
-func (s *tuiScreen) listScrollbar() bloom.Child {
-	return bloom.ScrollbarOf(prListID).Style(reviewBarStyle()).ID(scrollbarID).
+func (s *tuiScreen) listScrollbar() bloom.ScrollbarNode {
+	return bloom.ScrollbarOf(prListID).ID(scrollbarID).
 		OnScroll(func(offset int) tea.Cmd {
 			s.listOffset = offset
 			return nil
@@ -78,5 +80,47 @@ func (m *tuiModel) setListScrollOffset(offset int) {
 		if m.cursor >= previous {
 			return
 		}
+	}
+}
+
+func horizontalScrollbar(target bloom.ID) bloom.Child {
+	bar := bloom.ScrollbarOf(target).Horizontal().Style(reviewBarStyle("─", "━"))
+	return bloom.Transition(1, bar, scrollbarCaps{horizontal: true})
+}
+
+func verticalScrollbar(bar bloom.ScrollbarNode) bloom.Child {
+	return bloom.Transition(1, bar.Style(reviewBarStyle("│", "┃")), scrollbarCaps{})
+}
+
+// Shorten the two outer strokes while preserving Bloom's native hit targets.
+type scrollbarCaps struct {
+	horizontal bool
+}
+
+func (caps scrollbarCaps) Apply(s *canvas.Surface, _ float64) {
+	if s.Width() == 0 || s.Height() == 0 {
+		return
+	}
+	first, last := s.Cell(0, 0), s.Cell(s.Width()-1, s.Height()-1)
+	if first == last {
+		return
+	}
+	if caps.horizontal {
+		first.Content = scrollbarEnd(first.Content, "╶", "╺")
+		last.Content = scrollbarEnd(last.Content, "╴", "╸")
+	} else {
+		first.Content = scrollbarEnd(first.Content, "╷", "╻")
+		last.Content = scrollbarEnd(last.Content, "╵", "╹")
+	}
+}
+
+func scrollbarEnd(stroke, light, heavy string) string {
+	switch stroke {
+	case "─", "│":
+		return light
+	case "━", "┃":
+		return heavy
+	default:
+		return stroke // Bloom leaves the track blank when all the content fits.
 	}
 }

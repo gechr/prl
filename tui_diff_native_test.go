@@ -113,17 +113,24 @@ func TestNativeDiffEdgeAndGapLabels(t *testing.T) {
 				gap := h.Locate(reel.Contains(gapLabel))
 				opening := cellStyle(h, gap)
 				closing := cellStyle(h, gap.Offset(lg.Width(gapLabel)-1, 0))
+				requireScreenColor(t, opening.Bg, cfg.options().Gap.GetBackground())
+				header := h.Locate(reel.Contains("@@"))
+				require.NotEqual(t, cellStyle(h, header).Bg, opening.Bg)
 				requireScreenColor(t, opening.Fg, cfg.options().Header.GetForeground())
 				require.Equal(t, opening, closing)
 				require.Zero(t, opening.Attrs&vt.AttrItalic)
 				require.NotZero(t, cellStyle(h, gap.Offset(2, 0)).Attrs&vt.AttrItalic)
-				require.Zero(t, cellStyle(h, h.Locate(reel.Contains("@@"))).Attrs&vt.AttrItalic)
+				require.Zero(t, cellStyle(h, header).Attrs&vt.AttrItalic)
 				code := h.Locate(reel.Contains("xxxx"))
 				screen := h.Session().Screen()
 				for _, y := range []int{code.Y, code.Y + 1} {
 					require.Equal(t, "x", screen.Cells[y][width-3].Content)
 					require.Equal(t, " ", screen.Cells[y][width-2].Content)
-					require.Contains(t, []string{"┃", "█"}, screen.Cells[y][width-1].Content)
+					require.Contains(
+						t,
+						[]string{"│", "┃", "╵", "╹"},
+						screen.Cells[y][width-1].Content,
+					)
 					require.Nil(t, screen.Cells[y][width-2].Style.Bg.Color)
 				}
 			})
@@ -220,7 +227,7 @@ func TestNativeDiffDragScrollAndScrollbarGap(t *testing.T) {
 	const width = 90
 	m := nativeDiffModel(t, width, TUIDiffConfig{})
 	h := newTUIHarness(t, m)
-	track := h.Locate(reel.Nth(-1, reel.Contains("┃")))
+	track := h.Locate(reel.Contains("╵"))
 	track.Offset(-1, 0).LeftClick().Assert("new version")
 	track.LeftClick().Wait("line 39")
 	h.Key("g").Wait("new version")
@@ -538,4 +545,31 @@ func TestInlineSelectionSurvivesThreadRefresh(t *testing.T) {
 		require.NotNil(t, m.inline)
 		require.Equal(t, selection, m.inline.target.lines)
 	}
+}
+
+func TestDiffScrollbarCaps(t *testing.T) {
+	previous := activeIcons
+	useIcons(iconsNerd)
+	t.Cleanup(func() { useIcons(previous) })
+	cfg := TUIDiffConfig{Layout: "unified", WordWrap: new(false)}
+	m := nativeDiffModel(t, 64, cfg)
+	raw := "diff --git a/sample.txt b/sample.txt\n--- a/sample.txt\n+++ b/sample.txt\n@@ -1,36 +1,36 @@\n-old\n+new\n" +
+		strings.Repeat(
+			" "+strings.Repeat("wide ", 28)+"end\n",
+			35,
+		)
+	m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: cfg.parse(raw, "")})
+	h := newTUIHarness(t, m)
+	h.Wait("╻").Assert("╵").Assert("╺━")
+	top := h.Locate(reel.Contains("╻"))
+	bottom := h.Locate(reel.Contains("╵"))
+	left := h.Locate(reel.Contains("╺"))
+	right := h.Locate(reel.Contains("╴"))
+	require.Equal(t, cellStyle(h, top), cellStyle(h, left))
+	require.Equal(t, cellStyle(h, bottom), cellStyle(h, right))
+	right.LeftClick().Wait("╸").Assert("╶").Assert("end")
+	left.LeftClick().Wait("old")
+
+	bottom.LeftClick().Wait("╹").Assert("╷").AssertNot("old")
+	top.LeftClick().Wait("old")
 }

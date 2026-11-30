@@ -813,9 +813,11 @@ func (m tuiModel) filterLayer() bloom.LayerNode {
 	var viewport bloom.Child = bloom.Scroll(body, p.offset)
 	if bar {
 		track := bloom.Scrollbar(total, visible, p.offset).
-			Style(reviewBarStyle()).
 			OnScroll(p.scrollTo)
-		viewport = bloom.Row(bloom.Fill(viewport), bloom.Fixed(tuiScrollbarWidth, track))
+		viewport = bloom.Row(
+			bloom.Fill(viewport),
+			bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(track)),
+		)
 	}
 	panel := bloom.Column(
 		bloom.Fixed(visible, viewport),

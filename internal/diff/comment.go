@@ -200,7 +200,7 @@ func (v *View) commentHit(
 			id == rightID,
 			v.comment.drag && v.comment.start.Old,
 		)
-		return hit, v.options.Commentable && x >= p.gutter-len(commentMark)-1 && x < p.gutter-1 &&
+		return hit, v.options.Commentable && x >= p.gutter-len(commentMark) && x < p.gutter &&
 			p.gutter > len(commentMark)
 	}
 	return commentLine{}, false

@@ -34,6 +34,7 @@ type Options struct {
 	NoWrap                      bool
 	Commentable                 bool
 	Base, Panel, Header, Number lg.Style
+	Gap                         lg.Style
 	FileTitle                   lg.Style
 	Added, Removed              ChangeStyle
 	Comment, Selected           lg.Style
@@ -127,11 +128,11 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 	v.headers = make(map[int]headerRow)
 	v.digits = len(strconv.Itoa(d.maxLine))
 	gutter := 1 + signWidth // rail, sign and space
-	if opts.Commentable {
-		gutter += len(commentMark) - 1
+	if opts.Commentable || opts.LineNumbers {
+		gutter = 1 + len(commentMark) // rail and a three-cell sign or comment button
 	}
 	if opts.LineNumbers {
-		gutter += v.digits + 1
+		gutter += v.digits
 		if !v.Split {
 			gutter += v.digits + 1
 		}
@@ -294,7 +295,7 @@ func (b block) heading(width int, method ansi.Method, opts Options) headerRow {
 		label := ansi.SGR(ansi.AttrItalic) + b.meta + ansi.SGR(ansi.AttrNoItalic)
 		return headerRow{
 			text:  "▌⋯ " + label + " ⋯",
-			style: opts.Header,
+			style: opts.Gap,
 		}
 	case b.meta == "":
 		return headerRow{
@@ -595,15 +596,10 @@ func (v *View) gutter(p *pane, r bloom.GutterRow) string {
 		markStyle = v.options.DraftMark
 	}
 	mark := v.options.Commentable && (saved || v.buttonAt(c, p)) &&
-		p.gutter >= len(commentMark)+signWidth
+		p.gutter > len(commentMark)
 	if r.Continued && mark {
-		return rail + style.Render(
-			strings.Repeat(" ", p.gutter-len(commentMark)-signWidth),
-		) + markStyle.Render(
-			commentMark,
-		) + style.Render(
-			" ",
-		)
+		padding := strings.Repeat(" ", p.gutter-1-len(commentMark))
+		return rail + style.Render(padding) + markStyle.Render(commentMark)
 	}
 	if c.Line == 0 || r.Continued {
 		return rail + style.Render(strings.Repeat(" ", max(0, p.gutter-1)))
@@ -626,23 +622,23 @@ func (v *View) gutter(p *pane, r bloom.GutterRow) string {
 	gap := style.Render(" ")
 	if v.options.LineNumbers {
 		if v.Split {
-			numbers = num(c.Line, c.Old) + gap
+			numbers = num(c.Line, c.Old)
 		} else {
 			old, newLine := c.oldLine, c.Line
 			if c.Old {
 				old, newLine = c.Line, 0
 			}
-			numbers = num(old, true) + gap + num(newLine, false) + gap
+			numbers = num(old, true) + gap + num(newLine, false)
 		}
 	}
-	sign := style.Render(string(c.Sign) + " ")
-	if v.options.Commentable {
-		sign = style.Render(" " + string(c.Sign) + "  ")
-		if mark {
-			sign = markStyle.Render(commentMark) + gap
-		}
+	sign := string(c.Sign) + " "
+	if v.options.Commentable || v.options.LineNumbers {
+		sign = " " + sign
 	}
-	return rail + numbers + sign
+	if mark {
+		return rail + numbers + markStyle.Render(commentMark)
+	}
+	return rail + numbers + style.Render(sign)
 }
 
 const (

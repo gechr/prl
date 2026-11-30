@@ -2116,7 +2116,7 @@ func (m tuiModel) viewList() tea.View {
 	if len(visible) > viewport {
 		body = bloom.Row(
 			bloom.Fill(body),
-			bloom.Fixed(tuiScrollbarWidth, screen.listScrollbar()),
+			bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(screen.listScrollbar())),
 		)
 	}
 	if len(visible) == 0 && !m.dismissedEmpty && m.flash.Msg == "" && m.help == nil &&
@@ -2403,7 +2403,7 @@ func (m tuiModel) renderFullScreenView(
 	} else if geo.TotalRows > geo.Rows {
 		end := min(geo.Row+geo.Rows, geo.TotalRows)
 		pct := int(math.Round(geo.Percent() * 100)) //nolint:mnd // percent
-		status = m.styles.statusOK.Render(
+		status = m.styles.scrollPosition(
 			fmt.Sprintf(
 				"%s-%s/%s (%d%%)",
 				human.FormatNumber(int64(geo.Row+1), ","),
@@ -2428,9 +2428,7 @@ func (m tuiModel) renderFullScreenView(
 	}
 	rows = append(rows, bloom.Fixed(vp.height, vp.withScrollbar(body)))
 	if horizontal {
-		style := reviewBarStyle()
-		style.Track = "━"
-		bar := bloom.ScrollbarOf(horizontalTarget).Horizontal().Style(style)
+		bar := horizontalScrollbar(horizontalTarget)
 		rows = append(
 			rows,
 			bloom.Fixed(
@@ -3183,6 +3181,12 @@ func (m tuiModel) renderFlashStatus() string {
 	return style.Render(flashLineBreaks.Replace(m.flash.Msg))
 }
 
+func (s tuiStyles) scrollPosition(position string) string {
+	visible, total, _ := strings.Cut(position, "/")
+	slash := s.statusOK.Faint(true).Render("/")
+	return s.statusOK.Render(visible) + slash + s.statusOK.Render(total)
+}
+
 // listStatus is the list footer's right-aligned status: a flash message, or
 // the range of displayed group numbers when the list overflows the viewport.
 func (m tuiModel) listStatus(lines []tuiListLine, viewport int) string {
@@ -3196,7 +3200,7 @@ func (m tuiModel) listStatus(lines []tuiListLine, viewport int) string {
 	start := min(m.offset, total-viewport)
 	end := start + viewport - 1
 	position := scrollbar.Position(lines[start].group-1, lines[end].group, lines[total-1].group)
-	return m.styles.statusOK.Render(position)
+	return m.styles.scrollPosition(position)
 }
 
 // hasFilteredRows reports whether the query returned any loaded PRs.

@@ -54,9 +54,10 @@ func TestInlineGutterAndComposerGeometry(t *testing.T) {
 				{"old version", "L1", 0, (width-2)/2 - 1},
 			} {
 				code := h.Locate(reel.Contains(target.text))
-				normal := cellStyle(h, code.Offset(-1, 0)).Bg
+				normal := cellStyle(h, code).Bg
 				code.Hover().Wait("[+]")
 				badge := h.Locate(reel.Contains("[+]"))
+				h.Assert("1[+]" + target.text)
 				want := m.diffConfig().options().Comment
 				for x := range 3 {
 					style := cellStyle(h, badge.Offset(x, 0))
@@ -65,7 +66,9 @@ func TestInlineGutterAndComposerGeometry(t *testing.T) {
 				}
 				require.Equal(t, normal, cellStyle(h, badge.Offset(3, 0)).Bg)
 				require.Equal(t, code.X, h.Locate(reel.Contains(target.text)).X)
-				badge.Offset(1, 0).LeftClick().Wait("sample.txt · " + target.side)
+				badge.Offset(-1, 0).LeftClick().WaitSettle().AssertNot("Write a comment")
+				badge.Offset(3, 0).LeftClick().WaitSettle().AssertNot("Write a comment")
+				badge.Offset(2, 0).LeftClick().Wait("sample.txt · " + target.side)
 				title := h.Locate(reel.Contains("sample.txt · " + target.side))
 				screen := h.Session().Screen().Cells
 				require.Equal(t, "╭", screen[title.Y][target.left].Content)
@@ -675,9 +678,18 @@ func TestInlineThreadPresentation(t *testing.T) {
 			body := h.Locate(reel.Contains("One observation"))
 			reply := h.Locate(reel.Contains("Reply"))
 			next := h.Locate(reel.Contains("· resolved"))
+			for _, part := range []string{"· R1 · resolved", "· resolved"} {
+				dot := h.Locate(reel.Contains(part))
+				style := cellStyle(h, dot)
+				word := cellStyle(h, dot.Offset(2, 0))
+				require.Equal(t, word.Fg, style.Fg)
+				require.NotZero(t, style.Attrs&vt.AttrFaint)
+				require.Zero(t, word.Attrs&vt.AttrFaint)
+			}
 			palette := m.diffConfig().options()
 			railColor := palette.ThreadRail.GetForeground()
 			screen := h.Session().Screen().Cells
+			right := tc.width - tuiScrollbarWidth - diffScrollbarGap - 1
 			require.Equal(t, name.Y+2, body.Y)
 			require.Equal(t, body.Y+2, reply.Y)
 			require.Equal(t, reply.Y+2, next.Y)
@@ -701,29 +713,29 @@ func TestInlineThreadPresentation(t *testing.T) {
 				requireScreenColor(t, screen[y][name.X-2].Style.Fg, railColor)
 				require.Empty(t, strings.TrimSpace(screen[y][name.X].Content))
 			}
-			require.Equal(t, "╌", screen[name.Y-2][tc.width-4].Content)
-			require.Equal(t, "╌", screen[name.Y-2][tc.width-5].Content)
+			require.Equal(t, "╌", screen[name.Y-2][right-1].Content)
+			require.Equal(t, "╌", screen[name.Y-2][right-2].Content)
 			require.Equal(t, "╌", screen[reply.Y][name.X-1].Content)
-			require.Equal(t, "╌", screen[reply.Y][tc.width-4].Content)
+			require.Equal(t, "╌", screen[reply.Y][right-1].Content)
 			rightCap := m.reviewWidthMethod().StringWidth(activeIcons.PillRight)
 			gapX := reply.X + len("Reply") + 1 + rightCap
-			require.Equal(t, tc.width-5, gapX)
+			require.Equal(t, right-2, gapX)
 			require.Empty(t, strings.TrimSpace(screen[reply.Y][gapX].Content))
 			for _, y := range []int{name.Y - 2, reply.Y} {
-				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, railColor)
-				require.Empty(t, screen[y][tc.width-3].Link.URL)
+				requireScreenColor(t, screen[y][right].Style.Fg, railColor)
+				require.Empty(t, screen[y][right].Link.URL)
 			}
-			require.Equal(t, "╮", screen[name.Y-2][tc.width-3].Content)
-			require.Equal(t, "╯", screen[reply.Y][tc.width-3].Content)
+			require.Equal(t, "╮", screen[name.Y-2][right].Content)
+			require.Equal(t, "╯", screen[reply.Y][right].Content)
 			end := h.Locate(reel.Contains("Another observation")).Y + 1
 			require.Equal(t, "╰", screen[end][name.X-2].Content)
-			require.Equal(t, "╯", screen[end][tc.width-3].Content)
+			require.Equal(t, "╯", screen[end][right].Content)
 			for y := name.Y - 1; y < reply.Y; y++ {
-				require.Equal(t, "¦", screen[y][tc.width-3].Content)
-				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, railColor)
+				require.Equal(t, "¦", screen[y][right].Content)
+				requireScreenColor(t, screen[y][right].Style.Fg, railColor)
 				requireScreenColor(
 					t,
-					screen[y][tc.width-3].Style.Bg,
+					screen[y][right].Style.Bg,
 					palette.ThreadPanel.GetBackground(),
 				)
 			}
@@ -734,7 +746,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 				screen[name.Y][name.X-2].Style.Bg,
 				palette.ThreadPanel.GetBackground(),
 			)
-			for _, x := range []int{name.X - 2, name.X - 1, tc.width - 4, tc.width - 3} {
+			for _, x := range []int{name.X - 2, name.X - 1, right - 1, right} {
 				require.Empty(t, screen[name.Y][x].Link.URL)
 			}
 			requireScreenColor(t, cellStyle(h, body).Bg, palette.ThreadPanel.GetBackground())
@@ -755,7 +767,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 				compact := compactTimeAtWidth(tc.width - m.listPrefixWidth())
 				stampText := m.p.renderTimeAgo(comment.stamp, compact, false)
 				row := screen[comment.row]
-				start := tc.width - 4 - len(stampText)
+				start := right - 1 - len(stampText)
 				require.Equal(t, row[name.X].Style.Fg, row[start].Style.Fg)
 				require.Zero(t, row[start].Style.Attrs&vt.AttrBold)
 				for i, ch := range stampText {
@@ -766,10 +778,10 @@ func TestInlineThreadPresentation(t *testing.T) {
 			}
 			require.NotEqual(t, nameStyle.Bg, cellStyle(h, body).Bg)
 			require.NotEqual(t, nameStyle.Bg, cellStyle(h, visitor).Bg)
-			for x := name.X - 1; x < tc.width-3; x++ {
+			for x := name.X - 1; x < right; x++ {
 				require.Equal(t, nameStyle.Bg, screen[name.Y][x].Style.Bg, "author column %d", x)
 			}
-			require.Empty(t, screen[name.Y][tc.width-3].Link.URL)
+			require.Empty(t, screen[name.Y][right].Link.URL)
 			require.Empty(t, strings.TrimSpace(screen[reply.Y+1][name.X-2].Content))
 			normal := cellStyle(h, reply)
 			requireScreenColor(t, normal.Fg, colorReplyText)
@@ -792,20 +804,20 @@ func TestInlineThreadPresentation(t *testing.T) {
 			screen = h.Session().Screen().Cells
 			require.Equal(t, lastBody.Y+2, divider.Y)
 			require.Empty(t, strings.TrimSpace(screen[divider.Y-1][lastBody.X].Content))
-			require.Equal(t, "¦", screen[divider.Y-1][tc.width-3].Content)
+			require.Equal(t, "¦", screen[divider.Y-1][right].Content)
 			require.Equal(t, "¦", screen[divider.Y][name.X-2].Content)
-			require.Equal(t, "¦", screen[divider.Y][tc.width-3].Content)
-			require.Equal(t, "╌", screen[divider.Y][tc.width-5].Content)
-			require.Equal(t, "¦", screen[divider.Y+1][tc.width-3].Content)
+			require.Equal(t, "¦", screen[divider.Y][right].Content)
+			require.Equal(t, "╌", screen[divider.Y][right-2].Content)
+			require.Equal(t, "¦", screen[divider.Y+1][right].Content)
 			for _, y := range []int{divider.Y, divider.Y + 1, divider.Y + inlineEditorHeight - 1} {
-				requireScreenColor(t, screen[y][tc.width-3].Style.Fg, railColor)
+				requireScreenColor(t, screen[y][right].Style.Fg, railColor)
 			}
-			requireScreenColor(t, screen[divider.Y][tc.width-4].Style.Fg, railColor)
+			requireScreenColor(t, screen[divider.Y][right-1].Style.Fg, railColor)
 			requireScreenColor(t, screen[divider.Y][divider.X].Style.Fg, railColor)
 			post := h.Locate(reel.Nth(-1, reel.Contains(" Reply "))).Offset(1, 0)
 			require.Equal(t, divider.Y+inlineEditorHeight-2, post.Y)
 			requireScreenColor(t, cellStyle(h, post).Bg, railColor)
-			require.Equal(t, "╌", screen[divider.Y+inlineEditorHeight-1][tc.width-5].Content)
+			require.Equal(t, "╌", screen[divider.Y+inlineEditorHeight-1][right-2].Content)
 			requireScreenColor(
 				t,
 				screen[divider.Y][divider.X].Style.Bg,
@@ -816,7 +828,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 				screen[divider.Y+1][name.X].Style.Bg,
 				palette.ThreadPanel.GetBackground(),
 			)
-			require.Equal(t, "╯", screen[divider.Y+inlineEditorHeight-1][tc.width-3].Content)
+			require.Equal(t, "╯", screen[divider.Y+inlineEditorHeight-1][right].Content)
 			h.KeyEsc().WaitNot("Write a reply").Wait("Reply")
 		})
 	}

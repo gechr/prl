@@ -135,6 +135,8 @@ func (c TUIDiffConfig) options() diff.Options {
 			Word:   lg.NewStyle().Background(mixer.Mix(background, foreground, wordTint)),
 		}
 	}
+	header := base.Background(pick(lg.Color("#ededee"), lg.Color("#272b31"))).
+		Foreground(pick(lg.Color("#5a5a5a"), lg.Color("#adaeb1")))
 	threadPanel := base.Background(pick(lg.Color("#e1e9f1"), lg.Color("#303944")))
 	threadAccent := pick(lg.Color("#9e798c"), lg.Color("#efdce6"))
 	return diff.Options{
@@ -162,9 +164,9 @@ func (c TUIDiffConfig) options() diff.Options {
 		NoWrap:        c.wrapMode() == bloom.WrapNone,
 		Added:         makeChange(added, pick(lg.Color("#1a7f37"), lg.Color("#3fb950"))),
 		Removed:       makeChange(removed, pick(lg.Color("#cf222e"), lg.Color("#f85149"))),
-		Header: base.Background(pick(lg.Color("#ededee"), lg.Color("#272b31"))).
-			Foreground(pick(lg.Color("#5a5a5a"), lg.Color("#adaeb1"))),
-		Number: base.Foreground(pick(lg.Color("#616161"), lg.Color("#878c92"))),
+		Header:        header,
+		Gap:           header.Background(pick(lg.Color("#e9eff4"), lg.Color("#222c36"))),
+		Number:        base.Foreground(pick(lg.Color("#616161"), lg.Color("#878c92"))),
 	}
 }
 

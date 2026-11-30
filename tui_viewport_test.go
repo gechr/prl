@@ -31,7 +31,7 @@ func TestDiffSelectionScrollsBeyondViewportAndCopies(t *testing.T) {
 	m.diffView.root = bloom.New(bloom.WithWidthMethod(m.reviewWidthMethod()))
 	h := newTUIHarness(t, m)
 	start := h.Locate(reel.Contains(lines[0]))
-	end := h.Locate(reel.Nth(-1, reel.Contains("┃")))
+	end := h.Locate(reel.Contains("╵"))
 	h.Mouse(vt.MousePress, vt.MouseLeft, start.X, start.Y).
 		Mouse(vt.MouseMotion, vt.MouseLeft, end.X-1, end.Y+1).
 		Wait(lines[len(lines)-1]).
@@ -77,7 +77,7 @@ func TestSelectionScrollStopsOnReleaseOrPointerReturn(t *testing.T) {
 			m.diff = strings.Join(lines, nl)
 			h := newTUIHarness(t, m)
 			start := h.Locate(reel.Contains(lines[0]))
-			end := h.Locate(reel.Nth(-1, reel.Contains("┃"))).Offset(-2, 1)
+			end := h.Locate(reel.Contains("╵")).Offset(-2, 1)
 			h.Mouse(vt.MousePress, vt.MouseLeft, start.X, start.Y).
 				Mouse(vt.MouseMotion, vt.MouseLeft, end.X, end.Y).
 				Wait(lines[30])
@@ -109,8 +109,8 @@ func TestListScrollbarTracksVisiblePRs(t *testing.T) {
 	m.sortColumn, m.sortAsc = colTitle, true
 	m.height = 14
 	h := newTUIHarness(t, m)
-	top := h.Locate(reel.Contains("█"))
-	bottom := h.Locate(reel.Nth(-1, reel.Contains("┃")))
+	top := h.Locate(reel.Contains("╻"))
+	bottom := h.Locate(reel.Contains("╵"))
 	require.Equal(t, m.width-1, top.X)
 	h.Key("O").Wait("enter apply")
 	bottom.LeftClick().WaitNot("enter apply").Assert("Change 01").AssertNot("Change 40")
@@ -119,9 +119,9 @@ func TestListScrollbarTracksVisiblePRs(t *testing.T) {
 	bottom.LeftClick().Wait("Change 40").AssertNot("Change 01")
 	bottom.LeftDrag(top).Wait("Change 01").AssertNot("Change 40")
 	bottom.LeftClick().Wait("Change 40")
-	h.Resize(m.width, len(prs)+8).Wait("Change 01").Assert("Change 40").AssertNot("┃")
-	h.Resize(m.width, m.height).Wait("┃")
-	h.Key("/").Paste("Change 40").WaitNot("┃").Assert("Change 40").AssertNot("█")
+	h.Resize(m.width, len(prs)+8).Wait("Change 01").Assert("Change 40").AssertNot("╵")
+	h.Resize(m.width, m.height).Wait("╵")
+	h.Key("/").Paste("Change 40").WaitNot("╵").Assert("Change 40").AssertNot("╹")
 }
 
 func TestListScrollbarAccountsForStackHeaders(t *testing.T) {
@@ -130,10 +130,10 @@ func TestListScrollbarAccountsForStackHeaders(t *testing.T) {
 	h := newTUIHarness(t, m)
 	header := m.listLines()[0].header
 	require.NotEmpty(t, header)
-	bar := h.Locate(reel.Nth(-1, reel.Contains("┃")))
+	bar := h.Locate(reel.Contains("╵"))
 	bar.LeftClick().Wait("owner/repo#10").WaitNot(header).Key("g").Wait(header)
 	// Folding the stack reduces five display lines to two.
-	h.Locate(reel.Contains(header)).LeftClick().WaitNot("┃").AssertNot("█")
+	h.Locate(reel.Contains(header)).LeftClick().WaitNot("╵").AssertNot("╹")
 }
 
 func TestReviewResizePreservesLogicalScrollPosition(t *testing.T) {
