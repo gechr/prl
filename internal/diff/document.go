@@ -363,12 +363,19 @@ func paint(cells []*sourceLine, lexer chroma.Lexer, style *chroma.Style) {
 }
 
 func writeForeground(w io.Writer, style *chroma.Style, tokens iter.Seq[chroma.Token]) error {
+	const defaultForeground = "\x1b[39m"
 	colors := make(map[chroma.TokenType]string)
 	for line := range chroma.SplitTokensIntoLines(tokens) {
 		var out strings.Builder
+		active := defaultForeground
 		for _, t := range line {
+			value := strings.TrimSuffix(t.Value, "\n")
+			if value == "" {
+				continue
+			}
 			color, ok := colors[t.Type]
 			if !ok {
+				color = defaultForeground
 				entry := style.Get(t.Type)
 				if entry.Colour.IsSet() {
 					color = fmt.Sprintf(
@@ -380,14 +387,14 @@ func writeForeground(w io.Writer, style *chroma.Style, tokens iter.Seq[chroma.To
 				}
 				colors[t.Type] = color
 			}
-			value := strings.TrimSuffix(t.Value, "\n")
-			if value != "" {
+			if color != active {
 				out.WriteString(color)
-				out.WriteString(value)
-				if color != "" {
-					out.WriteString("\x1b[39m")
-				}
+				active = color
 			}
+			out.WriteString(value)
+		}
+		if active != defaultForeground {
+			out.WriteString(defaultForeground)
 		}
 		if _, err := fmt.Fprintln(w, out.String()); err != nil {
 			return err
