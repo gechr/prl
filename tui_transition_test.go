@@ -23,13 +23,15 @@ func TestStartInDiff(t *testing.T) {
 		m := approvalTestModel("", first, hidden, last)
 		m.cli.Diff, m.cli.Interactive = true, interactive
 		m.filterHidden = prKeys{makePRKey(hidden): true}
+		prior := m.flash.Set("Previous result", false)
 		require.True(t, m.startInDiff())
+		m.flash.Clear(prior)
 		require.Equal(t, tuiViewDiff, m.view)
 		require.Equal(t, makePRKey(first), m.diffAwaitKey)
 		require.Equal(t, []prKey{makePRKey(last)}, m.diffQueue)
 		require.Empty(t, m.selected)
-		_, _, pending := strings.Cut(ansi.Strip(m.View().Content), "Diffing "+first.Ref())
-		require.True(t, pending)
+		require.Equal(t, statusDiffing+" "+first.Ref()+valueEllipsis,
+			strings.TrimSpace(ansi.Strip(m.View().Content)))
 
 		loading, _ := pressKey(t, m, "q")
 		require.Equal(t, !interactive, loading.quitting)
@@ -38,8 +40,10 @@ func TestStartInDiff(t *testing.T) {
 			require.False(t, loading.diffLoading)
 		}
 
-		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first), diff: "+first"})
+		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first)})
 		require.Equal(t, makePRKey(first), m.diffKey)
+		_, _, hasHeader := strings.Cut(ansi.Strip(m.View().Content), first.Ref()+" »")
+		require.True(t, hasHeader)
 		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
 		require.Equal(t, makePRKey(last), m.diffAwaitKey)
 		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(last), diff: "+last"})

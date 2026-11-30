@@ -289,8 +289,9 @@ func (d *Document) Project(width int, method ansi.Method, opts Options) *View {
 func (b block) heading(width int, method ansi.Method, opts Options) headerRow {
 	switch {
 	case b.gap:
+		label := ansi.SGR(ansi.AttrItalic) + b.meta + ansi.SGR(ansi.AttrNoItalic)
 		return headerRow{
-			text:  "▌⋯ " + lg.NewStyle().Italic(true).Render(b.meta) + " ⋯",
+			text:  "▌⋯ " + label + " ⋯",
 			style: opts.Header,
 		}
 	case b.meta == "":

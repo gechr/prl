@@ -2184,6 +2184,11 @@ func (m tuiModel) rowGutter(idx int) string {
 }
 
 func (m tuiModel) viewDiff() tea.View {
+	if m.diffKey == "" {
+		screen := m.ensureScreen()
+		status := bloom.Layer(bloom.Text(m.renderFlashStatus()).Truncate())
+		return m.pointerView(screen.root, bloom.Overlay(bloom.Space(), status))
+	}
 	var header bloom.Child
 	headerStyle := styleLabel.Bold(true)
 	if idx := m.resolveIndex(m.diffKey, -1); idx >= 0 && idx < len(m.rows) {
@@ -3019,12 +3024,12 @@ func (m tuiModel) listHelpPairs() []key.Hint {
 }
 
 func (m tuiModel) diffHelpPairs() []key.Hint {
+	if m.diffLoading && m.diffKey == "" {
+		return nil
+	}
 	dismiss := key.Hint{Key: tuiKeybindDiff, Desc: tuiHelpDismiss}
 	if m.cli.diffOnly() {
 		dismiss.Desc = tuiHelpQuit
-	}
-	if m.diffLoading && m.diffKey == "" {
-		return []key.Hint{dismiss}
 	}
 	if m.inline != nil {
 		return []key.Hint{{Key: inlinePostKey, Desc: "post"}, {Key: key.Esc, Desc: "keep draft"}}

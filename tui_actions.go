@@ -406,9 +406,8 @@ func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batc
 // flashPending sets a persistent in-progress status (e.g. "Merging foo/bar#421...")
 // that remains visible until replaced by the action result.
 func flashPending(m *tuiModel, verb string, pr *PullRequest) {
-	m.flash.Msg = m.styles.statusPending.Render(verb) + " " +
-		styleRef.Render(pr.Ref()) + valueEllipsis
-	m.flash.Err = false
+	msg := m.styles.statusPending.Render(verb) + " " + styleRef.Render(pr.Ref()) + valueEllipsis
+	m.flash.Set(msg, false)
 }
 
 func flashResult(m *tuiModel, action, ref, url string, isErr bool) tea.Cmd {

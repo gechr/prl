@@ -109,8 +109,13 @@ func TestNativeDiffEdgeAndGapLabels(t *testing.T) {
 					diffFetchedMsg{key: m.diffKey, diff: raw, patch: cfg.parse(raw, "")},
 				)
 				h := newTUIHarness(t, m)
-				gap := h.Locate(reel.Contains("⋯ 1 unchanged line ⋯"))
-				require.Zero(t, cellStyle(h, gap).Attrs&vt.AttrItalic)
+				const gapLabel = "⋯ 1 unchanged line ⋯"
+				gap := h.Locate(reel.Contains(gapLabel))
+				opening := cellStyle(h, gap)
+				closing := cellStyle(h, gap.Offset(lg.Width(gapLabel)-1, 0))
+				requireScreenColor(t, opening.Fg, cfg.options().Header.GetForeground())
+				require.Equal(t, opening, closing)
+				require.Zero(t, opening.Attrs&vt.AttrItalic)
 				require.NotZero(t, cellStyle(h, gap.Offset(2, 0)).Attrs&vt.AttrItalic)
 				require.Zero(t, cellStyle(h, h.Locate(reel.Contains("@@"))).Attrs&vt.AttrItalic)
 				code := h.Locate(reel.Contains("xxxx"))
