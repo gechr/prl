@@ -13,6 +13,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/prl/internal/markdown"
+	"github.com/gechr/prl/internal/timefmt"
 )
 
 // LineRange uses GitHub file coordinates, inclusive at both ends.
@@ -259,7 +260,8 @@ func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
 			if label.commentURL != "" {
 				stamp = ansi.SetHyperlink(label.commentURL) + stamp + ansi.ResetHyperlink()
 			}
-			timestamp := bloom.Text(stamp).Truncate().Selectable().Style(label.style.Bold(false))
+			timestamp := bloom.Text(stamp).Truncate().Selectable().Style(label.style.Bold(false)).
+				Tooltip(timefmt.Tooltip(label.createdAt, time.Now()))
 			text = bloom.Row(bloom.Fill(text), bloom.Auto(timestamp)).Gap(1)
 		}
 		bar := bloom.Fixed(

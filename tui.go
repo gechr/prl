@@ -31,6 +31,7 @@ import (
 	"github.com/gechr/primer/table"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/markdown"
+	"github.com/gechr/prl/internal/timefmt"
 	xansi "github.com/gechr/x/ansi"
 	"github.com/gechr/x/human"
 	xslices "github.com/gechr/x/slices"
@@ -2067,9 +2068,7 @@ func (m tuiModel) viewList() tea.View {
 		padding := strings.Repeat(" ", max(0, rowWidth-method.StringWidth(line)))
 		return layout.PreserveBackground(line+padding, bg)
 	}
-	rowHover := lg.NewStyle().Inline(true).Transform(func(line string) string {
-		return rowBackground(line, hoverBG)
-	})
+	rowHover := lg.NewStyle().Background(colorSelectionBG)
 	listHeight := viewport + m.listHeaderAndFilterRows()
 	hoverEnabled := m.canOpenPresetMenu(listHeight) && !m.presetMenu.open
 	treeX := m.listPrefixWidth() - stackTreeWidth
@@ -2103,16 +2102,54 @@ func (m tuiModel) viewList() tea.View {
 			line = rowBackground(line, bg)
 		}
 		node := bloom.Text(line).NoWrap()
-		if hoverEnabled && idx >= 0 && idx != m.cursor {
-			// Hover belongs to the screen row when scrolling changes the PR underneath it.
-			node = node.ID(bloom.ID("pr-row/" + strconv.Itoa(pos-m.offset))).HoverStyle(rowHover)
+		highlight := func(content bloom.Child) bloom.Child {
+			if hoverEnabled && idx >= 0 && idx != m.cursor {
+				// Hover belongs to the screen row when scrolling changes the PR underneath it.
+				return bloom.Box(lg.NewStyle(), content).
+					ID(bloom.ID("pr-row/" + strconv.Itoa(pos-m.offset))).
+					HoverStyle(rowHover)
+			}
+			return content
 		}
-		node = node.On(screen.clickRow(rowKey, entry.stackKey, stackHeader, treeX))
 		if stackHeader {
-			return node
+			return bloom.Auto(highlight(node)).
+				On(screen.clickRow(rowKey, entry.stackKey, stackHeader, treeX))
 		}
-		// Hover follows the screen row, but both clicks must land on the same PR.
-		return bloom.Auto(node).ID(bloom.ID("pr/" + string(rowKey))).On(screen.openRow(rowKey))
+		start := method.StringWidth(
+			layout.ExpandTabs(m.rowGutter(idx) + index + indexGap + entry.tree),
+		)
+		cells := []bloom.Child{bloom.Fixed(start, bloom.Text(" ").NoWrap())}
+		row := m.rows[idx]
+		count := min(len(m.sortColumns), len(m.colWidths))
+		for i := range count {
+			size := m.colWidths[i]
+			cell := bloom.Fixed(size, bloom.Space())
+			switch m.sortColumns[i] {
+			case colTitle:
+				if i < len(row.Cells) {
+					title := row.Cells[i]
+					visible := min(size, rowWidth-start)
+					if title.Plain != row.Item.Title ||
+						method.StringWidth(layout.ExpandTabs(title.Text)) > visible {
+						cell = cell.Tooltip(row.Item.Title)
+					}
+				}
+			case valueCreated:
+				cell = cell.Tooltip(timefmt.Tooltip(row.Item.CreatedAt, time.Now()))
+			case valueUpdated:
+				cell = cell.Tooltip(timefmt.Tooltip(row.Item.UpdatedAt, time.Now()))
+			}
+			cells = append(cells, cell)
+			if i < count-1 {
+				cells = append(cells, bloom.Fixed(columnGap, bloom.Space()))
+			}
+			start += size + columnGap
+		}
+		label := bloom.Layer(node).Place(image.Rect(0, 0, rowWidth, 1))
+		content := bloom.Overlay(bloom.Row(cells...), label)
+		// Both clicks must land on the same PR.
+		return bloom.Auto(highlight(content)).ID(bloom.ID("pr/" + string(rowKey))).
+			On(screen.clickRow(rowKey, entry.stackKey, false, treeX)).On(screen.openRow(rowKey))
 	}).Offset(m.offset).ID(prListID)
 	if len(visible) > viewport {
 		body = bloom.Row(

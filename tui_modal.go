@@ -77,6 +77,7 @@ func newTUIScreen(method ansi.Method) *tuiScreen {
 func (s *tuiScreen) resetRoot(method ansi.Method) {
 	s.root = bloom.New(
 		bloom.WithWidthMethod(method),
+		bloom.WithTooltips(bloom.Tooltips{}),
 		bloom.WithColors(s.fg, s.bg),
 		bloom.WithFocus(&s.focus),
 	)

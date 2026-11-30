@@ -214,6 +214,7 @@ func (v *reviewViewport) resetInput() {
 	v.pointer = scrollPointer{}
 	v.root = bloom.New(
 		bloom.WithWidthMethod(v.method),
+		bloom.WithTooltips(bloom.Tooltips{}),
 		bloom.WithClipboard(copyToClipboard),
 		bloom.WithCopyFlash(v.animations),
 		// Diff headers jump on release. There is no double-click action to disambiguate.

@@ -400,6 +400,16 @@ func TestBackgroundApprovalCompletionPreservesNewDiffQueue(t *testing.T) {
 			m, cmd := updateModel(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModAlt})
 			require.NotNil(t, cmd)
 			completion := cmd()
+			if batch, ok := completion.(tea.BatchMsg); ok {
+				for _, next := range batch {
+					if msg := next(); msg != nil {
+						if _, ok := msg.(actionDoneMsg); ok {
+							completion = msg
+							break
+						}
+					}
+				}
+			}
 			done, ok := completion.(actionDoneMsg)
 			require.True(t, ok)
 			require.Equal(t, 1, m.actionsInFlight)
