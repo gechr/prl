@@ -13,25 +13,28 @@ import (
 	xos "github.com/gechr/x/os"
 )
 
-// Each PR remembers its last bulk choice and the threads that differ from it.
+// Each PR remembers its explicit fold choices. A nil bulk choice follows GitHub resolution.
 type threadFolds struct {
-	FoldNew   bool            `json:"fold_new,omitempty"`
+	FoldNew   *bool           `json:"fold_new,omitempty"`
 	Overrides map[string]bool `json:"overrides,omitempty"`
 }
 
-func (f threadFolds) collapsed(id string) bool {
+func (f threadFolds) collapsed(id string, resolved bool) bool {
 	if folded, ok := f.Overrides[id]; ok {
 		return folded
 	}
-	return f.FoldNew
+	if f.FoldNew != nil {
+		return *f.FoldNew
+	}
+	return resolved
 }
 
 func (f threadFolds) withFold(id string, collapsed bool) threadFolds {
 	if id == "" {
-		return threadFolds{FoldNew: collapsed}
+		return threadFolds{FoldNew: new(collapsed)}
 	}
 	f.Overrides = maps.Clone(f.Overrides)
-	if collapsed == f.FoldNew {
+	if f.FoldNew != nil && collapsed == *f.FoldNew {
 		delete(f.Overrides, id)
 	} else {
 		if f.Overrides == nil {
@@ -89,9 +92,6 @@ func (m tuiModel) saveThreadFold(key prKey, id string, collapsed bool) error {
 		return err
 	}
 	folds = folds.withFold(id, collapsed)
-	if !folds.FoldNew && len(folds.Overrides) == 0 {
-		return xos.RemoveIfExists(path)
-	}
 	data, err := json.Marshal(folds)
 	if err != nil {
 		return err

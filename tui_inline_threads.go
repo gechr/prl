@@ -17,7 +17,9 @@ type threadSnapshot struct {
 }
 
 func (s *threadSnapshot) allCollapsed() bool {
-	return !slices.ContainsFunc(s.threads, func(t diff.Thread) bool { return !s.collapsed(t.ID) })
+	return !slices.ContainsFunc(s.threads, func(t diff.Thread) bool {
+		return !s.collapsed(t.ID, t.Resolved)
+	})
 }
 
 func (m *tuiModel) toggleThreadFold(id string) tea.Cmd {
@@ -25,10 +27,16 @@ func (m *tuiModel) toggleThreadFold(id string) tea.Cmd {
 	if s == nil || m.diffView == nil || m.diffView.threads != s || m.diffLoading {
 		return nil
 	}
-	if id != "" && m.findThread(id) == nil {
-		return nil
+	var collapse bool
+	if id == "" {
+		collapse = !s.allCollapsed()
+	} else {
+		thread := m.findThread(id)
+		if thread == nil {
+			return nil
+		}
+		collapse = !s.collapsed(id, thread.Resolved)
 	}
-	collapse := !s.collapsed(id)
 	var notice tea.Cmd
 	if id != "" && m.inline != nil && m.inline.target.thread == id {
 		if m.inline.sending {
@@ -36,9 +44,6 @@ func (m *tuiModel) toggleThreadFold(id string) tea.Cmd {
 		}
 		notice = m.dismissInlineEditor(true)
 		collapse = true
-	}
-	if id == "" {
-		collapse = !s.allCollapsed()
 	}
 	next := *s
 	next.threadFolds = s.withFold(id, collapse)

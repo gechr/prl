@@ -329,7 +329,7 @@ func TestAdjacentCollapsedThreads(t *testing.T) {
 			folded := map[string]bool{"first": tc.first, "second": tc.second}
 			view := doc.Project(100, ansi.WcWidth, diff.Options{
 				Layout: layout, Threads: []diff.Thread{{ID: "first"}, {ID: "second"}},
-				ThreadCollapsed: func(id string) bool { return folded[id] },
+				ThreadCollapsed: func(id string, _ bool) bool { return folded[id] },
 			})
 			first, ok := view.ThreadRow("first")
 			require.True(t, ok)

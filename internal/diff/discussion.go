@@ -171,7 +171,7 @@ func (l *discussionLayout) thread(i, source int) {
 	}
 	editing := l.editor != nil && l.editor.Thread == t.ID
 	collapsed := !editing && l.view.options.ThreadCollapsed != nil &&
-		l.view.options.ThreadCollapsed(t.ID)
+		l.view.options.ThreadCollapsed(t.ID, t.Resolved)
 	panel := l.view.options.ThreadPanel
 	emit(
 		headerRow{

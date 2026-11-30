@@ -224,7 +224,10 @@ func TestFoldInlineThreads(t *testing.T) {
 	}}}
 	m.applyWindowSize(170, 38)
 	h := newTUIHarness(t, m)
-	h.Wait("First observation").Wait("Second observation")
+	h.Wait("First observation").
+		Assert("▸ sample.txt · R2 · resolved").
+		AssertNot("Second observation")
+	h.Locate(reel.Contains("▸ sample.txt · R2")).LeftClick().Wait("Second observation")
 	arrow := h.Locate(reel.Contains("▾ sample.txt · R1"))
 	normal := cellStyle(h, arrow)
 	left := arrow.Offset(-1, 0)
@@ -320,13 +323,13 @@ func TestRefreshPreservesThreadFolds(t *testing.T) {
 	msg.threads = append(msg.threads, diff.Thread{ID: "three"})
 	m.receiveThreads(msg)
 	s := m.threadSnapshot(key)
-	require.True(t, s.collapsed("one"))
-	require.False(t, s.collapsed("two"))
-	require.True(t, s.collapsed("three"))
+	require.True(t, s.collapsed("one", false))
+	require.False(t, s.collapsed("two", false))
+	require.True(t, s.collapsed("three", false))
 	m.toggleThreadFold("")
 	require.True(t, m.threadSnapshot(key).allCollapsed())
 	m.toggleThreadFold("")
-	require.False(t, m.threadSnapshot(key).collapsed("one"))
+	require.False(t, m.threadSnapshot(key).collapsed("one", false))
 }
 
 func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
@@ -664,7 +667,8 @@ func TestInlineThreadPresentation(t *testing.T) {
 			}
 			m.syncDiffView()
 			h := newTUIHarness(t, m)
-			h.Wait("Another observation")
+			h.Wait("· resolved")
+			h.Locate(reel.Contains("▸ sample.txt")).LeftClick().Wait("Another observation")
 			name := h.Locate(reel.Contains("River Finch (reader)"))
 			login := h.Locate(reel.Contains("(reader)"))
 			visitor := h.Locate(reel.Contains("@visitor"))
@@ -895,7 +899,9 @@ func TestResolveInlineThread(t *testing.T) {
 	m.syncDiffView()
 	h := newTUIHarness(t, m)
 	h.Wait("Resolve").AssertNot("Unresolve")
-	h.Locate(reel.Contains("Resolve")).LeftClick().Wait("Unresolve").Assert("R1 · resolved")
+	h.Locate(reel.Contains("Resolve")).LeftClick().
+		Wait("▸ sample.txt · R1 · resolved").AssertNot("Unresolve")
+	h.Locate(reel.Contains("▸ sample.txt")).LeftClick().Wait("Unresolve")
 	h.Locate(reel.Contains("Unresolve")).LeftClick().Wait("Resolve").AssertNot("R1 · resolved")
 	fail.Store(true)
 	h.Locate(reel.Contains("Resolve")).

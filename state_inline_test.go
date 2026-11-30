@@ -68,7 +68,10 @@ func TestThreadFoldsSurviveRestart(t *testing.T) {
 			at := diff.Anchor{Path: "sample.txt", Line: i + 1}
 			threads = append(
 				threads,
-				diff.Thread{ID: id, Range: diff.LineRange{Start: at, End: at}},
+				diff.Thread{
+					ID: id, Resolved: id == "resolved",
+					Range: diff.LineRange{Start: at, End: at},
+				},
 			)
 		}
 		head := m.diffCache[key].headSHA
@@ -77,44 +80,48 @@ func TestThreadFoldsSurviveRestart(t *testing.T) {
 		)
 		return m
 	}
-	first := open("reader", "a", "b")
+	first := open("reader", "a", "b", "resolved")
+	first.toggleThreadFold("resolved")
 	second := open("reader", "a", "b")
 	first.toggleThreadFold("a")
 	second.toggleThreadFold("b")
-	require.False(t, second.threadSnapshot(second.diffKey).collapsed("a"))
-	resumed := open("reader", "a", "b", "c")
+	require.False(t, second.threadSnapshot(second.diffKey).collapsed("a", false))
+	resumed := open("reader", "a", "b", "c", "resolved")
 	folds := resumed.threadSnapshot(resumed.diffKey)
-	require.True(t, folds.collapsed("a"))
-	require.True(t, folds.collapsed("b"))
-	require.False(t, folds.collapsed("c"))
+	require.True(t, folds.collapsed("a", false))
+	require.True(t, folds.collapsed("b", false))
+	require.False(t, folds.collapsed("c", false))
+	require.False(t, folds.collapsed("resolved", true))
+	require.True(t, resumed.loadThreadFolds("sample/other#2").collapsed("resolved", true))
 
 	resumed.toggleThreadFold("")
 	resumed.toggleThreadFold("b")
 	resumed = open("reader", "a", "b", "c", "d")
 	folds = resumed.threadSnapshot(resumed.diffKey)
-	require.True(t, folds.collapsed("a"))
-	require.False(t, folds.collapsed("b"))
-	require.True(t, folds.collapsed("d"))
-	require.False(t, resumed.loadThreadFolds("sample/other#2").collapsed("a"))
+	require.True(t, folds.collapsed("a", false))
+	require.False(t, folds.collapsed("b", false))
+	require.True(t, folds.collapsed("d", false))
+	require.False(t, resumed.loadThreadFolds("sample/other#2").collapsed("a", false))
 	other := open("another-reader", "a", "b")
-	require.False(t, other.threadSnapshot(other.diffKey).collapsed("a"))
+	require.False(t, other.threadSnapshot(other.diffKey).collapsed("a", false))
 
 	resumed.toggleThreadFold("")
 	resumed.toggleThreadFold("")
 	path := resumed.threadFoldPath(resumed.diffKey)
-	require.NoFileExists(t, path)
+	resumed = open("reader", "resolved")
+	require.False(t, resumed.threadSnapshot(resumed.diffKey).allCollapsed())
 	require.NoError(t, os.WriteFile(path, []byte("{"), inlineStateFileMode))
 	resumed = open("reader", "a", "b")
-	require.False(t, resumed.threadSnapshot(resumed.diffKey).collapsed("a"))
+	require.False(t, resumed.threadSnapshot(resumed.diffKey).collapsed("a", false))
 	resumed.toggleThreadFold("b")
 	resumed = open("reader", "a", "b")
-	require.True(t, resumed.threadSnapshot(resumed.diffKey).collapsed("b"))
+	require.True(t, resumed.threadSnapshot(resumed.diffKey).collapsed("b", false))
 
 	lock, err := lockInlineState(resumed.threadFoldDir)
 	require.NoError(t, err)
 	defer lock.Close()
 	require.NotNil(t, resumed.toggleThreadFold("a"))
-	require.True(t, resumed.threadSnapshot(resumed.diffKey).collapsed("a"))
+	require.True(t, resumed.threadSnapshot(resumed.diffKey).collapsed("a", false))
 	require.Equal(
 		t,
 		"Could not save thread folds: another session is updating inline review state",

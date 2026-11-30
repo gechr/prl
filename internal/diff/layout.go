@@ -42,7 +42,7 @@ type Options struct {
 	ReplyButton, ReplyHover     lg.Style
 	ThreadAuthor                func(login string) (string, lg.Style)
 	ThreadTime                  func(time.Time) string
-	ThreadCollapsed             func(string) bool
+	ThreadCollapsed             func(id string, resolved bool) bool
 	Threads                     []Thread
 	Drafts                      map[Anchor]Draft
 	DraftMark                   lg.Style
