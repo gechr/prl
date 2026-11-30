@@ -326,7 +326,7 @@ type actionMsg struct {
 	action tuiAction
 	// outcome is set for approvals.
 	outcome   approveOutcome
-	approvals []approvalResult // approval legs of approve-and-merge
+	approvals []approvalResult // includes the approval leg when a subsequent merge fails
 	// navigated is true when navigation is handled at dispatch, so a
 	// background completion must preserve the current view.
 	navigated bool
@@ -368,9 +368,8 @@ type batchActionMsg struct {
 	failed    int
 	keys      []prKey
 	failures  []batchResult
-	actions   map[prKey]tuiAction      // individual merge results
-	outcomes  map[prKey]approveOutcome // set for approvals
-	approvals []approvalResult         // approval legs of approve-and-merge
+	actions   map[prKey]tuiAction // individual merge results
+	approvals []approvalResult
 }
 
 type batchResult struct {
@@ -1299,8 +1298,6 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			})
 		}
 		if errors.Is(msg.err, errReviewChanged) {
-			m.invalidateDiffHead(msg.key)
-			delete(m.diffStatus, msg.key)
 			flash := m.actionFlash(msg)
 			if m.view == tuiViewDiff && m.diffKey == msg.key {
 				return m, tea.Batch(flash, settleCmd, m.refreshOpenReview())
@@ -1319,15 +1316,6 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var settleCmd tea.Cmd
 		if len(msg.approvals) > 0 {
 			settleCmd = m.settleApprovals(msg.approvals)
-		} else if msg.action == tuiActionApproved {
-			results := make([]approvalResult, 0, msg.count)
-			for _, key := range msg.keys {
-				results = append(results, approvalResult{key: key, outcome: msg.outcomes[key]})
-			}
-			for _, f := range msg.failures {
-				results = append(results, approvalResult{key: f.key, err: f.err})
-			}
-			settleCmd = m.settleApprovals(results)
 		}
 		for _, key := range msg.keys {
 			action := msg.action

@@ -41,10 +41,13 @@ func (m tuiModel) reviewedRevision() *reviewedRevision {
 
 func (r *reviewedRevision) resolve(a *ActionRunner, pr PullRequest) (*diffComparison, error) {
 	if r == nil {
-		return nil, nil //nolint:nilnil // List actions have no displayed comparison.
+		return selectedPRHead(pr), nil
 	}
 	if !r.verifyDiff {
 		return newDiffComparison(r.head, r.base, r.patchDigest), nil
+	}
+	if r.head == "" || r.base.Ref == "" {
+		return nil, errReviewChanged
 	}
 	owner, repo := prOwnerRepo(pr)
 	raw, comparison, err := a.fetchDiff(owner, repo, pr.Number, true)
@@ -52,20 +55,24 @@ func (r *reviewedRevision) resolve(a *ActionRunner, pr PullRequest) (*diffCompar
 		return nil, err
 	}
 	head := comparison.Head.SHA
-	if (r.head != "" && r.head != head) ||
-		(r.base.Ref != "" && r.base.Ref != comparison.Base.Ref) ||
+	if r.head != head || r.base.Ref != comparison.Base.Ref ||
 		hashString(raw) != r.patchDigest {
 		return nil, errReviewChanged
 	}
 	return newDiffComparison(head, comparison.Base, r.patchDigest), nil
 }
 
-func (r *reviewedRevision) approve(a *ActionRunner, pr PullRequest) (approveOutcome, error) {
+func (r *reviewedRevision) approve(a *ActionRunner, pr PullRequest) approvalResult {
 	comparison, err := r.resolve(a, pr)
 	if err != nil {
-		return approvePosted, err
+		return approvalResult{key: makePRKey(pr), err: err}
 	}
-	return a.approvePRAt(pr, comparison)
+	return submitApproval(a, pr, comparison)
+}
+
+func submitApproval(a *ActionRunner, pr PullRequest, comparison *diffComparison) approvalResult {
+	outcome, err := a.approvePRAt(pr, comparison)
+	return approvalResult{key: makePRKey(pr), head: comparison.Head.SHA, outcome: outcome, err: err}
 }
 
 func (r *reviewedRevision) merge(a *ActionRunner, pr PullRequest) (string, error) {
@@ -79,12 +86,14 @@ func (r *reviewedRevision) merge(a *ActionRunner, pr PullRequest) (string, error
 
 // pendingApproval records an approval change that has been sent but not confirmed.
 type pendingApproval struct {
+	head   string
 	remove bool
 }
 
 // approvalResult is the outcome of one approval change.
 type approvalResult struct {
 	key     prKey
+	head    string
 	remove  bool
 	outcome approveOutcome
 	err     error
@@ -109,16 +118,17 @@ func isViewerApproved(pr PullRequest) bool {
 // approveCmd approves a single PR in the background.
 func approveCmd(actions *ActionRunner, t targetPR, revision *reviewedRevision) tea.Cmd {
 	return func() tea.Msg {
-		outcome, err := revision.approve(actions, t.pr)
+		approval := revision.approve(actions, t.pr)
 		return actionMsg{
 			index:     t.index,
 			key:       makePRKey(t.pr),
 			ref:       t.pr.Ref(),
 			url:       t.pr.URL,
 			action:    tuiActionApproved,
-			outcome:   outcome,
+			outcome:   approval.outcome,
+			approvals: []approvalResult{approval},
 			navigated: true,
-			err:       err,
+			err:       approval.err,
 		}
 	}
 }
@@ -136,16 +146,16 @@ func approveTargetsCmd(
 	copy(batch, targets)
 	return func() tea.Msg {
 		var mu sync.Mutex
-		outcomes := make(map[prKey]approveOutcome, len(batch))
+		approvals := make([]approvalResult, 0, len(batch))
 		msg := runBatchAction(actions, batch, tuiActionApproved,
 			func(a *ActionRunner, pr PullRequest) error {
-				outcome, err := a.approvePR(pr)
+				approval := revision.approve(a, pr)
 				mu.Lock()
-				outcomes[makePRKey(pr)] = outcome
+				approvals = append(approvals, approval)
 				mu.Unlock()
-				return err
+				return approval.err
 			})
-		msg.outcomes = outcomes
+		msg.approvals = approvals
 		return msg
 	}
 }
@@ -160,10 +170,9 @@ func approveAndMerge(
 	if err != nil {
 		return "", approvalResult{key: makePRKey(pr), err: err}, err
 	}
-	outcome, err := actions.approvePRAt(pr, comparison)
-	approval := approvalResult{key: makePRKey(pr), outcome: outcome, err: err}
-	if err != nil {
-		return "", approval, err
+	approval := submitApproval(actions, pr, comparison)
+	if approval.err != nil {
+		return "", approval, approval.err
 	}
 	owner, repo := prOwnerRepo(pr)
 	result, err := actions.mergeOrAutomergeAt(owner, repo, pr, comparison)
@@ -236,26 +245,24 @@ func (m *tuiModel) reconcileVisibility(key prKey) {
 	delete(m.selected, key)
 }
 
-// beginApproval optimistically marks PRs as approved by the viewer, hiding
-// rows that no longer match the filters. Callers capture the PRs for the
-// approve command before calling this.
-func (m *tuiModel) beginApproval(keys []prKey) {
-	m.beginApprovalChange(keys, false)
-}
-
-func (m *tuiModel) beginApprovalChange(keys []prKey, remove bool) {
+// Project the write onto the head selected when the action or prompt opened.
+func (m *tuiModel) beginApprovalTargets(
+	targets []targetPR,
+	remove bool,
+	revision *reviewedRevision,
+) {
 	if m.pendingApprovals == nil {
 		m.pendingApprovals = make(map[prKey]pendingApproval)
 	}
 	if m.approvalGen == nil {
 		m.approvalGen = make(map[prKey]int)
 	}
-	for _, key := range keys {
-		pr := m.prForKey(key)
-		if pr == nil {
-			continue
+	for _, t := range targets {
+		key, head := makePRKey(t.pr), t.pr.HeadSHA
+		if !remove && revision != nil && revision.head != "" {
+			head = revision.head
 		}
-		m.pendingApprovals[key] = pendingApproval{remove: remove}
+		m.pendingApprovals[key] = pendingApproval{head: head, remove: remove}
 		m.approvalGen[key]++
 		m.projectPR(key)
 		m.reconcileVisibility(key)
@@ -274,16 +281,28 @@ func (m *tuiModel) settleApprovals(results []approvalResult) tea.Cmd {
 	updated, missing := false, false
 	changed := make(prKeys)
 	for _, r := range results {
-		_, wasPending := m.pendingApprovals[r.key]
+		pending, wasPending := m.pendingApprovals[r.key]
 		delete(m.pendingApprovals, r.key)
 		m.approvalGen[r.key]++
 		if r.err == nil && r.outcome != approveSkippedAggregate {
 			updated = true
 			changed[r.key] = true
-			m.updateConfirmed(
-				r.key,
-				func(pr *PullRequest) { pr.viewerApproved = !r.remove; pr.viewerApprovalLoaded = true },
-			)
+			head := r.head
+			if head == "" {
+				head = pending.head
+			}
+			m.updateConfirmed(r.key, func(pr *PullRequest) {
+				if pr.HeadSHA == "" && wasPending && pending.head == "" {
+					// A list row can lack a head until the write resolves it.
+					pr.HeadSHA = r.head
+				}
+				sameHead := pr.HeadSHA == head
+				if sameHead || r.remove {
+					pr.viewerApproved = !r.remove
+					// Dismissals span heads. A later approval may need a fresh read.
+					pr.viewerApprovalLoaded = sameHead
+				}
+			})
 			m.reconcileVisibility(r.key)
 			continue
 		}
@@ -395,9 +414,13 @@ func (m *tuiModel) applyPRStatus(msg prStatusMsg) {
 	if m.itemForKey(msg.key) == nil {
 		return
 	}
-	_, pending := m.pendingApprovals[msg.key]
-	viewerCurrent := !pending && msg.gen == m.approvalGen[msg.key]
 	fresh := msg.pr
+	pending, inFlight := m.pendingApprovals[msg.key]
+	viewerCurrent := !inFlight && msg.gen == m.approvalGen[msg.key]
+	if inFlight && fresh.reviewDecisionLoaded && fresh.HeadSHA != "" &&
+		fresh.HeadSHA != pending.head {
+		viewerCurrent = true // The pending write targets a different head.
+	}
 	if fresh.reviewDecisionLoaded && !msg.stamp.fetchedAt.IsZero() {
 		m.recordDirectLifecycle(msg.key, fresh)
 	}

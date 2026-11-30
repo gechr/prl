@@ -279,7 +279,10 @@ func TestBatchApprovalRestoresOnlyFailedKeys(t *testing.T) {
 		failed:   1,
 		keys:     []prKey{k1},
 		failures: []batchResult{{key: k2, ref: string(k2), err: errApproveTest}},
-		outcomes: map[prKey]approveOutcome{k1: approvePosted},
+		approvals: []approvalResult{
+			{key: k1, outcome: approvePosted},
+			{key: k2, err: errApproveTest},
+		},
 	})
 
 	require.True(t, m.filterHidden[k1])
@@ -371,6 +374,9 @@ func TestListApproveConfirmBeginsOnAccept(t *testing.T) {
 	pending, release := holdTUIRequest()
 	defer release()
 	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet {
+			return jsonResponse(req, http.StatusOK, reviewTestComparison), nil
+		}
 		<-pending
 		return jsonResponse(req, http.StatusCreated, `{}`), nil
 	})

@@ -160,6 +160,8 @@ For flags that accept a GitHub user, `copilot` is an alias for `copilot-pull-req
 | `--update`               |       | Update each PR branch from its base branch   |
 | `--yes`                  | `-y`  | Skip the confirmation prompt                 |
 
+With `--approve --update`, prl approves the selected head before requesting a branch update against that SHA. To approve and merge the updated head, run `--update` first, then review the result before using `--approve --merge` or `--approve --force-merge`.
+
 ### Actions
 
 | Flag        | Short | Description                                                                                                                        |
@@ -214,7 +216,7 @@ For flags that accept a GitHub user, `copilot` is an alias for `copilot-pull-req
 - Review conversations appear beneath their lines. File-level and outdated conversations appear under the file header, or after the diff if the file is absent. Each comment's timestamp links to it on GitHub. Press `z` to collapse all threads in the current PR, or expand them if all are collapsed. Click a thread's disclosure arrow to toggle it individually. prl remembers these choices for each PR across restarts. Use `[` and `]` to jump to the previous or next thread. The footer shows which directions are available. Press Enter on a focused thread or click **Reply** to respond. `Ctrl+s` posts immediately. Drafts save automatically to local state and survive restarts. Esc keeps the draft at its lines. Click its pink `[+]` or press `I` to resume. **Cancel** discards the active draft. With event streams enabled, incoming reviews refresh the conversation.
 - Set `tui.diff.review_comments: false` to turn off inline comments, replies, drafts, and thread reads. The TUI also skips GitHub's shared review-submitted event, so approvals and requests for changes appear on the next PR status refresh.
 - In a diff or detail view, drag to select text. Hold the pointer above or below the content to keep scrolling, then press `Ctrl+c` to copy the selection.
-- `a`: approve, or unapprove your own approval. Unapprove opens a reason editor prefilled with "Approval withdrawn by reviewer." In diff view, approving advances to the next PR.
+- `a`: approve, or unapprove your own approval. Approvals name the selected head commit. If the head changes, refresh and review the new revision before approving. Unapprove opens a reason editor prefilled with "Approval withdrawn by reviewer." In diff view, approving advances to the next PR.
 - `Alt+a`: approve or unapprove without confirmation, using the default reason.
 - `--interval 30s`: slow auto-refresh.
 - Auto-refresh keeps its idle backoff. Pending CI is checked each refresh. Settled status is reused for up to a minute on screen and three minutes off screen, subject to the refresh interval and rate limits.

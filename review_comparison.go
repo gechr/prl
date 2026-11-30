@@ -17,11 +17,18 @@ type diffComparison struct {
 	Base diffBase
 
 	patchDigest string // empty for a review of PR details only
+	headOnly    bool   // CLI and list approvals have no displayed patch
 }
 
 func newDiffComparison(head string, base diffBase, patchDigest string) *diffComparison {
 	c := &diffComparison{Base: base, patchDigest: patchDigest}
 	c.Head.SHA = head
+	return c
+}
+
+func selectedPRHead(pr PullRequest) *diffComparison {
+	c := &diffComparison{headOnly: true}
+	c.Head.SHA = pr.HeadSHA
 	return c
 }
 
@@ -31,14 +38,21 @@ func (c *diffComparison) checkedHead(a *ActionRunner, path string, changed error
 	if c == nil {
 		return "", nil
 	}
-	if c.Head.SHA == "" || c.Base.Ref == "" {
+	if !c.headOnly && (c.Head.SHA == "" || c.Base.Ref == "") {
 		return "", changed
 	}
 	var current diffComparison
 	if err := a.rest.Get(path, &current); err != nil {
 		return "", err
 	}
-	if current.Head.SHA != c.Head.SHA || current.Base.Ref != c.Base.Ref {
+	if current.Head.SHA == "" || (c.Head.SHA != "" && current.Head.SHA != c.Head.SHA) {
+		return "", changed
+	}
+	if c.headOnly {
+		c.Head.SHA = current.Head.SHA
+		return c.Head.SHA, nil
+	}
+	if current.Base.Ref != c.Base.Ref {
 		return "", changed
 	}
 	if c.patchDigest == "" || (c.Base.SHA != "" && current.Base.SHA == c.Base.SHA) {

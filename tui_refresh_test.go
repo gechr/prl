@@ -53,6 +53,7 @@ func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
 					ids = append(ids, id)
 					mergeNodes = append(mergeNodes, map[string]any{
 						"id": id, "mergeStateStatus": "CLEAN", "reviewDecision": "APPROVED",
+						"headRefOid": "replacement",
 					})
 					reviewNodes = append(reviewNodes, map[string]any{
 						"id": id, "latestOpinionatedReviews": map[string]any{
@@ -153,6 +154,58 @@ func TestUnchangedActionsDoNotQueueRefresh(t *testing.T) {
 	}
 }
 
+func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
+	first, second := approvalTestPR(1), approvalTestPR(2)
+	first.HeadSHA, second.HeadSHA = "original", "unrelated"
+	k1, k2 := makePRKey(first), makePRKey(second)
+	stale := fmt.Errorf("review precondition: %w", errReviewChanged)
+	for _, tc := range []struct {
+		name string
+		msg  tea.Msg
+	}{
+		{"single approval", actionMsg{
+			action: tuiActionApproved, key: k1, err: stale,
+			approvals: []approvalResult{{key: k1, err: stale}},
+		}},
+		{"approval succeeded before stale merge", actionMsg{
+			action: tuiActionMerged, key: k1, err: stale,
+			approvals: []approvalResult{{key: k1, outcome: approvePosted}},
+		}},
+		{"batch approvals", batchActionMsg{
+			action: tuiActionApproved, count: 2, failed: 2,
+			approvals: []approvalResult{{key: k1, err: stale}, {key: k2, err: errApproveTest}},
+			failures:  []batchResult{{key: k1, err: stale}, {key: k2, err: errApproveTest}},
+		}},
+		{"batch approve and merge", batchActionMsg{
+			action: tuiActionMerged, count: 2, failed: 2,
+			approvals: []approvalResult{{key: k1, outcome: approveAlreadyViewer}, {key: k2, err: errApproveTest}},
+			failures:  []batchResult{{key: k1, err: stale}, {key: k2, err: errApproveTest}},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := approvalTestModel("", first, second)
+			m.autoRefresh = false
+			actions, calls := changedPRTestClient(t, []int{1})
+			m.gql = actions.gql
+			m, cmd := updateModel(t, m, actionDoneMsg{msg: tc.msg})
+			require.True(t, m.changedRefreshInFlight)
+			require.False(t, m.refreshing)
+			require.Equal(t, 1, m.prChangeGen[k1])
+			require.Zero(t, m.prChangeGen[k2])
+			batch, ok := cmd().(tea.BatchMsg)
+			require.True(t, ok)
+			result, ok := batch[len(batch)-1]().(changedPRsMsg)
+			require.True(t, ok)
+			require.NoError(t, result.err)
+			m, _ = updateModel(t, m, result)
+			require.Equal(t, 2, *calls)
+			require.Equal(t, "replacement", m.prForKey(k1).HeadSHA)
+			require.Equal(t, "unrelated", m.prForKey(k2).HeadSHA)
+			require.False(t, m.changedRefreshInFlight)
+		})
+	}
+}
+
 func TestLateActionRefreshesAfterExit(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1))
 	key := m.rowKeyAt(0)
@@ -203,10 +256,13 @@ func TestBatchRefreshIncludesOnlySuccessfulMutations(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1), approvalTestPR(2), approvalTestPR(3))
 	k1, k2, k3 := m.rowKeyAt(0), m.rowKeyAt(1), m.rowKeyAt(2)
 	m, _ = updateModel(t, m, batchActionMsg{
-		action: tuiActionApproved, count: 3, failed: 1,
-		keys: []prKey{k1, k2},
-		outcomes: map[prKey]approveOutcome{
-			k1: approvePosted, k2: approveAlreadyViewer,
+		action: tuiActionApproved,
+		count:  3,
+		failed: 1,
+		keys:   []prKey{k1, k2},
+		approvals: []approvalResult{
+			{key: k1, outcome: approvePosted},
+			{key: k2, outcome: approveAlreadyViewer},
 		},
 		failures: []batchResult{{key: k3, err: errApproveTest}},
 	})

@@ -26,43 +26,55 @@ func (m *tuiModel) startPeriodicRefresh() tea.Cmd {
 }
 
 // recordChangedPRs runs before action handling, which may leave the review view.
-// Failed and skipped actions do not need an authoritative read.
+// A rejected review precondition also needs a direct read before retrying.
 func (m *tuiModel) recordChangedPRs(msg tea.Msg) {
+	var approvals []approvalResult
+	var failures []batchResult
+	changed := make(prKeys)
 	switch msg := msg.(type) {
 	case actionDoneMsg:
 		m.recordChangedPRs(msg.msg)
+		return
 	case actionMsg:
-		for _, approval := range msg.approvals {
-			if approval.err == nil && approval.outcome == approvePosted {
-				m.markPRChanged(approval.key)
-			}
-		}
+		approvals = msg.approvals
 		_, hint := errors.AsType[*HintError](msg.err)
 		if msg.err != nil && !hint {
-			return
-		}
-		if msg.action != tuiActionOpened &&
+			failures = []batchResult{{key: msg.key, err: msg.err}}
+		} else if msg.action != tuiActionOpened &&
 			(msg.action != tuiActionApproved || msg.outcome == approvePosted) {
-			m.markPRChanged(msg.key)
+			changed[msg.key] = true
 			if msg.action == tuiActionBranchUpdated {
 				m.invalidateDiffHead(msg.key)
 			}
 		}
 	case batchActionMsg:
-		for _, approval := range msg.approvals {
-			if approval.err == nil && approval.outcome == approvePosted {
-				m.markPRChanged(approval.key)
-			}
-		}
-		for _, key := range msg.keys {
-			if msg.action != tuiActionOpened &&
-				(msg.action != tuiActionApproved || msg.outcomes[key] == approvePosted) {
-				m.markPRChanged(key)
+		approvals, failures = msg.approvals, msg.failures
+		if msg.action != tuiActionOpened && msg.action != tuiActionApproved &&
+			msg.action != tuiActionUnapproved {
+			for _, key := range msg.keys {
+				changed[key] = true
 				if msg.action == tuiActionBranchUpdated {
 					m.invalidateDiffHead(key)
 				}
 			}
 		}
+	default:
+		return
+	}
+	for _, approval := range approvals {
+		if approval.err == nil && approval.outcome == approvePosted {
+			changed[approval.key] = true
+		}
+	}
+	for _, failure := range failures {
+		if errors.Is(failure.err, errReviewChanged) {
+			changed[failure.key] = true
+			m.invalidateDiffHead(failure.key)
+			delete(m.diffStatus, failure.key)
+		}
+	}
+	for key := range changed {
+		m.markPRChanged(key)
 	}
 }
 
@@ -185,9 +197,13 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		}
 		if msg.events != nil && msg.events[key]&eventReviews == 0 {
 			// Status-only reads carry the viewer fields captured when the read began.
-			item.PR.viewerApproved = pr.viewerApproved
-			item.PR.viewerApprovalLoaded = pr.viewerApprovalLoaded
+			sameHead := item.PR.HeadSHA == pr.HeadSHA
+			item.PR.viewerApproved = sameHead && pr.viewerApproved
+			item.PR.viewerApprovalLoaded = sameHead && pr.viewerApprovalLoaded
 			item.PR.viewerIsAuthor = pr.viewerIsAuthor
+			if !sameHead {
+				m.requeueEvents(prEvents{key: eventReviews})
+			}
 		}
 		// Targeted reads use the canonical repository, even when the user named a redirect.
 		item.PR.requestedRef = pr.requestedRef
@@ -334,6 +350,10 @@ func (m tuiModel) reviewOutdated() bool {
 		cached, ok := m.diffCache[m.diffKey]
 		if !ok {
 			return m.resumeRefreshPending || m.diffHeadGen[m.diffKey] != 0
+		}
+		if !m.diffConfig().reviewCommentsEnabled() &&
+			(cached.requestedHeadSHA == "" || cached.baseRef == "") {
+			return true
 		}
 		pr := m.prForKey(m.diffKey)
 		return pr == nil || !m.diffCurrent(*pr, cached)

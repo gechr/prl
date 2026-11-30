@@ -74,7 +74,12 @@ func unapproveTargetsCmd(actions *ActionRunner, targets []targetPR, message stri
 	}
 }
 
-func (m *tuiModel) confirmApprovalChange(targets []targetPR, remove bool, cmd tea.Cmd) {
+func (m *tuiModel) confirmApprovalChange(
+	targets []targetPR,
+	remove bool,
+	cmd tea.Cmd,
+	revision *reviewedRevision,
+) {
 	action, verb := tuiActionApprove, "Approve"
 	if remove {
 		action, verb = tuiActionUnapprove, "Unapprove"
@@ -91,6 +96,5 @@ func (m *tuiModel) confirmApprovalChange(targets []targetPR, remove bool, cmd te
 			return unapproveTargetsCmd(actions, batch, submission.Input)
 		}
 	}
-	keys := targetKeys(targets)
-	m.confirmOnAccept = func(m *tuiModel) { m.beginApprovalChange(keys, remove) }
+	m.confirmOnAccept = func(m *tuiModel) { m.beginApprovalTargets(targets, remove, revision) }
 }

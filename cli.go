@@ -170,6 +170,15 @@ func (c *CLI) diffOnly() bool {
 	return c != nil && c.Diff && !c.Interactive
 }
 
+func (c *CLI) validateApprovalUpdate() error {
+	if c.Update && c.Approve && (c.ForceMerge || (c.Merge != nil && *c.Merge)) {
+		return fmt.Errorf(
+			"run --update first, then review the updated head before using --approve with --merge or --force-merge",
+		)
+	}
+	return nil
+}
+
 // Validate checks for mutually exclusive options.
 func (c *CLI) Validate() error {
 	c.Review = normalizeReviewFilterValue(c.Review)
@@ -210,6 +219,9 @@ func (c *CLI) Validate() error {
 		c.Owner.Values[i] = owner
 	}
 
+	if err := c.validateApprovalUpdate(); err != nil {
+		return err
+	}
 	if c.Close && c.Approve {
 		return fmt.Errorf("--close and --approve are mutually exclusive")
 	}

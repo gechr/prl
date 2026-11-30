@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -55,12 +56,22 @@ func (a *ActionRunner) Execute(cli *CLI, prs []PullRequest) error {
 		return nil
 	}
 
+	if err := cli.validateApprovalUpdate(); err != nil {
+		return err
+	}
+
 	if cli.Unsubscribe && len(cli.ReviewRequested.Values) == 0 {
 		if _, err := a.cachedCurrentLogin(); err != nil {
 			return err
 		}
 	}
 
+	revisions := make([]*diffComparison, len(prs))
+	if cli.Approve {
+		for i, pr := range prs {
+			revisions[i] = selectedPRHead(pr)
+		}
+	}
 	if cli.Approve && a.gql != nil {
 		if err := ensureReviewDecisions(a.gql, prs); err != nil {
 			clog.Debug().Err(err).Msg("Failed to preload review decisions")
@@ -69,7 +80,7 @@ func (a *ActionRunner) Execute(cli *CLI, prs []PullRequest) error {
 
 	// Phase 1: Comments (if --comment without --close)
 	if cli.Comment != "" && !cli.Close {
-		if err := a.runParallel(prs, func(pr PullRequest) error {
+		if err := a.runParallel(prs, func(_ int, pr PullRequest) error {
 			owner, repo := prOwnerRepo(pr)
 			if err := a.comment(owner, repo, pr.Number, cli.Comment); err != nil {
 				return err
@@ -85,8 +96,8 @@ func (a *ActionRunner) Execute(cli *CLI, prs []PullRequest) error {
 	}
 
 	// Phase 2: All other actions (parallel per-PR)
-	if err := a.runParallel(prs, func(pr PullRequest) error {
-		return a.executeForPR(cli, pr)
+	if err := a.runParallel(prs, func(i int, pr PullRequest) error {
+		return a.executeForPR(cli, pr, revisions[i])
 	}); err != nil {
 		return err
 	}
@@ -94,7 +105,7 @@ func (a *ActionRunner) Execute(cli *CLI, prs []PullRequest) error {
 	// Phase 3: Force-merge (parallel per-PR so multiple selections wait concurrently)
 	var forceMergeErr error
 	if cli.ForceMerge {
-		forceMergeErr = a.forceMergeAll(prs)
+		forceMergeErr = a.forceMergeAll(prs, revisions)
 	}
 
 	// Phase 4: Open in browser (if --open)
@@ -135,7 +146,7 @@ func (a *ActionRunner) diffRESTClient() (*api.RESTClient, error) {
 }
 
 // forceMergeAll logs each failure and returns errFatal if any PR failed.
-func (a *ActionRunner) forceMergeAll(prs []PullRequest) error {
+func (a *ActionRunner) forceMergeAll(prs []PullRequest, revisions []*diffComparison) error {
 	if len(prs) == 0 {
 		return nil
 	}
@@ -168,7 +179,7 @@ func (a *ActionRunner) forceMergeAll(prs []PullRequest) error {
 	}
 
 	tasks := make([]forceMergeTask, 0, len(prs))
-	for _, pr := range prs {
+	for i, pr := range prs {
 		b := clog.Spinner("Waiting for checks").
 			Symbol("·").
 			Link("pr", pr.URL, pr.Ref())
@@ -176,7 +187,7 @@ func (a *ActionRunner) forceMergeAll(prs []PullRequest) error {
 			b = b.Str("title", truncateTitle(pr.Title))
 		}
 		result := group.Add(b).Progress(func(ctx context.Context, update *clog.Update) error {
-			return a.forceMerge(ctx, pr, update, checks)
+			return a.forceMerge(ctx, pr, update, checks, revisions[i])
 		})
 		tasks = append(tasks, forceMergeTask{pr: pr, result: result})
 	}
@@ -204,17 +215,25 @@ func (a *ActionRunner) forceMergeAll(prs []PullRequest) error {
 	return nil
 }
 
-func (a *ActionRunner) executeForPR(cli *CLI, pr PullRequest) error {
+func (a *ActionRunner) executeForPR(cli *CLI, pr PullRequest, revision *diffComparison) error {
 	var errs []string
 	owner, repo := prOwnerRepo(pr)
 
-	if cli.Update {
-		switch err := a.updateBranch(owner, repo, pr.Number); {
+	var approvalErr error
+	if cli.Approve {
+		approvalErr = a.executeApproval(pr, revision, cli.ForceMerge)
+		if approvalErr != nil {
+			errs = append(errs, fmt.Sprintf("approve %s: %v", pr.URL, approvalErr))
+		}
+	}
+
+	if cli.Update && approvalErr == nil {
+		switch err := a.updateBranch(owner, repo, pr.Number, revision); {
 		case err == nil:
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
 				Str("title", truncateTitle(pr.Title)).
-				Msg("Updated branch")
+				Msg("Requested branch update")
 		case isBranchUpToDateErr(err):
 			clog.Warn().
 				Link("pr", pr.URL, pr.Ref()).
@@ -233,21 +252,6 @@ func (a *ActionRunner) executeForPR(cli *CLI, pr PullRequest) error {
 				Link("pr", pr.URL, pr.Ref()).
 				Str("title", truncateTitle(pr.Title)).
 				Msg("Closed")
-		}
-	}
-
-	if cli.Approve {
-		if outcome, err := a.approvePR(pr); err != nil {
-			errs = append(errs, fmt.Sprintf("approve %s: %v", pr.URL, err))
-		} else {
-			msg := "Approved"
-			if outcome == approveAlreadyViewer {
-				msg = "Already approved"
-			}
-			clog.Success().
-				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
-				Msg(msg)
 		}
 	}
 
@@ -273,8 +277,8 @@ func (a *ActionRunner) executeForPR(cli *CLI, pr PullRequest) error {
 		}
 	}
 
-	if cli.Merge != nil && *cli.Merge {
-		msg, err := a.mergeOrAutomerge(owner, repo, pr)
+	if cli.Merge != nil && *cli.Merge && approvalErr == nil {
+		msg, err := a.mergeOrAutomergeAt(owner, repo, pr, revision)
 		if err != nil {
 			errs = append(errs, fmt.Sprintf("merge %s: %v", pr.URL, err))
 		} else {
@@ -318,6 +322,34 @@ func (a *ActionRunner) executeForPR(cli *CLI, pr PullRequest) error {
 	return nil
 }
 
+func (a *ActionRunner) executeApproval(
+	pr PullRequest,
+	revision *diffComparison,
+	forceMerge bool,
+) error {
+	outcome, err := a.approvePRAt(pr, revision)
+	if err != nil {
+		return err
+	}
+	if forceMerge && outcome != approvePosted {
+		// Pin even an already-approved PR before the force-merge wait.
+		owner, repo := prOwnerRepo(pr)
+		path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
+		if _, err := revision.checkedHead(a, path, errReviewChanged); err != nil {
+			return err
+		}
+	}
+	msg := "Approved"
+	if outcome == approveAlreadyViewer {
+		msg = "Already approved"
+	}
+	clog.Success().
+		Link("pr", pr.URL, pr.Ref()).
+		Str("title", truncateTitle(pr.Title)).
+		Msg(msg)
+	return nil
+}
+
 func (a *ActionRunner) unsubscribeAll(cli *CLI, owner, repo string, pr PullRequest) []string {
 	logins := cli.ReviewRequested.Values
 	if len(logins) == 0 {
@@ -341,24 +373,22 @@ func (a *ActionRunner) unsubscribeAll(cli *CLI, owner, repo string, pr PullReque
 	return errs
 }
 
-func (a *ActionRunner) runParallel(prs []PullRequest, fn func(PullRequest) error) error {
+func (a *ActionRunner) runParallel(prs []PullRequest, fn func(int, PullRequest) error) error {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var errs []string
 
 	sem := make(chan struct{}, maxConcurrency)
-	for _, pr := range prs {
-		wg.Add(1)
+	for i, pr := range prs {
 		sem <- struct{}{}
-		go func(p PullRequest) {
+		wg.Go(func() {
 			defer func() { <-sem }()
-			defer wg.Done()
-			if err := fn(p); err != nil {
+			if err := fn(i, pr); err != nil {
 				mu.Lock()
 				errs = append(errs, err.Error())
 				mu.Unlock()
 			}
-		}(pr)
+		})
 	}
 	wg.Wait()
 
@@ -414,6 +444,9 @@ func (a *ActionRunner) approvePRAt(
 	comparison *diffComparison,
 ) (approveOutcome, error) {
 	owner, repo := prOwnerRepo(pr)
+	if comparison == nil {
+		comparison = selectedPRHead(pr)
+	}
 
 	// Re-check unless already known approved: list data can be stale (another
 	// client, or an approve-and-merge whose merge leg failed).
@@ -437,10 +470,7 @@ func (a *ActionRunner) approvePRAt(
 	if err != nil {
 		return approvePosted, err
 	}
-	body := map[string]string{"event": "APPROVE"}
-	if head != "" {
-		body["commit_id"] = head
-	}
+	body := map[string]string{"event": "APPROVE", "commit_id": head}
 	return approvePosted, a.rest.Post(path+"/reviews", jsonBody(body), nil)
 }
 
@@ -1199,9 +1229,21 @@ func (a *ActionRunner) fetchPRDetailCheckPage(
 	return appendCheckNodes(nil, rollup.Contexts.Nodes), rollup.Contexts.PageInfo, nil
 }
 
-func (a *ActionRunner) updateBranch(owner, repo string, number int) error {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d/update-branch", owner, repo, number)
-	return a.rest.Put(path, nil, nil)
+func (a *ActionRunner) updateBranch(
+	owner, repo string,
+	number int,
+	comparison *diffComparison,
+) error {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
+	head, err := comparison.checkedHead(a, path, errReviewChanged)
+	if err != nil {
+		return err
+	}
+	var body io.Reader
+	if head != "" {
+		body = jsonBody(map[string]string{"expected_head_sha": head})
+	}
+	return a.rest.Put(path+"/update-branch", body, nil)
 }
 
 // isBranchUpToDateErr reports whether err is GitHub's 422 response indicating
@@ -1331,6 +1373,7 @@ func (a *ActionRunner) forceMerge(
 	pr PullRequest,
 	update *clog.Update,
 	batcher *checkStateBatcher,
+	revision *diffComparison,
 ) error {
 	if err := a.waitForChecks(ctx, pr, update, batcher); err != nil {
 		return err
@@ -1338,8 +1381,14 @@ func (a *ActionRunner) forceMerge(
 	if update != nil {
 		update.Msg("Force-merging with bypass permissions").Send()
 	}
+	owner, repo := prOwnerRepo(pr)
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
 	for attempt := range forceMergeMaxRetries {
-		if err := a.forceMergePR(pr.NodeID); err == nil {
+		head, err := revision.checkedHead(a, path, errReviewChanged)
+		if err != nil {
+			return err
+		}
+		if err := a.forceMergePR(pr.NodeID, head); err == nil {
 			return nil
 		} else if attempt+1 >= forceMergeMaxRetries {
 			return err
@@ -1963,7 +2012,7 @@ func (a *ActionRunner) queryCheckState(nodeID string) (checkState, string, error
 func (a *ActionRunner) retryForceMergePR(ctx context.Context, nodeID string) error {
 	var lastErr error
 	for attempt := range forceMergeMaxRetries {
-		lastErr = a.forceMergePR(nodeID)
+		lastErr = a.forceMergePR(nodeID, "")
 		if lastErr == nil {
 			return nil
 		}
@@ -1981,23 +2030,22 @@ func (a *ActionRunner) retryForceMergePR(ctx context.Context, nodeID string) err
 // forceMergePR merges a PR via the mergePullRequest GraphQL mutation with SQUASH method.
 // This is the same mutation gh uses - admin/bypass permissions are enforced server-side
 // based on the caller's token permissions, not via a special field.
-func (a *ActionRunner) forceMergePR(nodeID string) error {
+func (a *ActionRunner) forceMergePR(nodeID, head string) error {
 	if a.gql == nil {
 		return fmt.Errorf("GraphQL client is not configured")
 	}
 	var result map[string]any
+	input := map[string]any{"pullRequestId": nodeID, "mergeMethod": "SQUASH"}
+	if head != "" {
+		input["expectedHeadOid"] = head
+	}
 	return a.gql.Do(
 		`mutation ForceMerge($input: MergePullRequestInput!) {
 			mergePullRequest(input: $input) {
 				clientMutationId
 			}
 		}`,
-		map[string]any{
-			"input": map[string]any{
-				"pullRequestId": nodeID,
-				"mergeMethod":   "SQUASH",
-			},
-		},
+		map[string]any{"input": input},
 		&result,
 	)
 }

@@ -134,10 +134,58 @@ func TestReviewedApprovalAndMergePinEveryWrite(t *testing.T) {
 	require.Equal(t, []string{"approve", "merge", "queue", "automerge"}, writes)
 }
 
+func TestReviewWaitsForMissingComparisonMetadata(t *testing.T) {
+	for _, field := range []string{"head", "base"} {
+		t.Run(field, func(t *testing.T) {
+			fresh := approvalTestPR(1)
+			fresh.HeadSHA, fresh.BaseRefName = "reviewed", "main"
+			legacy := fresh
+			if field == "head" {
+				legacy.HeadSHA = ""
+			} else {
+				legacy.BaseRefName = ""
+			}
+			m := diffTestModel(legacy)
+			m.cfg = &Config{}
+			m.cfg.TUI.Diff.ReviewComments = new(false)
+			m.gql = eventTestClient(t, "", eventStatusAndReviews)
+			key := m.diffKey
+			m.diffCache = map[prKey]diffFetchedMsg{key: {
+				key:              key,
+				visited:          true,
+				requestedHeadSHA: legacy.HeadSHA,
+				baseRef:          legacy.BaseRefName,
+				fetchedAt:        time.Now(),
+				patchDigest:      hashString("unchanged patch"),
+			}}
+			_, err := m.reviewedRevision().resolve(m.actions, legacy)
+			require.ErrorIs(t, err, errReviewChanged)
+			m, _ = pressKey(t, m, tuiKeybindApprove)
+			require.Zero(t, m.actionsInFlight)
+			require.Equal(t, tuiViewDiff, m.view)
+			require.True(t, m.reviewOutdated())
+			stamp, ok := m.diffStatus[key]
+			require.True(t, ok)
+			m, _ = updateModel(t, m, prStatusMsg{key: key, stamp: stamp, pr: fresh})
+			require.True(t, m.diffInFlight[key])
+			m, _ = updateModel(t, m, diffFetchedMsg{
+				key: key, requestedHeadSHA: fresh.HeadSHA, baseRef: fresh.BaseRefName,
+				diff: "unchanged patch", patchDigest: hashString("unchanged patch"),
+			})
+			require.False(t, m.reviewOutdated())
+		})
+	}
+}
+
 func TestReviewWithoutCommentMetadataVerifiesDiff(t *testing.T) {
 	pr := approvalTestPR(1)
 	const raw = "+displayed"
-	revision := &reviewedRevision{patchDigest: hashString(raw), verifyDiff: true}
+	revision := &reviewedRevision{
+		head:        "revision",
+		base:        diffBase{Ref: "main"},
+		patchDigest: hashString(raw),
+		verifyDiff:  true,
+	}
 	for _, current := range []string{raw, "+different"} {
 		written := false
 		actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
@@ -157,7 +205,7 @@ func TestReviewWithoutCommentMetadataVerifiesDiff(t *testing.T) {
 		actions.diffClient = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 			return jsonResponse(req, http.StatusOK, current), nil
 		}).rest
-		_, err := revision.approve(actions, pr)
+		err := revision.approve(actions, pr).err
 		if current == raw {
 			require.NoError(t, err)
 			require.True(t, written)
@@ -265,7 +313,7 @@ func TestDiffReviewRechecksPatchOnBaseAdvance(t *testing.T) {
 					return jsonResponse(req, http.StatusOK, tc.current), nil
 				},
 			).rest
-			_, err := m.reviewedRevision().approve(actions, pr)
+			err := m.reviewedRevision().approve(actions, pr).err
 			require.Equal(t, 1, reads)
 			if tc.current == displayed {
 				require.NoError(t, err)
@@ -301,7 +349,7 @@ func TestDetailReviewChecksBaseRef(t *testing.T) {
 				written = true
 				return jsonResponse(req, http.StatusCreated, "{}"), nil
 			})
-			_, err := m.reviewedRevision().approve(actions, pr)
+			err := m.reviewedRevision().approve(actions, pr).err
 			if tc.approve {
 				require.NoError(t, err)
 			} else {

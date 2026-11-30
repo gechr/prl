@@ -787,7 +787,7 @@ func TestIsBranchUpToDateErrMatchesNoNewCommitsResponse(t *testing.T) {
 	require.NoError(t, err)
 
 	actions := NewActionRunner(rest, nil)
-	err = actions.updateBranch("owner", "repo", 42)
+	err = actions.updateBranch("owner", "repo", 42, nil)
 	require.Error(t, err)
 	require.True(t, isBranchUpToDateErr(err), "expected up-to-date error, got %v", err)
 

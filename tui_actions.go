@@ -472,13 +472,12 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		// The command captures the PRs before the optimistic update.
 		cmd := approvalChangeCmd(m.actions, targets, remove, nil)
-		keys := targetKeys(targets)
 		if msg.String() == tuiKeybindApproveNoConfirm {
-			m.beginApprovalChange(keys, remove)
+			m.beginApprovalTargets(targets, remove, nil)
 			cmd = m.trackAction(cmd)
 			return m, cmd, true
 		}
-		m.confirmApprovalChange(targets, remove, cmd)
+		m.confirmApprovalChange(targets, remove, cmd, nil)
 		return m, nil, true
 
 	case tuiKeybindDiff:
@@ -537,8 +536,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		setupConfirmPrompt(&m, targets, tuiActionApproveMerge, "Approve & merge")
 		m.confirmCmd = approveMergeTargetsCmd(m.actions, targets, nil)
-		keys := targetKeys(targets)
-		m.confirmOnAccept = func(m *tuiModel) { m.beginApproval(keys) }
+		m.confirmOnAccept = func(m *tuiModel) { m.beginApprovalTargets(targets, false, nil) }
 		return m, nil, true
 
 	case tuiKeybindForceMerge:
@@ -857,7 +855,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			"Update branch for",
 			func(a *ActionRunner, pr PullRequest) error {
 				owner, repo := prOwnerRepo(pr)
-				return a.updateBranch(owner, repo, pr.Number)
+				return a.updateBranch(owner, repo, pr.Number, nil)
 			},
 		)
 		return m, nil, true
@@ -1094,7 +1092,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		m.confirmPrompt = "Update branch for " + styledRef(&pr) + "?"
 		m.confirmCmd = func() tea.Msg {
 			owner, repo := prOwnerRepo(pr)
-			err := actions.updateBranch(owner, repo, pr.Number)
+			err := actions.updateBranch(owner, repo, pr.Number, nil)
 			return actionMsg{
 				index:  ctx.idx,
 				key:    ctx.key,
@@ -1281,7 +1279,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if isViewerApproved(ctx.pr) &&
 			m.approvalBlockReason(ctx.key, ctx.pr) != resultApprovalPending &&
 			msg.String() != tuiKeybindApproveNoConfirm {
-			m.confirmApprovalChange([]targetPR{{ctx.idx, ctx.pr}}, true, nil)
+			m.confirmApprovalChange([]targetPR{{ctx.idx, ctx.pr}}, true, nil, nil)
 			m.rememberReview(ctx.pr)
 			return m, nil
 		}
@@ -1290,15 +1288,12 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		reason := m.approvalBlockReason(ctx.key, ctx.pr)
 		if reason != resultApprovalPending {
 			remove := isViewerApproved(ctx.pr)
+			revision := m.reviewedRevision()
+			targets := []targetPR{{ctx.idx, ctx.pr}}
 			approve = m.trackAction(
-				approvalChangeCmd(
-					m.actions,
-					[]targetPR{{ctx.idx, ctx.pr}},
-					remove,
-					m.reviewedRevision(),
-				),
+				approvalChangeCmd(m.actions, targets, remove, revision),
 			)
-			m.beginApprovalChange([]prKey{ctx.key}, remove)
+			m.beginApprovalTargets(targets, remove, revision)
 		}
 		navCmd := m.advanceOrExitDiff()
 		var flashCmd tea.Cmd
@@ -1413,14 +1408,10 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, flashResult(&m, resultApprovalPending, pr.Ref(), pr.URL, false)
 		}
 		flashPending(&m, statusApproveMerging, &pr)
-		cmd := m.trackAction(
-			approveMergeTargetsCmd(
-				m.actions,
-				[]targetPR{{index: idx, pr: pr}},
-				m.reviewedRevision(),
-			),
-		)
-		m.beginApproval([]prKey{makePRKey(pr)})
+		targets := []targetPR{{idx, pr}}
+		revision := m.reviewedRevision()
+		cmd := m.trackAction(approveMergeTargetsCmd(m.actions, targets, revision))
+		m.beginApprovalTargets(targets, false, revision)
 		return m, cmd
 	}
 	return m, nil
@@ -1487,17 +1478,17 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if reason := m.approvalBlockReason(ctx.key, ctx.pr); reason == resultApprovalPending {
 			return m, flashResult(&m, reason, ctx.pr.Ref(), ctx.pr.URL, false)
 		}
-		target := targetPR{ctx.idx, ctx.pr}
+		targets := []targetPR{{ctx.idx, ctx.pr}}
 		remove := isViewerApproved(ctx.pr)
-		cmd := approvalChangeCmd(m.actions, []targetPR{target}, remove, m.reviewedRevision())
-		keys := []prKey{ctx.key}
+		revision := m.reviewedRevision()
+		cmd := approvalChangeCmd(m.actions, targets, remove, revision)
 		refreshCmd := m.exitDetailView()
 		if msg.String() == tuiKeybindApproveNoConfirm {
-			m.beginApprovalChange(keys, remove)
+			m.beginApprovalTargets(targets, remove, revision)
 			cmd = m.trackAction(cmd)
 			return m, tea.Batch(refreshCmd, cmd)
 		}
-		m.confirmApprovalChange([]targetPR{target}, remove, cmd)
+		m.confirmApprovalChange(targets, remove, cmd, revision)
 		m.rememberReview(ctx.pr)
 		return m, refreshCmd
 	case tuiKeybindMerge:

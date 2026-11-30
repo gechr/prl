@@ -38,7 +38,7 @@ func (m *tuiModel) projectPR(key prKey) {
 	}
 	m.contentRevision++
 	pr := *confirmed
-	if pending, ok := m.pendingApprovals[key]; ok {
+	if pending, ok := m.pendingApprovals[key]; ok && pending.head == pr.HeadSHA {
 		pr.viewerApproved = !pending.remove
 		pr.viewerApprovalLoaded = true
 	}
