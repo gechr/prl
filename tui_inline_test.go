@@ -13,6 +13,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/stretchr/testify/require"
 )
@@ -224,8 +225,16 @@ func TestFoldInlineThreads(t *testing.T) {
 	m.applyWindowSize(170, 38)
 	h := newTUIHarness(t, m)
 	h.Wait("First observation").Wait("Second observation")
-	h.Locate(reel.Contains("▾ sample.txt · R1")).LeftClick().Wait("▸ sample.txt · R1").
-		AssertNot("First observation").Assert("Second observation")
+	arrow := h.Locate(reel.Contains("▾ sample.txt · R1"))
+	normal := cellStyle(h, arrow)
+	left := arrow.Offset(-1, 0)
+	left.Hover()
+	waitCellStyle(t, h, arrow, func(style reel.CellStyle) bool { return style != normal })
+	require.Equal(t, cellStyle(h, arrow.Offset(1, 0)), cellStyle(h, left))
+	left.LeftClick().
+		Wait("▸ sample.txt · R1").
+		AssertNot("First observation").
+		Assert("Second observation")
 	h.Key("z").Wait("▸ sample.txt · R2 · resolved").AssertNot("Second observation").
 		Assert("z expand threads").AssertNot("╭").AssertNot("╮")
 	h.Resize(90, 38).Wait("▸ sample.txt · R1").AssertNot("First observation").
@@ -829,4 +838,69 @@ func TestInlineReplyClosesThreadOnShortTerminal(t *testing.T) {
 	screen := h.Session().Screen().Cells
 	require.Equal(t, "╰", screen[field.Y-1][field.X].Content)
 	require.Equal(t, "╯", screen[field.Y-1][m.width-diffScrollbarGap-tuiScrollbarWidth-1].Content)
+}
+
+func TestResolveInlineThread(t *testing.T) {
+	var resolved atomic.Bool
+	var fail atomic.Bool
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		g := decodeGraphQLBody(t, readBody(t, req.Body))
+		if strings.Contains(g.Query, "mutation SetThreadResolution") {
+			require.Equal(t, "thread-one", g.Variables["id"])
+			if fail.Load() {
+				return jsonResponse(
+					req,
+					http.StatusOK,
+					`{"errors":[{"message":"permission changed"}]}`,
+				), nil
+			}
+			switch {
+			case strings.Contains(g.Query, "update: resolveReviewThread(input: {threadId: $id})"):
+				resolved.Store(true)
+			case strings.Contains(g.Query, "update: unresolveReviewThread(input: {threadId: $id})"):
+				resolved.Store(false)
+			default:
+				t.Error("unexpected thread mutation")
+			}
+			node := `{"id":"thread-one","viewerCanResolve":true}`
+			if resolved.Load() {
+				node = `{"id":"thread-one","isResolved":true,"viewerCanUnresolve":true}`
+			}
+			return jsonResponse(req, http.StatusOK, `{"data":{"update":{"thread":`+node+`}}}`), nil
+		}
+		node := `{"id":"thread-one","path":"sample.txt","line":1,"viewerCanResolve":true}`
+		if resolved.Load() {
+			node = `{"id":"thread-one","path":"sample.txt","line":1,"isResolved":true,"viewerCanUnresolve":true}`
+		}
+		return jsonResponse(
+			req,
+			http.StatusOK,
+			`{"data":{"repository":{"pullRequest":{"headRefOid":"revision-one","reviewThreads":{"nodes":[`+node+`]}}}}}`,
+		), nil
+	})
+	m := inlineDiffModel(t, 100, themeDark, transport)
+	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	require.NoError(t, err)
+	m.actions.gql = gql
+	at := diff.Anchor{Path: "sample.txt", Line: 1}
+	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+		head: "revision-one", threads: []diff.Thread{
+			{
+				ID:                  "thread-one",
+				Range:               diff.LineRange{Start: at, End: at},
+				CanChangeResolution: true,
+			},
+		},
+	}}}
+	m.syncDiffView()
+	h := newTUIHarness(t, m)
+	h.Wait("Resolve").AssertNot("Unresolve")
+	h.Locate(reel.Contains("Resolve")).LeftClick().Wait("Unresolve").Assert("R1 · resolved")
+	h.Locate(reel.Contains("Unresolve")).LeftClick().Wait("Resolve").AssertNot("R1 · resolved")
+	fail.Store(true)
+	h.Locate(reel.Contains("Resolve")).
+		LeftClick().
+		Wait("permission changed").
+		Assert("Resolve").
+		AssertNot("Unresolve")
 }

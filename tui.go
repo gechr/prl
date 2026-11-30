@@ -523,15 +523,16 @@ type tuiModel struct {
 	diffStatus     map[prKey]reviewStamp
 	diffInFlight   prKeys // diff fetches not yet returned
 
-	inline          *inlineComposer
-	inlineDrafts    map[inlineTarget]inlineDraft
-	inlinePosts     map[string]*inlineComposer // outstanding submissions by draft filename
-	inlineDraftGen  int
-	lastInlineDraft inlineTarget
-	draftDir        string
-	threadFoldDir   string
-	reanchorDrafts  map[prKey]inlineTarget
-	threadCache     map[prKey]*threadCacheEntry
+	inline           *inlineComposer
+	inlineDrafts     map[inlineTarget]inlineDraft
+	inlinePosts      map[string]*inlineComposer // outstanding submissions by draft filename
+	inlineDraftGen   int
+	lastInlineDraft  inlineTarget
+	draftDir         string
+	threadFoldDir    string
+	reanchorDrafts   map[prKey]inlineTarget
+	threadCache      map[prKey]*threadCacheEntry
+	resolvingThreads map[string]bool
 
 	// Empty overlay dismissed (esc to dismiss, then esc again to quit).
 	dismissedEmpty bool
@@ -1346,6 +1347,12 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash.Clear(msg)
 		return m, nil
 
+	case threadResolutionRequest:
+		cmd := m.setThreadResolution(msg)
+		return m, cmd
+	case threadResolutionResult:
+		cmd := m.finishThreadResolution(msg)
+		return m, cmd
 	case inlinePostedMsg:
 		cmd := m.finishInlinePost(msg)
 		return m, cmd
@@ -3029,7 +3036,7 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 	}
 	dismiss := key.Hint{Key: tuiKeybindDiff, Desc: tuiHelpDismiss}
 	if m.cli.diffOnly() {
-		dismiss.Desc = tuiHelpQuit
+		dismiss = key.Hint{Key: tuiKeybindQuit, Desc: tuiHelpQuit}
 	}
 	if m.inline != nil {
 		return []key.Hint{{Key: inlinePostKey, Desc: "post"}, {Key: key.Esc, Desc: "keep draft"}}

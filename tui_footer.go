@@ -37,7 +37,7 @@ func (m tuiModel) footerKeyEnabled(binding string) bool {
 	}
 	switch m.view {
 	case tuiViewDiff:
-		return !m.diffLoading || binding == tuiKeybindDiff
+		return !m.diffLoading || binding == tuiKeybindDiff || binding == tuiKeybindQuit
 	case tuiViewDetail:
 		return (!m.diffLoading && !m.detailLoading) || binding == tuiKeybindQuit
 	case tuiViewList:

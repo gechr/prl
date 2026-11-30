@@ -50,16 +50,17 @@ type Options struct {
 }
 
 type headerRow struct {
-	text          string
-	style         lg.Style
-	file          bool
-	thread, reply string
-	createdAt     time.Time
-	commentURL    string
-	editorStart   bool
-	collapsed     bool
-	discussion    threadRow
-	old           bool
+	text         string
+	style        lg.Style
+	file         bool
+	thread       string
+	footerThread *Thread
+	createdAt    time.Time
+	commentURL   string
+	editorStart  bool
+	collapsed    bool
+	discussion   threadRow
+	old          bool
 }
 
 type pane struct {
@@ -78,6 +79,7 @@ type View struct {
 	composerFirst, composerLast int // inclusive source IDs in unified diff order
 	OnFileClick                 func(row int) tea.Cmd
 	OnReply                     func(string) tea.Cmd
+	OnResolve                   func(string, bool) tea.Cmd
 	OnThreadToggle              func(string) tea.Cmd
 	comment                     commentSelection
 	threads                     []threadPosition

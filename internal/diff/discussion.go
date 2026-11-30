@@ -50,6 +50,7 @@ type Thread struct {
 	RootID                       int64
 	Comments                     []Comment
 	Outdated, Resolved, CanReply bool
+	CanChangeResolution          bool
 }
 
 // Draft identifies the line whose gutter button reopens a saved comment.
@@ -219,9 +220,9 @@ func (l *discussionLayout) thread(i, source int) {
 		return
 	}
 	footer := headerRow{style: panel, discussion: threadFooter}
-	if t.CanReply {
+	if t.CanReply || t.CanChangeResolution {
+		footer.footerThread = &l.threads[i]
 		emit(headerRow{style: panel})
-		footer.reply = t.ID
 	}
 	emit(footer)
 }
@@ -262,22 +263,18 @@ func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
 	rule := lg.NewStyle().Border(border, true, false, false, false).
 		BorderForeground(rail.GetForeground())
 	if label.discussion == threadFooter {
-		if label.reply == "" {
+		t := label.footerThread
+		if t == nil {
 			return bloom.Row(
 				edge(border.BottomLeft+border.Bottom),
 				bloom.Fill(bloom.Box(rule, nil)),
 				edge(border.Bottom+border.BottomRight),
 			)
 		}
-		button := bloom.Text("Reply").NoWrap().ID(bloom.ID("diff-reply-" + label.reply)).
-			Style(v.options.ReplyButton).HoverStyle(v.options.ReplyHover)
-		if v.OnReply != nil {
-			button = button.On(on.Click(func() tea.Cmd { return v.OnReply(label.reply) }))
-		}
 		return bloom.Row(
 			edge(border.BottomLeft+border.Bottom),
 			bloom.Fill(bloom.Box(rule.MarginRight(1), nil)),
-			bloom.Auto(button),
+			bloom.Auto(v.threadButtons(t)),
 			bloom.Fixed(1, bloom.Space()),
 			edge(border.Bottom+border.BottomRight),
 		)
@@ -287,16 +284,49 @@ func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
 		arrow = "▸"
 		border.TopLeft, border.TopRight = " ", " "
 	}
-	toggle := bloom.Text(arrow + " ").NoWrap().ID(bloom.ID("diff-fold-" + label.thread)).
+	toggle := bloom.Text(" " + arrow + " ").NoWrap().ID(bloom.ID("diff-fold-" + label.thread)).
 		Style(label.style).HoverStyle(label.style.Reverse(true))
 	if v.OnThreadToggle != nil {
 		toggle = toggle.On(on.Click(func() tea.Cmd { return v.OnThreadToggle(label.thread) }))
 	}
 	return bloom.Row(
-		edge(border.TopLeft+" "),
-		bloom.Fixed(threadToggleWidth, toggle),
+		bloom.Fixed(
+			1,
+			bloom.Text(border.TopLeft).
+				Style(rail.Background(v.options.ThreadPanel.GetBackground())),
+		),
+		bloom.Auto(toggle),
 		bloom.Auto(text),
 		bloom.Fill(bloom.Box(rule.MarginLeft(1), nil)),
 		edge(border.Top+border.TopRight),
 	)
+}
+
+func (v *View) threadButtons(t *Thread) bloom.Child {
+	var buttons []bloom.Child
+	button := func(title, id string) bloom.TextNode {
+		return bloom.Text(title).NoWrap().ID(bloom.ID(id + t.ID)).
+			Style(v.options.ReplyButton).HoverStyle(v.options.ReplyHover)
+	}
+	if t.CanChangeResolution {
+		title := "Resolve"
+		if t.Resolved {
+			title = "Unresolve"
+		}
+		control := button(title, "diff-resolve-")
+		if v.OnResolve != nil {
+			control = control.On(
+				on.Click(func() tea.Cmd { return v.OnResolve(t.ID, !t.Resolved) }),
+			)
+		}
+		buttons = append(buttons, bloom.Auto(control))
+	}
+	if t.CanReply {
+		control := button("Reply", "diff-reply-")
+		if v.OnReply != nil {
+			control = control.On(on.Click(func() tea.Cmd { return v.OnReply(t.ID) }))
+		}
+		buttons = append(buttons, bloom.Auto(control))
+	}
+	return bloom.Row(buttons...).Gap(1)
 }

@@ -198,3 +198,71 @@ func (m *tuiModel) receiveThreads(msg inlineThreadsMsg) tea.Cmd {
 	}
 	return nil
 }
+
+type threadResolutionRequest struct {
+	key      prKey
+	thread   string
+	resolved bool
+}
+
+type threadResolutionResult struct {
+	threadResolutionRequest
+
+	canChange bool
+	err       error
+}
+
+func (m *tuiModel) setThreadResolution(req threadResolutionRequest) tea.Cmd {
+	if m.view != tuiViewDiff || m.diffKey != req.key || !m.inlineAvailable() ||
+		m.actions.gql == nil ||
+		m.confirmUsesDialog() ||
+		m.help != nil ||
+		m.resolvingThreads[req.thread] {
+		return nil
+	}
+	thread := m.findThread(req.thread)
+	if thread == nil || !thread.CanChangeResolution || thread.Resolved == req.resolved {
+		return nil
+	}
+	if m.resolvingThreads == nil {
+		m.resolvingThreads = make(map[string]bool)
+	}
+	m.resolvingThreads[req.thread] = true
+	actions := m.actions
+	return m.trackAction(func() tea.Msg {
+		node, err := actions.setThreadResolution(req.thread, req.resolved)
+		return threadResolutionResult{
+			threadResolutionRequest: req,
+			canChange:               node.canChangeResolution(),
+			err:                     err,
+		}
+	})
+}
+
+func (m *tuiModel) finishThreadResolution(msg threadResolutionResult) tea.Cmd {
+	delete(m.resolvingThreads, msg.thread)
+	m.invalidateThreads(msg.key)
+	if msg.err != nil {
+		return tea.Batch(
+			tuiFlashMessage(m, "Could not update review thread: "+msg.err.Error(), true),
+			m.refreshThreads(),
+		)
+	}
+	m.markPRChanged(msg.key)
+	if snapshot := m.threadSnapshot(msg.key); snapshot != nil {
+		for i, t := range snapshot.threads {
+			if t.ID == msg.thread {
+				next := *snapshot
+				next.threads = slices.Clone(snapshot.threads)
+				next.threads[i].Resolved = msg.resolved
+				next.threads[i].CanChangeResolution = msg.canChange
+				m.threadCache[msg.key].snapshot = &next
+				break
+			}
+		}
+	}
+	if m.view == tuiViewDiff && m.diffKey == msg.key {
+		m.syncDiffView()
+	}
+	return m.refreshThreads()
+}

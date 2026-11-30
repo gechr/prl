@@ -35,12 +35,12 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 			require.Equal(t, "repo", g.Variables["repo"])
 			calls = append(calls, "first")
 			data = `{"repository":{"pullRequest":{"headRefOid":"current","reviewThreads":{"pageInfo":{"hasNextPage":true,"endCursor":"another-thread"},"nodes":[{
-			"id":"discussion","path":"sample.txt","line":5,"startLine":2,"diffSide":"RIGHT","startDiffSide":"RIGHT","viewerCanReply":true,
+			"id":"discussion","path":"sample.txt","line":5,"startLine":2,"diffSide":"RIGHT","startDiffSide":"RIGHT","viewerCanReply":true,"viewerCanResolve":true,
 			"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"another-comment"},"nodes":[{"fullDatabaseId":"9007199254740993","author":null,"body":"First note","createdAt":"2022-04-07T14:00:00Z","url":"https://example.org/reviews/1"}]}}]}}}}`
 		default:
 			require.Equal(t, "another-thread", g.Variables[keyAfter])
 			calls = append(calls, "second")
-			data = `{"repository":{"pullRequest":{"headRefOid":"current","reviewThreads":{"nodes":[{"id":"old","path":"prior.txt","diffSide":"LEFT","isOutdated":true,"isResolved":true,"originalLine":17}]}}}}`
+			data = `{"repository":{"pullRequest":{"headRefOid":"current","reviewThreads":{"nodes":[{"id":"old","path":"prior.txt","diffSide":"LEFT","isOutdated":true,"isResolved":true,"viewerCanUnresolve":true,"originalLine":17}]}}}}`
 		}
 		return jsonResponse(req, http.StatusOK, `{"data":`+data+"}"), nil
 	})
@@ -71,6 +71,8 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 		threads[0].Comments,
 	)
 	require.True(t, threads[0].CanReply)
+	require.True(t, threads[0].CanChangeResolution)
+	require.True(t, threads[1].CanChangeResolution)
 	require.True(t, threads[1].Outdated)
 	require.True(t, threads[1].Resolved)
 	require.Equal(t, "prior.txt · L17", threads[1].Range.Label())
@@ -175,4 +177,41 @@ func TestFetchDiffRechecksComparisonAroundPatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestThreadResolutionSupersedesOutstandingRead(t *testing.T) {
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		g := decodeGraphQLBody(t, readBody(t, req.Body))
+		if strings.Contains(g.Query, "mutation") {
+			return jsonResponse(req, http.StatusOK, `{"data":{"update":{"thread":{
+				"id":"topic","isResolved":true,"viewerCanUnresolve":true}}}}`), nil
+		}
+		return jsonResponse(req, http.StatusOK, `{"data":{"repository":{"pullRequest":{
+			"headRefOid":"revision-one","reviewThreads":{"nodes":[{"id":"topic","viewerCanResolve":true}]}}}}}`), nil
+	})
+	m := inlineDiffModel(t, 100, themeDark, transport)
+	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	require.NoError(t, err)
+	m.actions.gql = gql
+	initial := &threadSnapshot{
+		head: "revision-one", threads: []diff.Thread{{ID: "topic", CanChangeResolution: true}},
+	}
+	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: initial}}
+
+	// Delay delivery of an unresolved thread read until the mutation has completed.
+	read := m.refreshThreads()
+	require.NotNil(t, read)
+	stale := read()
+	request := threadResolutionRequest{key: m.diffKey, thread: "topic", resolved: true}
+	resolve := m.setThreadResolution(request)
+	require.NotNil(t, resolve)
+	require.Nil(t, m.setThreadResolution(request))
+	m, _ = updateModel(t, m, resolve())
+	require.True(t, m.findThread("topic").Resolved)
+	require.False(t, initial.threads[0].Resolved)
+	require.Nil(t, m.setThreadResolution(request))
+
+	m, retry := updateModel(t, m, stale)
+	require.True(t, m.findThread("topic").Resolved)
+	require.NotNil(t, retry)
 }

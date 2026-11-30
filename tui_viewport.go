@@ -182,6 +182,9 @@ func (m tuiModel) reviewViewport(
 		v.projection = patch.Project(width, method, opts)
 		v.projection.OnReply = func(thread string) tea.Cmd { return func() tea.Msg { return inlineReplyMsg{key: key, thread: thread} } }
 		v.projection.OnThreadToggle = func(thread string) tea.Cmd { return func() tea.Msg { return inlineFoldMsg{key: key, thread: thread} } }
+		v.projection.OnResolve = func(thread string, resolved bool) tea.Cmd {
+			return func() tea.Msg { return threadResolutionRequest{key: key, thread: thread, resolved: resolved} }
+		}
 		v.projection.OnFileClick = v.jumpToRow
 		v.scrollMotion = navigationMotion()
 	}

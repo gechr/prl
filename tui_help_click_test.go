@@ -316,6 +316,22 @@ func TestReviewFooterDuringNavigation(t *testing.T) {
 	}
 }
 
+func TestDiffOnlyQuitHint(t *testing.T) {
+	m := actionViewTestModel(tuiViewDiff, approvalTestPR(1))
+	m.cli.Diff = true
+	m.applyWindowSize(100, 30)
+	m.diffLoading = true
+	m.View()
+	frame := m.activeReviewViewport().root.Frame()
+	rect, ok := frame.Rect(bloom.ID(footerKeyPrefix + tuiKeybindQuit))
+	require.True(t, ok)
+	binding, ok := m.footerKeyAt(rect.Min.X, rect.Min.Y)
+	require.True(t, ok)
+	require.Equal(t, tuiKeybindQuit, binding)
+	m, _ = updateModel(t, m, tea.MouseClickMsg{X: rect.Min.X, Y: rect.Min.Y, Button: tea.MouseLeft})
+	require.True(t, m.quitting)
+}
+
 func TestReviewFooterKeepsMultilineErrorsOnLastRow(t *testing.T) {
 	for name, view := range map[string]tuiView{"diff": tuiViewDiff, "detail": tuiViewDetail} {
 		t.Run(name, func(t *testing.T) {

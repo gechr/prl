@@ -41,7 +41,15 @@ type reviewThreadNode struct {
 	ID, Path, DiffSide, StartDiffSide                string
 	Line, StartLine, OriginalLine, OriginalStartLine int
 	IsOutdated, IsResolved, ViewerCanReply           bool
+	ViewerCanResolve, ViewerCanUnresolve             bool
 	Comments                                         threadCommentsPage
+}
+
+func (n reviewThreadNode) canChangeResolution() bool {
+	if n.IsResolved {
+		return n.ViewerCanUnresolve
+	}
+	return n.ViewerCanResolve
 }
 
 func (a *ActionRunner) readThread(n reviewThreadNode) (diff.Thread, error) {
@@ -55,11 +63,12 @@ func (a *ActionRunner) readThread(n reviewThreadNode) (diff.Thread, error) {
 		first.Line, first.Old = start, n.StartDiffSide == inlineLeftSide
 	}
 	t := diff.Thread{
-		ID:       n.ID,
-		Range:    diff.LineRange{Start: first, End: last},
-		Outdated: n.IsOutdated,
-		Resolved: n.IsResolved,
-		CanReply: n.ViewerCanReply,
+		ID:                  n.ID,
+		Range:               diff.LineRange{Start: first, End: last},
+		Outdated:            n.IsOutdated,
+		Resolved:            n.IsResolved,
+		CanReply:            n.ViewerCanReply,
+		CanChangeResolution: n.canChangeResolution(),
 	}
 	page := n.Comments
 	var after *string
@@ -109,7 +118,7 @@ func (a *ActionRunner) fetchThreads(pr PullRequest) ([]diff.Thread, string, erro
 					pageInfo { hasNextPage endCursor }
 					nodes {
 						id path diffSide startDiffSide line startLine originalLine originalStartLine
-						isOutdated isResolved viewerCanReply
+						isOutdated isResolved viewerCanReply viewerCanResolve viewerCanUnresolve
 						comments(first: 20) { ` + inlineCommentFields + ` }
 					}
 				}
@@ -206,4 +215,25 @@ func (a *ActionRunner) postInline(
 		payload["start_line"], payload["start_side"] = lines.Start.Line, side(lines.Start)
 	}
 	return a.rest.Post(path+"/comments", jsonBody(payload), nil)
+}
+
+func (a *ActionRunner) setThreadResolution(id string, resolved bool) (reviewThreadNode, error) {
+	mutation := "resolveReviewThread"
+	if !resolved {
+		mutation = "unresolveReviewThread"
+	}
+	query := `mutation SetThreadResolution($id: ID!) {
+		update: ` + mutation + `(input: {threadId: $id}) {
+			thread { id isResolved viewerCanResolve viewerCanUnresolve }
+		}
+	}`
+	var result struct {
+		Update struct{ Thread reviewThreadNode }
+	}
+	err := a.gql.Do(query, map[string]any{"id": id}, &result)
+	thread := result.Update.Thread
+	if err == nil && (thread.ID != id || thread.IsResolved != resolved) {
+		err = fmt.Errorf("GitHub did not confirm the requested thread state")
+	}
+	return thread, err
 }
