@@ -354,6 +354,7 @@ const (
 	tuiHelpCopy         = "copy"
 	tuiHelpDiff         = "diff"
 	tuiHelpDismiss      = "dismiss"
+	tuiHelpExpand       = "expand"
 	tuiHelpFilter       = "filter"
 	tuiHelpHelp         = "help"
 	tuiHelpMarkDraft    = valueDraft

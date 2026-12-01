@@ -97,7 +97,7 @@ func TestUnapproveHelpAndMixedSelection(t *testing.T) {
 		require.Contains(t, hints, key.Hint{Key: tuiKeybindApprove, Desc: tuiHelpUnapprove})
 	}
 	m.selected[makePRKey(approved)], m.selected[makePRKey(unapproved)] = true, true
-	targets, _, remove := m.approvalToggleTargets()
+	targets, _, remove := m.approvalToggleTargets(m.targetPRs())
 	require.False(t, remove)
 	require.Equal(t, []prKey{makePRKey(unapproved)}, targetKeys(targets))
 	m.cfg = &Config{}

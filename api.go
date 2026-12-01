@@ -1445,25 +1445,28 @@ type checkStateQueryNode struct {
 }
 
 type checkStateBatcher struct {
-	runner  *ActionRunner
-	mu      sync.Mutex
-	pending map[string]struct{}
-	waiters map[string][]chan checkStateSnapshot
-	wake    chan struct{}
+	runner         *ActionRunner
+	mu             sync.Mutex
+	initialWaiters map[string]chan checkStateSnapshot
+	waiters        map[string][]chan checkStateSnapshot
+	wake           chan struct{}
 }
 
 func newCheckStateBatcher(a *ActionRunner, prs []PullRequest) *checkStateBatcher {
 	b := &checkStateBatcher{
-		runner:  a,
-		pending: make(map[string]struct{}, len(prs)),
-		waiters: make(map[string][]chan checkStateSnapshot, len(prs)),
-		wake:    make(chan struct{}, 1),
+		runner:         a,
+		initialWaiters: make(map[string]chan checkStateSnapshot, len(prs)),
+		waiters:        make(map[string][]chan checkStateSnapshot, len(prs)),
+		wake:           make(chan struct{}, 1),
 	}
+	// The first batch can finish before a merge task starts waiting.
 	for _, pr := range prs {
-		if pr.NodeID == "" {
+		if pr.NodeID == "" || b.initialWaiters[pr.NodeID] != nil {
 			continue
 		}
-		b.pending[pr.NodeID] = struct{}{}
+		ch := make(chan checkStateSnapshot, 1)
+		b.initialWaiters[pr.NodeID] = ch
+		b.waiters[pr.NodeID] = []chan checkStateSnapshot{ch}
 	}
 	return b
 }
@@ -1476,11 +1479,14 @@ func (b *checkStateBatcher) notify() {
 }
 
 func (b *checkStateBatcher) register(nodeID string) chan checkStateSnapshot {
-	ch := make(chan checkStateSnapshot, 1)
-
 	b.mu.Lock()
-	b.pending[nodeID] = struct{}{}
-	b.waiters[nodeID] = append(b.waiters[nodeID], ch)
+	ch := b.initialWaiters[nodeID]
+	if ch != nil {
+		delete(b.initialWaiters, nodeID)
+	} else {
+		ch = make(chan checkStateSnapshot, 1)
+		b.waiters[nodeID] = append(b.waiters[nodeID], ch)
+	}
 	b.mu.Unlock()
 
 	b.notify()
@@ -1501,7 +1507,6 @@ func (b *checkStateBatcher) unregister(nodeID string, ch chan checkStateSnapshot
 	}
 	if len(waiters) == 0 {
 		delete(b.waiters, nodeID)
-		delete(b.pending, nodeID)
 		return
 	}
 	b.waiters[nodeID] = waiters
@@ -1511,8 +1516,8 @@ func (b *checkStateBatcher) pendingIDs() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	ids := make([]string, 0, len(b.pending))
-	for id := range b.pending {
+	ids := make([]string, 0, len(b.waiters))
+	for id := range b.waiters {
 		ids = append(ids, id)
 	}
 	return ids

@@ -56,7 +56,15 @@ func (m tuiModel) footerKeyAt(x, y int) (string, bool) {
 		prefix = filterKeyPrefix
 	}
 	binding, ok := strings.CutPrefix(string(frameHit(m.screen.inputFrame(root), x, y)), prefix)
-	return binding, ok && m.footerKeyEnabled(binding)
+	if !ok || !m.footerKeyEnabled(binding) {
+		return "", false
+	}
+	if m.view == tuiViewList && prefix == footerKeyPrefix {
+		return binding, slices.ContainsFunc(m.listHelpPairs(), func(hint key.Hint) bool {
+			return hint.Key == binding
+		})
+	}
+	return binding, true
 }
 
 func footerButton(text string, id bloom.ID, enabled bool) bloom.TextNode {

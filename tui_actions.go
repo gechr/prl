@@ -236,10 +236,14 @@ func filterTargetPRs(targets []targetPR, exclude func(targetPR) bool) []targetPR
 	return targets[:n]
 }
 
+func (t targetPR) isActionable() bool {
+	state := strings.ToLower(t.pr.State)
+	return state != valueMerged && state != valueClosed
+}
+
 func (m tuiModel) targetActionablePRs() []targetPR {
 	return filterTargetPRs(m.targetPRs(), func(t targetPR) bool {
-		state := strings.ToLower(t.pr.State)
-		return state == valueMerged || state == valueClosed
+		return !t.isActionable()
 	})
 }
 
@@ -249,17 +253,17 @@ func (m tuiModel) targetOtherActionablePRs() []targetPR {
 	})
 }
 
-func (m tuiModel) targetMergeablePRs() []targetPR {
-	return filterTargetPRs(m.targetActionablePRs(), func(t targetPR) bool {
-		return t.pr.IsDraft
+func mergeableTargets(targets []targetPR) []targetPR {
+	return filterTargetPRs(targets, func(t targetPR) bool {
+		return t.pr.IsDraft || !t.isActionable()
 	})
 }
 
 // approvableTargets splits the targets the viewer may approve into those to
 // send and those skipped because they are already approved or pending.
-func (m tuiModel) approvableTargets() ([]targetPR, []targetPR) {
+func (m tuiModel) approvableTargets(targets []targetPR) ([]targetPR, []targetPR) {
 	var send, skipped []targetPR
-	for _, t := range m.targetPRs() {
+	for _, t := range targets {
 		switch {
 		case !m.isApprovable(t.pr):
 		case m.approvalBlockReason(makePRKey(t.pr), t.pr) != "":
@@ -436,7 +440,7 @@ func renderBatchFailurePrompt(msg batchActionMsg) string {
 func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 	switch msg.String() {
 	case tuiKeybindApprove, tuiKeybindApproveNoConfirm:
-		targets, skipped, remove := m.approvalToggleTargets()
+		targets, skipped, remove := m.approvalToggleTargets(m.targetPRs())
 		if len(targets) == 0 {
 			if len(skipped) > 0 {
 				return m, flashApprovalBlocked(&m, m.approvalSkipReason(skipped), skipped), true
@@ -463,7 +467,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return m, tea.Batch(requestWindowSizeCmd(), cmd), true
 
 	case tuiKeybindMerge:
-		targets := m.targetMergeablePRs()
+		targets := mergeableTargets(m.targetPRs())
 		if len(targets) == 0 {
 			return m, nil, true
 		}

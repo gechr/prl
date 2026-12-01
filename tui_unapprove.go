@@ -13,8 +13,8 @@ func approvalHelp(remove bool) string {
 
 // approvalToggleTargets approves a mixed selection, or removes approvals when
 // every eligible target is already approved. Pending targets are always skipped.
-func (m tuiModel) approvalToggleTargets() ([]targetPR, []targetPR, bool) {
-	approve, skipped := m.approvableTargets()
+func (m tuiModel) approvalToggleTargets(targets []targetPR) ([]targetPR, []targetPR, bool) {
+	approve, skipped := m.approvableTargets(targets)
 	if len(approve) > 0 {
 		return approve, skipped, false
 	}

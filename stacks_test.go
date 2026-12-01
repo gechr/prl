@@ -10,14 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"bloomfx.dev/bloom"
 	"bloomfx.dev/bloom/canvas"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"getsteep.dev/steep/reel"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/table"
-	"github.com/gechr/x/ansi"
 	"github.com/stretchr/testify/require"
 )
 
@@ -348,6 +350,71 @@ func TestStackViewportAccountsForHeader(t *testing.T) {
 	m.View()
 	y := m.cursorLinePosition(m.listLines()) - m.offset + 1
 	require.Equal(t, m.rowKeyAt(m.cursor), listClickAt(m, 0, y).pr)
+}
+
+func TestStackFooterTracksAvailableActions(t *testing.T) {
+	assertEnter := func(t *testing.T, m tuiModel, want string) {
+		t.Helper()
+		lines, top := footerLines(m)
+		rect, ok := m.screen.root.Frame().Rect(footerKeyPrefix + key.Enter)
+		require.True(t, ok)
+		require.Equal(t, want, ansi.Cut(lines[rect.Min.Y-top], rect.Min.X, rect.Max.X))
+	}
+
+	m := newStackTestModel(t)
+	m.ensureScreen()
+	m.View()
+	diff, ok := m.screen.root.Frame().Rect(footerKeyPrefix + tuiKeybindDiff)
+	require.True(t, ok)
+
+	m, _ = pressKey(t, m, key.Left)
+	_, ok = m.footerKeyAt(diff.Min.X, diff.Min.Y)
+	require.False(t, ok, "the previous frame still has the diff shortcut")
+
+	for _, tc := range []struct {
+		name        string
+		selectedRow int
+		batch       bool
+	}{
+		{name: "no selection", selectedRow: -1},
+		{name: "folded selection", selectedRow: 1},
+		{name: "visible selection", selectedRow: 3, batch: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := m
+			m.selected = make(prKeys)
+			if tc.selectedRow >= 0 {
+				m.selected[m.rowKeyAt(tc.selectedRow)] = true
+			}
+			assertEnter(t, m, "enter expand")
+			frame := m.screen.root.Frame()
+			for _, binding := range []string{
+				tuiKeybindFilter, tuiKeybindToggleRefresh, tuiKeybindOptions,
+				tuiKeybindHelp, tuiKeybindQuit,
+			} {
+				_, ok := frame.Rect(bloom.ID(footerKeyPrefix + binding))
+				require.True(t, ok, binding)
+			}
+			for _, binding := range []string{key.Space, tuiKeybindComment, tuiKeybindReview} {
+				_, ok := frame.Rect(bloom.ID(footerKeyPrefix + binding))
+				require.False(t, ok, binding)
+			}
+			for _, binding := range []string{
+				tuiKeybindApprove, tuiKeybindDiff, tuiKeybindMerge, tuiKeybindClose,
+				tuiKeybindOpen, tuiKeybindCopyURL,
+			} {
+				_, ok := frame.Rect(bloom.ID(footerKeyPrefix + binding))
+				require.Equal(t, tc.batch, ok, binding)
+			}
+		})
+	}
+
+	m, _ = pressKey(t, m, key.Enter)
+	assertEnter(t, m, "enter show")
+	for _, binding := range []string{key.Space, tuiKeybindDiff, tuiKeybindComment} {
+		_, ok := m.screen.root.Frame().Rect(bloom.ID(footerKeyPrefix + binding))
+		require.True(t, ok, binding)
+	}
 }
 
 func TestStackMetadataGraphQLShapeAndCache(t *testing.T) {

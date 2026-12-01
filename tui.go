@@ -3041,30 +3041,47 @@ func (m *tuiModel) extendSelectionAndMove(dir int) {
 }
 
 func (m tuiModel) listHelpPairs() []key.Hint {
-	pairs := []key.Hint{
-		{Key: key.Enter, Desc: tuiHelpShow},
-		{Key: key.Space, Desc: tuiHelpSelect},
-		{Key: tuiKeybindFilter, Desc: tuiHelpFilter},
+	var pairs []key.Hint
+	ctx, hasCursorPR := m.actionContextForCursor()
+	switch {
+	case hasCursorPR:
+		pairs = append(pairs,
+			key.Hint{Key: key.Enter, Desc: tuiHelpShow},
+			key.Hint{Key: key.Space, Desc: tuiHelpSelect},
+		)
+	case m.isCollapsedRow(m.cursor):
+		pairs = append(pairs, key.Hint{Key: key.Enter, Desc: tuiHelpExpand})
 	}
-	ctx, ok := m.actionContextForCursor()
-	actionable := ok && ctx.actionable
-	if targets, _, remove := m.approvalToggleTargets(); len(targets) > 0 {
+	pairs = append(pairs, key.Hint{Key: tuiKeybindFilter, Desc: tuiHelpFilter})
+
+	targets := m.targetPRs()
+	hasTargets := len(targets) > 0
+	canClose := hasTargets &&
+		(ctx.state == valueClosed || slices.ContainsFunc(targets, targetPR.isActionable))
+	if approvalTargets, _, remove := m.approvalToggleTargets(targets); len(approvalTargets) > 0 {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindApprove, Desc: approvalHelp(remove)})
 	}
-	pairs = append(pairs, key.Hint{Key: tuiKeybindDiff, Desc: tuiHelpDiff})
-	if actionable && !ctx.draft {
-		pairs = append(pairs, key.Hint{Key: tuiKeybindMerge, Desc: mergeHelpForPR(&ctx.pr)})
+	if hasTargets {
+		pairs = append(pairs, key.Hint{Key: tuiKeybindDiff, Desc: tuiHelpDiff})
 	}
-	pairs = append(pairs, key.Hint{Key: tuiKeybindComment, Desc: tuiHelpComment})
-	if ctx.state != valueMerged {
+	if mergeable := mergeableTargets(targets); len(mergeable) > 0 {
+		pairs = append(pairs,
+			key.Hint{Key: tuiKeybindMerge, Desc: strings.ToLower(batchMergeVerb(mergeable))},
+		)
+	}
+	if hasCursorPR {
+		pairs = append(pairs, key.Hint{Key: tuiKeybindComment, Desc: tuiHelpComment})
+	}
+	if canClose {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindClose, Desc: closeReopenHelp(ctx.state)})
 	}
-	pairs = append(
-		pairs,
-		key.Hint{Key: tuiKeybindOpen, Desc: tuiHelpOpen},
-		key.Hint{Key: tuiKeybindCopyURL, Desc: tuiHelpCopy},
-	)
-	if ok && hasAIReviewLauncher() {
+	if hasTargets {
+		pairs = append(pairs,
+			key.Hint{Key: tuiKeybindOpen, Desc: tuiHelpOpen},
+			key.Hint{Key: tuiKeybindCopyURL, Desc: tuiHelpCopy},
+		)
+	}
+	if hasCursorPR && hasAIReviewLauncher() {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
 	}
 	if m.autoRefresh {

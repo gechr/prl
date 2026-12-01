@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -561,6 +563,38 @@ func TestExecuteForceMergeBatchesCheckPolling(t *testing.T) {
 
 	require.Positive(t, checkCalls.Load())
 	require.ElementsMatch(t, []string{"PR_1", "PR_2"}, []string{<-mergesStarted, <-mergesStarted})
+}
+
+func TestForceMergeCheckPollReachesLateWaiter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pr := approvalTestPR(1)
+		var polls atomic.Int32
+		gql, err := api.NewGraphQLClient(
+			testClientOptions(func(req *http.Request) (*http.Response, error) {
+				rollup := "SUCCESS"
+				if polls.Add(1) > 1 {
+					rollup = "FAILURE"
+				}
+				return jsonResponse(
+					req,
+					http.StatusOK,
+					`{"data":{"nodes":[{"id":"PR_node","state":"OPEN","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"`+rollup+`"}}}]}}]}}`,
+				), nil
+			}),
+		)
+		require.NoError(t, err)
+		batcher := newCheckStateBatcher(NewActionRunner(nil, gql), []PullRequest{pr})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go batcher.run(ctx)
+		synctest.Wait()
+		require.EqualValues(t, 1, polls.Load())
+
+		require.NoError(t, batcher.wait(ctx, pr, nil))
+		require.EqualValues(t, 1, polls.Load())
+		require.EqualError(t, batcher.wait(ctx, pr, nil), "checks failed for "+pr.URL)
+		require.EqualValues(t, 2, polls.Load())
+	})
 }
 
 func TestFetchPRDetailUsesSingleGraphQLPageWhenItFits(t *testing.T) {
