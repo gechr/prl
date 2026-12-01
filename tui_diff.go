@@ -163,7 +163,7 @@ func (m *tuiModel) showDiff(msg diffFetchedMsg, from fx.Direction) tea.Cmd {
 	m.diffAwaitKey, m.diffAwaitFrom = "", 0
 	idx := m.resolveIndex(msg.key, msg.index)
 	if idx < 0 {
-		m.flash.Msg = ""
+		m.clearToast()
 		return m.resumeOpenReview() // PR no longer in list
 	}
 	m.refreshTerminalSize()
@@ -182,7 +182,7 @@ func (m *tuiModel) showDiff(msg diffFetchedMsg, from fx.Direction) tea.Cmd {
 	m.setDiffContent(msg)
 	m.diffView.setOffset(0)
 	m.view = tuiViewDiff
-	m.flash.Msg = ""
+	m.clearToast()
 	return tea.Batch(slide, m.statusCmd(msg.key), m.prefetchNext(), m.refreshThreads())
 }
 

@@ -59,14 +59,24 @@ func TestFilterFooterApplyAndExit(t *testing.T) {
 	h.Locate(reel.Contains("esc exit")).Offset(4, 0).LeftClick().Wait("Birch").AssertNot("esc exit")
 }
 
-func TestFilterFooterStatusKeepsActionsClickable(t *testing.T) {
+func TestFilterToastKeepsFooterActionsClickable(t *testing.T) {
 	for _, width := range []int{14, 36, 120} {
 		m := numberedListTestModel(30)
 		m.width, m.height = width, 14
 		m.filterInput.Focus()
 		m.ensureScreen()
+		before, _ := footerLines(m)
+		viewport := m.listViewport()
 		m.flash.Msg = strings.Repeat("x", width)
 		lines, top := footerLines(m)
+		require.Equal(t, before, lines)
+		require.Equal(t, viewport, m.listViewport())
+		position := ansi.Strip(m.listScrollPosition(m.listLines(), viewport))
+		last := lines[len(lines)-1]
+		require.Equal(t, position, ansi.Cut(last, width-1-ansi.StringWidth(position), width-1))
+		toast, ok := m.screen.root.Frame().Rect(statusToastID)
+		require.True(t, ok)
+		require.Less(t, toast.Max.Y, top) // Clear of the filter input and separator.
 		for _, hint := range []key.Hint{{Key: key.Enter, Desc: "apply"}, {Key: key.Esc, Desc: "exit"}} {
 			rect, ok := m.screen.root.Frame().Rect(bloom.ID(filterKeyPrefix + hint.Key))
 			require.True(t, ok)
@@ -80,12 +90,6 @@ func TestFilterFooterStatusKeepsActionsClickable(t *testing.T) {
 				require.True(t, hit)
 				require.Equal(t, hint.Key, binding)
 			}
-		}
-		status := strings.TrimSpace(lines[len(lines)-1])
-		require.Equal(t, strings.Repeat("x", width-2)+valueEllipsis, status)
-		for x := range width {
-			_, hit := m.footerKeyAt(x, m.height-1)
-			require.False(t, hit)
 		}
 	}
 }
@@ -231,20 +235,16 @@ func TestReviewFooterSurvivesListSubscriptionUpdates(t *testing.T) {
 	}
 }
 
-// Status text that happens to start where a dropped hint sat must not act as
-// that hint, even when it starts with the hint's key.
-func TestHelpStatusCannotImpersonateDroppedHint(t *testing.T) {
-	m := numberedListTestModel(3)
-	m.width, m.height = 80, 20
-	lines, _ := footerLines(m)
-	before, _, ok := strings.Cut(lines[len(lines)-1], tuiHelpQuit)
-	require.True(t, ok, "quit is the last hint")
-	x := ansi.StringWidth(before)
-	m.flash.Msg = "q" + strings.Repeat("x", m.width-2-x)
+func TestListToastLeavesWrappedHelpClickable(t *testing.T) {
+	m := numberedListTestModel(30)
+	m.width, m.height = 48, 20
+	m.flash.Msg = "Saved changes"
 	h := newTUIHarness(t, m)
 	status := h.Locate(reel.Contains(m.flash.Msg))
-	require.Equal(t, x, status.X, "status sits where quit was")
+	require.Equal(t, m.width-3-len(m.flash.Msg), status.X)
+	require.Less(t, status.Y, m.listSeparatorY())
 	status.LeftClick().KeyDown().Wait("❯ 2 ")
+	h.Locate(reel.Contains(tuiKeybindFilter + " " + tuiHelpFilter)).LeftClick().Wait("enter apply")
 }
 
 func TestHelpHintHoverHighlightsTheHint(t *testing.T) {
@@ -332,7 +332,7 @@ func TestDiffOnlyQuitHint(t *testing.T) {
 	require.True(t, m.quitting)
 }
 
-func TestReviewFooterKeepsMultilineErrorsOnLastRow(t *testing.T) {
+func TestReviewToastShowsErrorsAboveFooter(t *testing.T) {
 	for name, view := range map[string]tuiView{"diff": tuiViewDiff, "detail": tuiViewDetail} {
 		t.Run(name, func(t *testing.T) {
 			m := actionViewTestModel(view, approvalTestPR(1))
@@ -342,13 +342,19 @@ func TestReviewFooterKeepsMultilineErrorsOnLastRow(t *testing.T) {
 			const want = "Read failed retry when ready or cancel"
 			after := strings.Split(ansi.Strip(m.View().Content), nl)
 			require.Len(t, after, len(before))
-			last := len(after) - 1
-			require.Equal(t, before[:last], after[:last])
-			require.True(t, strings.HasSuffix(strings.TrimRight(after[last], " "), want))
-			for x := m.width - 1 - len(want); x < m.width; x++ {
-				_, ok := m.footerKeyAt(x, last)
-				require.False(t, ok, "status cell %d hits a shortcut", x)
-			}
+			frame := m.activeReviewViewport().root.Frame()
+			toast, ok := frame.Rect(statusToastID)
+			require.True(t, ok)
+			body, ok := frame.Rect(reviewBodyID)
+			require.True(t, ok)
+			require.Equal(t, body.Min.Y+(body.Dy()-toast.Dy())/2, toast.Min.Y)
+			require.Equal(t, (m.width-toast.Dx())/2, toast.Min.X)
+			require.Equal(
+				t,
+				"│ "+want+" │",
+				ansi.Cut(after[toast.Min.Y+1], toast.Min.X, toast.Max.X),
+			)
+			require.Equal(t, before[toast.Max.Y:], after[toast.Max.Y:])
 		})
 	}
 }

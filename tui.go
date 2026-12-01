@@ -473,6 +473,7 @@ type tuiModel struct {
 	detailCache          map[prKey]detailFetchedMsg
 	detailInFlight       prKeys
 	flash                flash.State
+	toastBorder          *anim.Sequence
 	actions              *ActionRunner
 	width                int
 	height               int
@@ -580,7 +581,7 @@ type tuiModel struct {
 	lastRefreshAt          time.Time // last accepted membership check
 	confirmed              confirmedPRList
 	// showRefreshStatus is true when the in-flight refresh was triggered by
-	// applying options and should show a temporary "Refreshing..." status.
+	// applying options and should show an in-progress toast.
 	showRefreshStatus  bool
 	refreshCancellable bool    // only periodic reads may yield to targeted refreshes
 	refreshID          int     // generation counter to discard stale refresh ticks
@@ -765,7 +766,7 @@ func (m tuiModel) selectedConfirmOptionValue(row int) string {
 
 func (m tuiModel) Init() tea.Cmd {
 	reportProgramStatus(m.programStatus())
-	var cmds []tea.Cmd
+	cmds := []tea.Cmd{m.updateToastBorder(nil)}
 	if m.screen != nil {
 		cmds = append(cmds, m.screen.root.Init())
 	}
@@ -924,8 +925,7 @@ func (m *tuiModel) startRefreshWithPolicy(showStatus bool, policy *listRefreshPo
 	m.spinnerTick = 0
 	m.queryGen++
 	if showStatus {
-		m.flash.Msg = m.styles.statusPending.Render("Applying" + valueEllipsis)
-		m.flash.Err = false
+		m.setPendingToast("Applying", "", "")
 	}
 	snapshot := newRefreshSnapshot(*m)
 	snapshot.policy = policy
@@ -1021,7 +1021,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.slide.progress.Animating() {
 			m.slide = prSlide{}
 		}
-		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e))
+		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e), m.updateToastBorder(e))
 	}
 	if tick, ok := msg.(textDragTick); ok {
 		tick.field.dragTick = false
@@ -1088,10 +1088,6 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return tm, tm.quit()
 		}
 	}
-	if tm.view == tuiViewList && tm.filterInput.Focused() && tm.flash.Msg != m.flash.Msg {
-		// A flash can take a row from the list while the filter is open.
-		tm.offset = tm.scrolledOffset()
-	}
 	cmd = tea.Batch(
 		cmd, inputCmd,
 		tm.syncVisibleEventStreams(msg),
@@ -1134,7 +1130,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		reportProgramStatus(state, kind)
 	}
 	tm.saveSession()
-	return tm, cmd
+	return tm, tea.Batch(cmd, tm.updateToastBorder(msg))
 }
 
 func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -1587,7 +1583,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.showRefreshStatus {
 			m.showRefreshStatus = false
-			m.flash.Msg = ""
+			m.clearToast()
 		}
 		m.lastRefreshAt = time.Now()
 		m.resumeTimeCutoff = nil
@@ -1693,7 +1689,7 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 	return m, flashCmd
 }
 
-// actionFlash renders an action's result for the status line.
+// actionFlash shows the result of an action.
 func (m *tuiModel) actionFlash(msg actionMsg) tea.Cmd {
 	if msg.action == tuiActionApproved || msg.action == tuiActionUnapproved {
 		return m.approvalFlash(msg)
@@ -2057,7 +2053,7 @@ func (m tuiModel) viewList() tea.View {
 		footer, viewport, junction = m.filterFooter(visible)
 	} else {
 		viewport = m.listViewport()
-		footer = m.shortcutFooter(m.listHelpPairs(), m.listStatus(visible, viewport))
+		footer = m.shortcutFooter(m.listHelpPairs(), m.listScrollPosition(visible, viewport))
 	}
 	rowWidth := m.width
 	if len(visible) > viewport {
@@ -2187,7 +2183,7 @@ func (m tuiModel) viewList() tea.View {
 		!m.showOptions && !m.confirmUsesDialog() {
 		body = bloom.Overlay(body, m.emptyLayer(viewport))
 	}
-	rows = append(rows, bloom.Fixed(viewport, body))
+	rows = append(rows, bloom.Fixed(viewport, m.withStatusToast(body, viewport)))
 	filterVal := m.filterInput.Value()
 	if m.filterInput.Focused() || filterVal != "" {
 		rows = append(
@@ -2257,8 +2253,7 @@ func (m tuiModel) rowGutter(idx int) string {
 func (m tuiModel) viewDiff() tea.View {
 	if m.diffKey == "" {
 		screen := m.ensureScreen()
-		status := bloom.Layer(bloom.Text(m.renderFlashStatus()).Truncate())
-		return m.pointerView(screen.root, bloom.Overlay(bloom.Space(), status))
+		return m.pointerView(screen.root, m.withStatusToast(bloom.Space(), m.height))
 	}
 	var header bloom.Child
 	headerStyle := styleLabel.Bold(true)
@@ -2462,9 +2457,7 @@ func (m tuiModel) renderFullScreenView(
 	horizontalTarget, horizontal := vp.sizeBody(m.height - chrome)
 	geo := vp.geometry()
 	status := ""
-	if m.flash.Msg != "" {
-		status = m.renderFlashStatus()
-	} else if geo.TotalRows > geo.Rows {
+	if geo.TotalRows > geo.Rows {
 		end := min(geo.Row+geo.Rows, geo.TotalRows)
 		pct := int(math.Round(geo.Percent() * 100)) //nolint:mnd // percent
 		status = m.styles.scrollPosition(
@@ -2490,7 +2483,8 @@ func (m tuiModel) renderFullScreenView(
 	if header != nil {
 		rows = append(rows, bloom.Fixed(1, header), separator)
 	}
-	rows = append(rows, bloom.Fixed(vp.height, vp.withScrollbar(body)))
+	body = m.withStatusToast(vp.withScrollbar(body), vp.height)
+	rows = append(rows, bloom.Fixed(vp.height, body))
 	if horizontal {
 		bar := horizontalScrollbar(horizontalTarget)
 		rows = append(
@@ -3240,32 +3234,14 @@ func (m tuiModel) detailHelpPairs() []key.Hint {
 	return pairs
 }
 
-var flashLineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", nl, " ")
-
-// The footer reserves one row for status, including multiline API errors.
-func (m tuiModel) renderFlashStatus() string {
-	if m.flash.Msg == "" {
-		return ""
-	}
-	style := m.styles.statusOK
-	if m.flash.Err {
-		style = m.styles.statusErr
-	}
-	return style.Render(flashLineBreaks.Replace(m.flash.Msg))
-}
-
 func (s tuiStyles) scrollPosition(position string) string {
 	visible, total, _ := strings.Cut(position, "/")
 	slash := s.statusOK.Faint(true).Render("/")
 	return s.statusOK.Render(visible) + slash + s.statusOK.Render(total)
 }
 
-// listStatus is the list footer's right-aligned status: a flash message, or
-// the range of displayed group numbers when the list overflows the viewport.
-func (m tuiModel) listStatus(lines []tuiListLine, viewport int) string {
-	if m.flash.Msg != "" {
-		return m.renderFlashStatus()
-	}
+// listScrollPosition gives the range of visible groups when the list overflows.
+func (m tuiModel) listScrollPosition(lines []tuiListLine, viewport int) string {
 	total := len(lines)
 	if total <= viewport {
 		return ""

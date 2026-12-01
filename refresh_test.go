@@ -273,7 +273,7 @@ func TestRefreshPolicyUsesViewport(t *testing.T) {
 	require.False(t, policy.visible[m.rowKeyAt(0)])
 }
 
-func TestFocusCatchupKeepsFooterQuiet(t *testing.T) {
+func TestFocusCatchupKeepsToastQuiet(t *testing.T) {
 	m := approvalTestModel("", refreshTestPR(1))
 	m.autoRefresh = true
 	m.lastRefreshAt = time.Now().Add(-10 * time.Minute)
@@ -294,10 +294,10 @@ func TestFocusCatchupKeepsFooterQuiet(t *testing.T) {
 	m.lastRefreshAt = time.Now()
 	m.items[0].PR.statusFetchedAt = time.Now().Add(-2*time.Minute - time.Second)
 	m.rows[0].Item = m.items[0]
-	require.Empty(t, m.listStatus(m.listLines(), m.listViewport()))
+	require.Empty(t, m.flash.Msg)
 	m.lastRefreshAt = time.Now().Add(-4*time.Minute - time.Second)
 	m.refreshing = true
-	require.Empty(t, m.listStatus(m.listLines(), m.listViewport()))
+	require.Empty(t, m.flash.Msg)
 }
 
 func TestGraphQLQueriesPreserveConditionalResponses(t *testing.T) {

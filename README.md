@@ -329,7 +329,7 @@ tui:
       removed_bg: "#f9e4e6"
 
   animations:
-    enabled: true # Set to false for instant PR, file-header, and thread navigation.
+    enabled: true # Animate pending toast borders and navigation between PRs, file headers, and threads.
   refresh:
     enabled: true
   review:

@@ -175,7 +175,7 @@ type TUIStacksConfig struct {
 	Enabled bool `koanf:"enabled" yaml:"enabled"`
 }
 
-// TUIAnimationsConfig controls PR transitions and diff navigation.
+// TUIAnimationsConfig controls navigation animations and pending toast borders.
 type TUIAnimationsConfig struct {
 	Enabled bool `koanf:"enabled"`
 }
@@ -792,7 +792,7 @@ tui:
       removed_bg: "#f9e4e6"
 
   animations:
-    # Animate PR navigation and jumps to file headers and review threads.
+    # Animate pending toast borders, PR navigation, and jumps to file headers and review threads.
     enabled: true
 
   refresh:

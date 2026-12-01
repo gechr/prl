@@ -404,33 +404,6 @@ func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batc
 	return msg
 }
 
-// flashPending sets a persistent in-progress status (e.g. "Merging foo/bar#421...")
-// that remains visible until replaced by the action result.
-func flashPending(m *tuiModel, verb string, pr *PullRequest) {
-	msg := m.styles.statusPending.Render(verb) + " " + styleRef.Render(pr.Ref()) + valueEllipsis
-	m.flash.Set(msg, false)
-}
-
-func flashResult(m *tuiModel, action, ref, url string, isErr bool) tea.Cmd {
-	var msg string
-	if isErr {
-		msg = fmt.Sprintf("%s %s", action, ref)
-	} else {
-		styledRef := styleRef.Render(ref)
-		if url != "" {
-			styledRef = ansi.Force().Hyperlink(url, styledRef)
-		}
-		msg = m.styles.statusAction.Render(action) + " " + styledRef
-	}
-	clearMsg := m.flash.Set(msg, isErr)
-	return tea.Tick(tuiStatusFlash, func(time.Time) tea.Msg { return clearMsg })
-}
-
-func tuiFlashMessage(m *tuiModel, text string, isErr bool) tea.Cmd {
-	clearMsg := m.flash.Set(text, isErr)
-	return tea.Tick(tuiStatusFlash, func(time.Time) tea.Msg { return clearMsg })
-}
-
 func renderBatchFailurePrompt(msg batchActionMsg) string {
 	if len(msg.failures) == 0 {
 		return "Some batch actions failed."
@@ -785,10 +758,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if count == 1 {
 			flashPending(&m, statusSlacking, &prs[0])
 		} else {
-			m.flash.Msg = m.styles.statusPending.Render(
-				fmt.Sprintf("Sending %d PRs", count),
-			) + valueEllipsis
-			m.flash.Err = false
+			m.setPendingToast(fmt.Sprintf("Sending %d PRs", count), "", "")
 		}
 		cfg := m.cfg
 		cli := m.cli
@@ -1210,7 +1180,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.diffLoading {
 		switch msg.String() {
 		case tuiKeybindQuit, key.Esc, tuiKeybindDiff:
-			m.flash.Msg = ""
+			m.clearToast()
 			return m, m.exitDiffView()
 		}
 		return m, nil
@@ -1419,7 +1389,7 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.detailLoading || m.diffLoading {
 		switch msg.String() {
 		case tuiKeybindQuit, key.Esc, key.Enter:
-			m.flash.Msg = ""
+			m.clearToast()
 			m.clearDiffState()
 			return m, m.exitDetailView()
 		}

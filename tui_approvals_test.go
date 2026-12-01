@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"bloomfx.dev/bloom"
+	"bloomfx.dev/bloom/anim"
 	"bloomfx.dev/bloom/canvas"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
@@ -639,7 +640,13 @@ func TestDiffAdvanceWaitsForInFlightFetch(t *testing.T) {
 
 	m, cmd := pressKey(t, m, tuiKeybindNext)
 
-	require.Nil(t, cmd, "no duplicate fetch for an in-flight diff")
+	require.NotNil(t, cmd)
+	require.IsType(
+		t,
+		anim.FrameMsg{},
+		cmd(),
+		"only the toast animates while the fetch is in flight",
+	)
 	require.True(t, m.diffLoading)
 	require.Equal(t, k2, m.diffAwaitKey)
 

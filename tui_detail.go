@@ -132,7 +132,7 @@ func (m *tuiModel) handleDetailFetched(msg detailFetchedMsg) tea.Cmd {
 	}
 	if idx < 0 {
 		if awaited {
-			m.flash.Msg = ""
+			m.clearToast()
 			return m.resumeOpenReview()
 		}
 		return nil
@@ -179,7 +179,7 @@ func (m *tuiModel) showDetail(key prKey, detail PRDetail, idx int, from fx.Direc
 	m.detailKey, m.view = key, tuiViewDetail
 	m.setDetailContent(detail)
 	m.detailView.setOffset(0)
-	m.flash.Msg = ""
+	m.clearToast()
 	var prefetch tea.Cmd
 	if _, next := m.detailNeighbors(); next >= 0 {
 		pr := m.rows[next].Item.PR

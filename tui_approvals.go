@@ -344,7 +344,7 @@ func (m *tuiModel) applyPendingApprovals() {
 	}
 }
 
-// approvalFlash renders the result of a single approval for the status line.
+// approvalFlash shows the result of a single approval.
 func (m *tuiModel) approvalFlash(msg actionMsg) tea.Cmd {
 	if msg.ref == "" {
 		msg.ref = string(msg.key)

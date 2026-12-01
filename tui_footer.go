@@ -212,7 +212,7 @@ func (m tuiModel) filterFooter(lines []tuiListLine) (bloom.Child, int, int) {
 	size := bloom.Measure(m.width, 0, hints)
 	rows := min(size.H, maxRows)
 	viewport := max(1, room-rows)
-	status := m.listStatus(lines, viewport)
+	status := m.listScrollPosition(lines, viewport)
 	if status == "" || m.width <= 0 {
 		return hints, viewport, junction
 	}
@@ -220,19 +220,16 @@ func (m tuiModel) filterFooter(lines []tuiListLine) (bloom.Child, int, int) {
 	method := m.reviewWidthMethod()
 	usable := max(1, m.width-1)
 	free := usable - size.W - len(helpGap)
-	statusWidth := method.StringWidth(status)
-	if m.flash.Msg == "" {
-		// Keep the viewport height stable as the range gains digits during a scroll.
-		total := lines[len(lines)-1].group
-		statusWidth = len(scrollbar.Position(total-1, total, total))
-	}
+	// Keep the viewport height stable as the range gains digits during a scroll.
+	total := lines[len(lines)-1].group
+	statusWidth := len(scrollbar.Position(total-1, total, total))
 	if statusWidth > free {
 		actionSize := bloom.Measure(m.width, 0, actions)
 		if maxRows > actionSize.H {
 			// The range includes only the PR rows above the final footer.
 			rows = min(rows, maxRows-1)
 			viewport = max(1, room-rows-1)
-			status = method.Truncate(m.listStatus(lines, viewport), usable, valueEllipsis)
+			status = method.Truncate(m.listScrollPosition(lines, viewport), usable, valueEllipsis)
 			last := bloom.Row(
 				bloom.Space(),
 				bloom.Text(status).NoWrap(),

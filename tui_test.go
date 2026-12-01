@@ -1188,8 +1188,7 @@ func TestViewListDiffingStatusDoesNotAddFooterLines(t *testing.T) {
 			}
 
 			withStatus := base
-			withStatus.flash.Msg = withStatus.styles.statusPending.Render(statusDiffing) +
-				" " + styleRef.Render("foo/bar#123") + valueEllipsis
+			flashPending(&withStatus, statusDiffing, &withStatus.rows[0].Item.PR)
 
 			baseLines := strings.Split(ansi.Strip(base.viewList().Content), nl)
 			lines := strings.Split(ansi.Strip(withStatus.viewList().Content), nl)

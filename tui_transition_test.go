@@ -12,6 +12,7 @@ import (
 	"bloomfx.dev/bloom/anim"
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
+	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/stretchr/testify/require"
@@ -30,8 +31,12 @@ func TestStartInDiff(t *testing.T) {
 		require.Equal(t, makePRKey(first), m.diffAwaitKey)
 		require.Equal(t, []prKey{makePRKey(last)}, m.diffQueue)
 		require.Empty(t, m.selected)
-		require.Equal(t, statusDiffing+" "+first.Ref()+valueEllipsis,
-			strings.TrimSpace(ansi.Strip(m.View().Content)))
+		want := statusDiffing + " " + first.Ref()
+		require.Equal(t, want, ansi.Strip(m.flash.Msg))
+		screen := strings.Split(ansi.Strip(m.View().Content), nl)
+		label := "│ " + want + " │"
+		x := (m.width - ansi.StringWidth(label)) / 2
+		require.Equal(t, label, ansi.Cut(screen[(m.height-1)/2], x, x+ansi.StringWidth(label)))
 
 		loading, _ := pressKey(t, m, "q")
 		require.Equal(t, !interactive, loading.quitting)
@@ -57,6 +62,24 @@ func TestStartInDiff(t *testing.T) {
 	empty := approvalTestModel("")
 	require.False(t, empty.startInDiff())
 	require.Equal(t, tuiViewList, empty.view)
+}
+
+func TestDirectDiffLoadingBorderAnimates(t *testing.T) {
+	pr := approvalTestPR(1)
+	m := listTUIModel(pr)
+	m.cli.Diff = true
+	m.cfg.TUI.Animations.Enabled = true
+	key := makePRKey(pr)
+	m.diffInFlight = prKeys{key: true}
+	require.True(t, m.startInDiff())
+
+	h := newTUIHarness(t, m)
+	label := "│ " + statusDiffing + " " + pr.Ref() + " │"
+	corner := h.Locate(reel.Contains(label)).Offset(0, -1)
+	before := cellStyle(h, corner)
+	waitCellStyle(t, h, corner, func(s reel.CellStyle) bool { return s.Fg != before.Fg })
+	h.Assert(label)
+	h.SendProgram(diffFetchedMsg{key: key, diff: "+loaded"}).Wait("+loaded").AssertNot(label)
 }
 
 func TestStartInDiffUsesArgumentOrder(t *testing.T) {

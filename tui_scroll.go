@@ -6,7 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
-	"github.com/gechr/x/ansi"
 )
 
 type wheelTarget uint8
@@ -246,18 +245,7 @@ func (m tuiModel) confirmAcceptWithSubmission(submission confirmSubmission) (tea
 	m = m.forgetConfirmDraft()
 	m = m.clearConfirm()
 	if verb != "" {
-		if subject != "" {
-			styledSubject := styleRef.Render(subject)
-			if url != "" {
-				styledSubject = ansi.Force().Hyperlink(url, styledSubject)
-			}
-			m.flash.Msg = m.styles.statusPending.Render(
-				verb,
-			) + " " + styledSubject + valueEllipsis
-		} else {
-			m.flash.Msg = m.styles.statusPending.Render(verb) + valueEllipsis
-		}
-		m.flash.Err = false
+		m.setPendingToast(verb, subject, url)
 	}
 	return m, cmd
 }

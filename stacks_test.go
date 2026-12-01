@@ -324,12 +324,16 @@ func TestStackFooterUsesDisplayedGroupNumbers(t *testing.T) {
 		{3, "1-2/2 (100%)"},
 	} {
 		m.offset = tc.offset
-		require.Equal(t, tc.want, ansi.Strip(m.listStatus(m.listLines(), m.listViewport())))
+		require.Equal(t, tc.want, ansi.Strip(m.listScrollPosition(m.listLines(), m.listViewport())))
 	}
 	m.toggleStack(m.rows[0].Item.StackKey)
-	require.Empty(t, m.listStatus(m.listLines(), m.listViewport()))
+	require.Empty(t, m.listScrollPosition(m.listLines(), m.listViewport()))
 	m.height--
-	require.Equal(t, "1-1/2 (50%)", ansi.Strip(m.listStatus(m.listLines(), m.listViewport())))
+	require.Equal(
+		t,
+		"1-1/2 (50%)",
+		ansi.Strip(m.listScrollPosition(m.listLines(), m.listViewport())),
+	)
 }
 
 func TestStackViewportAccountsForHeader(t *testing.T) {

@@ -34,6 +34,7 @@ var (
 	colorSubtle           color.Color // placeholders, blurred text
 	colorText             color.Color // normal value text
 	colorReplyText        color.Color // dark pink text on filled reply buttons
+	colorToastHighlight   color.Color // moving highlight around a pending toast
 	colorBlack            color.Color // button text on colored bg
 	colorGitHubOnEmphasis color.Color // text on GitHub state-label backgrounds
 
@@ -152,6 +153,7 @@ func initPalette(isLight bool) {
 	colorSubtle = ld(lg.Color("247"), lg.Color("242"))   // gray
 	colorText = ld(lg.Color("235"), lg.Color("255"))     // normal text
 	colorReplyText = lg.Color("#400021")
+	colorToastHighlight = ld(colorReplyText, colorTitle)
 	colorBlack = lg.Color("#000000") // button text on colored bg
 	colorGitHubOnEmphasis = lg.Color("#ffffff")
 	colorGitHubAccent = ld(lg.Color("#0969da"), lg.Color("#1f6feb"))

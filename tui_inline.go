@@ -122,11 +122,12 @@ func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.
 	if (m.inline != nil && m.inline.sending) || !m.inlineAvailable() || m.help != nil {
 		return nil, false
 	}
-	d, handled := reader.projection.CommentMouse(
-		m.screen.inputFrame(reader.root),
-		reviewBodyID,
-		mouse,
-	)
+	frame := m.screen.inputFrame(reader.root)
+	if at := mouse.Mouse(); frameHit(frame, at.X, at.Y) == statusToastID {
+		// The gutter handles raw coordinates. Treat the toast like a point outside the diff.
+		frame = nil
+	}
+	d, handled := reader.projection.CommentMouse(frame, reviewBodyID, mouse)
 	if !handled {
 		return nil, false
 	}
