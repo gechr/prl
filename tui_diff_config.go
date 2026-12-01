@@ -170,6 +170,10 @@ func (c TUIDiffConfig) options() diff.Options {
 		Header:        header,
 		Gap:           header.Background(pick(lg.Color("#e9eff4"), lg.Color("#222c36"))),
 		Number:        base.Foreground(pick(lg.Color("#616161"), lg.Color("#878c92"))),
+
+		ThreadLine:     pick(lg.Color("#406481"), lg.Color("#9cb8ce")),
+		ThreadOutdated: pick(lg.Color("#795c28"), lg.Color("#cbb184")),
+		ThreadResolved: pick(lg.Color("#48694e"), lg.Color("#a1bba2")),
 	}
 }
 

@@ -1370,7 +1370,12 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case inlineFoldMsg:
 		if m.view == tuiViewDiff && m.diffKey == msg.key && !m.confirmUsesDialog() &&
 			m.help == nil {
+			previous := m.diffView
 			cmd := m.toggleThreadFold(msg.thread)
+			if previous != m.diffView {
+				// Keep the pointer over the rebuilt header until the mouse moves.
+				m.diffView.root = previous.root
+			}
 			return m, cmd
 		}
 		return m, nil

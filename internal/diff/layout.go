@@ -2,6 +2,7 @@ package diff
 
 import (
 	"image"
+	"image/color"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,6 +41,9 @@ type Options struct {
 	Comment, Selected           lg.Style
 	ThreadPanel, ThreadRail     lg.Style
 	ThreadTitle                 lg.Style
+	ThreadLine                  color.Color
+	ThreadOutdated              color.Color
+	ThreadResolved              color.Color
 	ReplyButton, ReplyHover     lg.Style
 	ThreadAuthor                func(login string) (string, lg.Style)
 	ThreadTime                  func(time.Time) string

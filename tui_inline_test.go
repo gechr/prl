@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image/color"
 	"net/http"
 	"regexp"
 	"strings"
@@ -230,22 +231,38 @@ func TestFoldInlineThreads(t *testing.T) {
 	h.Wait("First observation").
 		Assert("▸ sample.txt · R2 · resolved").
 		AssertNot("Second observation")
-	h.Locate(reel.Contains("▸ sample.txt · R2")).LeftClick().Wait("Second observation")
+	h.Locate(reel.Contains("resolved")).LeftClick().Wait("Second observation")
 	arrow := h.Locate(reel.Contains("▾ sample.txt · R1"))
 	normal := cellStyle(h, arrow)
 	left := arrow.Offset(-1, 0)
 	left.Hover()
 	waitCellStyle(t, h, arrow, func(style reel.CellStyle) bool { return style != normal })
 	require.Equal(t, cellStyle(h, arrow.Offset(1, 0)), cellStyle(h, left))
-	left.LeftClick().
+	corner := h.Locate(reel.Contains("╌╮")).Offset(1, 0)
+	require.Equal(t, arrow.Y, corner.Y)
+	corner.Offset(0, 1).Hover()
+	waitCellStyle(t, h, arrow, func(style reel.CellStyle) bool { return style == normal })
+	last := corner.Offset(-1, 0)
+	last.Hover()
+	waitCellStyle(t, h, last, func(style reel.CellStyle) bool {
+		return style != normal && style == cellStyle(h, arrow)
+	})
+	highlighted := cellStyle(h, arrow)
+	require.Equal(t, highlighted, cellStyle(h, corner))
+	corner.LeftClick().
 		Wait("▸ sample.txt · R1").
 		AssertNot("First observation").
 		Assert("Second observation")
+	require.Equal(t, highlighted, cellStyle(h, arrow))
+	corner.LeftClick().Wait("First observation")
+	require.Equal(t, highlighted, cellStyle(h, arrow))
+	corner.Offset(0, 1).Hover()
+	waitCellStyle(t, h, arrow, func(style reel.CellStyle) bool { return style == normal })
 	h.Key("z").Wait("▸ sample.txt · R2 · resolved").AssertNot("Second observation").
 		Assert("z expand threads").AssertNot("╭").AssertNot("╮")
 	h.Resize(90, 38).Wait("▸ sample.txt · R1").AssertNot("First observation").
 		AssertNot("╭").AssertNot("╮")
-	h.Locate(reel.Contains("▸ sample.txt · R2")).LeftClick().Wait("Second observation").
+	h.Locate(reel.Contains("resolved")).LeftClick().Wait("Second observation").
 		AssertNot("First observation")
 	h.Key("z").WaitNot("Second observation").Key("z").Wait("First observation").
 		Assert("Second observation").Assert("z collapse threads")
@@ -650,22 +667,35 @@ func TestInlineThreadPresentation(t *testing.T) {
 			secondAt := time.Now().Add(-9 * time.Hour)
 			m.threadCache = map[prKey]*threadCacheEntry{
 				m.diffKey: {snapshot: &threadSnapshot{head: "revision-one", threads: []diff.Thread{
-					{ID: "first", Range: lines, RootID: 8, CanReply: true, Comments: []diff.Comment{
-						{
-							Author:    "reader",
-							Body:      "One observation",
-							URL:       firstURL,
-							CreatedAt: firstAt,
+					{
+						ID:       "first",
+						Range:    lines,
+						Outdated: true,
+						RootID:   8,
+						CanReply: true,
+						Comments: []diff.Comment{
+							{
+								Author:    "reader",
+								Body:      "One observation",
+								URL:       firstURL,
+								CreatedAt: firstAt,
+							},
 						},
-					}},
-					{ID: "second", Range: lines, Resolved: true, Comments: []diff.Comment{
-						{
-							Author:    "visitor",
-							Body:      "Another observation",
-							URL:       secondURL,
-							CreatedAt: secondAt,
+					},
+					{
+						ID:       "second",
+						Range:    lines,
+						Outdated: true,
+						Resolved: true,
+						Comments: []diff.Comment{
+							{
+								Author:    "visitor",
+								Body:      "Another observation",
+								URL:       secondURL,
+								CreatedAt: secondAt,
+							},
 						},
-					}},
+					},
 				}}},
 			}
 			m.syncDiffView()
@@ -678,22 +708,27 @@ func TestInlineThreadPresentation(t *testing.T) {
 			body := h.Locate(reel.Contains("One observation"))
 			reply := h.Locate(reel.Contains("Reply"))
 			next := h.Locate(reel.Contains("· resolved"))
-			for _, part := range []string{"· R1 · resolved", "· resolved"} {
+			palette := m.diffConfig().options()
+			for part, fg := range map[string]color.Color{
+				"· R1 · outdated": palette.ThreadLine,
+				"· outdated":      palette.ThreadOutdated,
+				"· resolved":      palette.ThreadResolved,
+			} {
 				dot := h.Locate(reel.Contains(part))
 				style := cellStyle(h, dot)
 				word := cellStyle(h, dot.Offset(2, 0))
-				require.Equal(t, word.Fg, style.Fg)
+				requireScreenColor(t, style.Fg, palette.ThreadTitle.GetForeground())
+				requireScreenColor(t, word.Fg, fg)
 				require.NotZero(t, style.Attrs&vt.AttrFaint)
 				require.Zero(t, word.Attrs&vt.AttrFaint)
 			}
-			palette := m.diffConfig().options()
 			railColor := palette.ThreadRail.GetForeground()
 			screen := h.Session().Screen().Cells
 			right := tc.width - tuiScrollbarWidth - diffScrollbarGap - 1
 			require.Equal(t, name.Y+2, body.Y)
 			require.Equal(t, body.Y+2, reply.Y)
 			require.Equal(t, reply.Y+2, next.Y)
-			for _, x := range []int{name.X, next.X - 2, next.X + 2} {
+			for _, x := range []int{name.X, next.X} {
 				require.NotZero(t, screen[next.Y][x].Style.Attrs&vt.AttrBold)
 				requireScreenColor(
 					t,

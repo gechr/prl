@@ -2,6 +2,7 @@ package diff
 
 import (
 	"fmt"
+	"image/color"
 	"strconv"
 	"strings"
 	"time"
@@ -23,10 +24,17 @@ type LineRange struct {
 }
 
 func (r LineRange) Label() string {
-	return strings.Join(r.labelParts(), " · ")
+	path := clean(r.End.Path)
+	if ref := r.lineReference(); ref != "" {
+		return path + threadSeparator + ref
+	}
+	return path
 }
 
-func (r LineRange) labelParts() []string {
+func (r LineRange) lineReference() string {
+	if r.End.Line == 0 {
+		return ""
+	}
 	line := func(a Anchor) string {
 		side := "R"
 		if a.Old {
@@ -34,14 +42,10 @@ func (r LineRange) labelParts() []string {
 		}
 		return fmt.Sprintf("%s%d", side, a.Line)
 	}
-	parts := []string{clean(r.End.Path)}
-	if r.End.Line == 0 {
-		return parts
-	}
 	if r.Start.Line != 0 && r.Start != r.End {
-		return append(parts, line(r.Start)+"-"+line(r.End))
+		return line(r.Start) + "-" + line(r.End)
 	}
-	return append(parts, line(r.End))
+	return line(r.End)
 }
 
 type Comment struct {
@@ -82,8 +86,12 @@ func ComposerFrameFits(width, height int) bool {
 }
 
 const (
-	discussionIndent  = 2 // rail and space on each side of a conversation
-	threadToggleWidth = 2 // disclosure arrow and space before the title
+	discussionIndent     = 2 // rail and space on each side of a conversation
+	threadSeparator      = " · "
+	threadOutdatedLabel  = "outdated"
+	threadResolvedLabel  = "resolved"
+	threadExpandedArrow  = "▾"
+	threadCollapsedArrow = "▸"
 )
 
 type threadRow uint8
@@ -164,33 +172,11 @@ func (l *discussionLayout) thread(i, source int) {
 		h.old = t.Range.End.Old
 		l.emit(h, source)
 	}
-	titleStyle := l.view.options.ThreadTitle
-	parts := t.Range.labelParts()
-	if t.Outdated {
-		parts = append(parts, "outdated")
-	}
-	if t.Resolved {
-		parts = append(parts, "resolved")
-	}
-	for i, part := range parts {
-		parts[i] = titleStyle.Render(part)
-	}
-	title := strings.Join(parts, titleStyle.Faint(true).Render(" · "))
-	if over := l.method.StringWidth(title) - max(1, width-threadToggleWidth); over > 0 {
-		title = l.method.TruncateLeft(title, over+1, "…")
-	}
 	editing := l.editor != nil && l.editor.Thread == t.ID
 	collapsed := !editing && l.view.options.ThreadCollapsed != nil &&
 		l.view.options.ThreadCollapsed(t.ID, t.Resolved)
 	panel := l.view.options.ThreadPanel
-	emit(
-		headerRow{
-			text:       title,
-			style:      titleStyle,
-			collapsed:  collapsed,
-			discussion: threadHeading,
-		},
-	)
+	emit(l.heading(t, rect.Dx(), collapsed))
 	if collapsed {
 		return
 	}
@@ -235,6 +221,52 @@ func (l *discussionLayout) thread(i, source int) {
 		emit(headerRow{style: panel})
 	}
 	emit(footer)
+}
+
+func (l *discussionLayout) heading(t Thread, width int, collapsed bool) headerRow {
+	const headingChrome = 6 // two corners, arrow and three spaces
+	titleStyle := l.view.options.ThreadTitle
+	parts := []string{clean(t.Range.End.Path)}
+	appendPart := func(label string, fg color.Color) {
+		if fg != nil {
+			label = ansi.NewStyle().ForegroundColor(fg).String() + label +
+				ansi.NewStyle().ForegroundColor(titleStyle.GetForeground()).String()
+		}
+		parts = append(parts, label)
+	}
+	if ref := t.Range.lineReference(); ref != "" {
+		appendPart(ref, l.view.options.ThreadLine)
+	}
+	if t.Outdated {
+		appendPart(threadOutdatedLabel, l.view.options.ThreadOutdated)
+	}
+	if t.Resolved {
+		appendPart(threadResolvedLabel, l.view.options.ThreadResolved)
+	}
+	// Reset only intensity after each separator so the hover colours span the title.
+	intensity := ansi.NewStyle().Normal()
+	if titleStyle.GetBold() {
+		intensity = intensity.Bold()
+	}
+	separator := ansi.NewStyle().Faint().String() + threadSeparator + intensity.String()
+	title := strings.Join(parts, separator)
+	if over := l.method.StringWidth(title) - max(1, width-headingChrome); over > 0 {
+		title = l.method.TruncateLeft(title, over+1, "…")
+	}
+	border := ThreadBorder()
+	arrow := threadExpandedArrow
+	if collapsed {
+		arrow = threadCollapsedArrow
+		border.TopLeft, border.TopRight = " ", " "
+	}
+	prefix := border.TopLeft + " " + arrow + " " + title + " "
+	rule := strings.Repeat(border.Top, max(0, width-l.method.StringWidth(prefix)-1))
+	return headerRow{
+		text:       prefix + rule + border.TopRight,
+		style:      titleStyle,
+		collapsed:  collapsed,
+		discussion: threadHeading,
+	}
 }
 
 // ThreadBorder frames both a review conversation and its attached reply editor.
@@ -290,27 +322,13 @@ func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
 			edge(border.Bottom+border.BottomRight),
 		)
 	}
-	arrow := "▾"
-	if label.collapsed {
-		arrow = "▸"
-		border.TopLeft, border.TopRight = " ", " "
-	}
-	toggle := bloom.Text(" " + arrow + " ").NoWrap().ID(bloom.ID("diff-fold-" + label.thread)).
+	toggle := bloom.Text(label.text).NoWrap().Selectable().
+		ID(bloom.ID("diff-fold-" + label.thread)).
 		Style(label.style).HoverStyle(label.style.Reverse(true))
 	if v.OnThreadToggle != nil {
 		toggle = toggle.On(on.Click(func() tea.Cmd { return v.OnThreadToggle(label.thread) }))
 	}
-	return bloom.Row(
-		bloom.Fixed(
-			1,
-			bloom.Text(border.TopLeft).
-				Style(rail.Background(v.options.ThreadPanel.GetBackground())),
-		),
-		bloom.Auto(toggle),
-		bloom.Auto(text),
-		bloom.Fill(bloom.Box(rule.MarginLeft(1), nil)),
-		edge(border.Top+border.TopRight),
-	)
+	return toggle
 }
 
 func (v *View) threadButtons(t *Thread) bloom.Child {
