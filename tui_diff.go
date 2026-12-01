@@ -248,9 +248,11 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 	m.diffLoading = false
 	m.diffAwaitKey, m.diffAwaitFrom = "", 0
 	if msg.err != nil {
+		// Skip to next in queue if available, opening it first so its pending
+		// toast cannot replace the error.
+		advanced, nextCmd := advanceDiffQueue(&m, 0)
 		flashCmd := flashResult(&m, "Diff failed:", fmt.Sprintf("%v", msg.err), "", true)
-		// Skip to next in queue if available.
-		if advanced, nextCmd := advanceDiffQueue(&m, 0); advanced {
+		if advanced {
 			return m, tea.Batch(flashCmd, nextCmd)
 		}
 		if starting {

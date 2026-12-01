@@ -459,6 +459,38 @@ func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 	require.Equal(t, min(m.diffView.threadRow-1, geo.TotalRows-geo.Rows), geo.Row)
 }
 
+func TestInlinePostKeepsScrollPosition(t *testing.T) {
+	for _, width := range []int{80, 170} {
+		m := inlineDiffModel(t, width, themeDark, nil)
+		m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {}}
+		m.diffView.setOffset(18)
+		a := diff.Anchor{Path: "sample.txt", Line: 24}
+		lines := diff.LineRange{Start: a, End: a}
+		m.showInlineEditor(lines, "")
+		require.NotNil(t, m.inline)
+		m.View()
+		top := m.diffView.offset()
+		require.Positive(t, top)
+
+		m, _ = updateModel(t, m, inlinePostedMsg{editor: m.inline})
+		require.Equal(t, "Comment posted", m.flash.Msg)
+		m.View()
+		panel, ok := m.diffView.root.Frame().Rect(statusToastID)
+		require.True(t, ok)
+		require.Equal(t, m.width-1, panel.Max.X)
+		require.Equal(t, top, m.diffView.offset())
+
+		head := m.diffCache[m.diffKey].headSHA
+		m, _ = updateModel(t, m, inlineThreadsMsg{
+			key: m.diffKey, gen: m.threadCache[m.diffKey].gen,
+			head: head, requestedHead: head,
+			threads: []diff.Thread{{ID: "posted", Range: lines}},
+		})
+		m.View()
+		require.Equal(t, top, m.diffView.offset())
+	}
+}
+
 func TestInlineRefusesChangedHead(t *testing.T) {
 	m := inlineDiffModel(t, 90, themeDark, func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, http.MethodGet, req.Method)

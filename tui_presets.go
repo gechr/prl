@@ -315,6 +315,6 @@ func (m tuiModel) presetMenuLayer(controls presetControls) bloom.LayerNode {
 	box := bloom.Box(m.styles.overlayBox.Padding(0), rows)
 	anchor, label := controls.anchor(m.presetMenu.timeFilter)
 	dx := (method.StringWidth(label) - width) / 2 //nolint:mnd // center the menu on its control
-	return m.screen.panelLayer(box).ID(presetMenuID).AnchorTo(anchor, bloom.Top).
+	return m.screen.panelLayer(box).Modal().ID(presetMenuID).AnchorTo(anchor, bloom.Top).
 		Offset(dx, 0).Size(width, m.presetMenuRows(len(presets)+1)+presetMenuBorders)
 }

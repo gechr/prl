@@ -347,8 +347,8 @@ func TestReviewToastShowsErrorsAboveFooter(t *testing.T) {
 			require.True(t, ok)
 			body, ok := frame.Rect(reviewBodyID)
 			require.True(t, ok)
-			require.Equal(t, body.Min.Y+(body.Dy()-toast.Dy())/2, toast.Min.Y)
-			require.Equal(t, (m.width-toast.Dx())/2, toast.Min.X)
+			require.Equal(t, body.Max.Y-1, toast.Max.Y)
+			require.Equal(t, m.width-1, toast.Max.X)
 			require.Equal(
 				t,
 				"│ "+want+" │",

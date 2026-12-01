@@ -125,6 +125,13 @@ func TestStartInDiffSkipsFailedFetches(t *testing.T) {
 		failure := fmt.Errorf("diff unavailable")
 		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first), err: failure})
 		require.Equal(t, makePRKey(last), m.diffAwaitKey)
+		want := "Diff failed: " + failure.Error()
+		require.Equal(t, want, ansi.Strip(m.flash.Msg))
+		require.True(t, m.flash.Err)
+		screen := strings.Split(ansi.Strip(m.View().Content), nl)
+		label := "│ " + want + " │"
+		x := (m.width - ansi.StringWidth(label)) / 2
+		require.Equal(t, label, ansi.Cut(screen[(m.height-1)/2], x, x+ansi.StringWidth(label)))
 		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(last), err: failure})
 		if interactive {
 			require.Equal(t, tuiViewList, m.view)

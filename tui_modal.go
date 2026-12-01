@@ -96,11 +96,11 @@ func (m *tuiModel) ensureScreen() *tuiScreen {
 func (s *tuiScreen) panelLayer(content bloom.Child) bloom.LayerNode {
 	// Paint the whole panel so a highlighted PR row cannot show through it.
 	panel := bloom.Box(lg.NewStyle().Background(s.bg), content)
-	return bloom.Layer(panel).Modal()
+	return bloom.Layer(panel)
 }
 
 func (s *tuiScreen) modalLayer(content bloom.Child) bloom.LayerNode {
-	return s.panelLayer(content).Backdrop(fx.Dim{Amount: modalDim})
+	return s.panelLayer(content).Modal().Backdrop(fx.Dim{Amount: modalDim})
 }
 
 func (s *tuiScreen) focusFormAt(click tea.MouseClickMsg) {
