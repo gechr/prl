@@ -675,6 +675,8 @@ func TestInlineThreadPresentation(t *testing.T) {
 						CanReply: true,
 						Comments: []diff.Comment{
 							{
+								ID:        8,
+								CanDelete: true,
 								Author:    "reader",
 								Body:      "One observation",
 								URL:       firstURL,
@@ -795,14 +797,16 @@ func TestInlineThreadPresentation(t *testing.T) {
 			require.Empty(t, screen[login.Y][login.X].Link.URL)
 			require.Empty(t, screen[visitor.Y][visitor.X].Link.URL)
 			for _, comment := range []struct {
-				row   int
-				stamp time.Time
-				url   string
-			}{{name.Y, firstAt, firstURL}, {visitor.Y, secondAt, secondURL}} {
+				author string
+				row    int
+				stamp  time.Time
+				url    string
+			}{{"River Finch (reader)", name.Y, firstAt, firstURL}, {"@visitor", visitor.Y, secondAt, secondURL}} {
 				compact := compactTimeAtWidth(tc.width - m.listPrefixWidth())
 				stampText := m.p.renderTimeAgo(comment.stamp, compact, false)
 				row := screen[comment.row]
-				start := right - 1 - len(stampText)
+				h.Assert(comment.author + " · " + stampText)
+				start := name.X + len(comment.author) + 3
 				require.Equal(t, row[name.X].Style.Fg, row[start].Style.Fg)
 				require.Zero(t, row[start].Style.Attrs&vt.AttrBold)
 				for i, ch := range stampText {
@@ -810,12 +814,21 @@ func TestInlineThreadPresentation(t *testing.T) {
 					require.Equal(t, comment.url, row[start+i].Link.URL)
 				}
 				require.Empty(t, row[start-1].Link.URL)
+				exact := comment.stamp.Format("2006-01-02 15:04:05 MST")
+				h.Locate(reel.Contains(stampText)).Hover().Wait(exact)
+				body.Hover().WaitNot(exact)
 			}
 			require.NotEqual(t, nameStyle.Bg, cellStyle(h, body).Bg)
 			require.NotEqual(t, nameStyle.Bg, cellStyle(h, visitor).Bg)
-			for x := name.X - 1; x < right; x++ {
+			deletePill := h.Locate(reel.Contains("Delete"))
+			require.Equal(t, name.Y, deletePill.Y)
+			require.Equal(t, reply.X+len("Reply"), deletePill.X+len("Delete"))
+			leftCap := m.reviewWidthMethod().StringWidth(activeIcons.PillLeft)
+			for x := name.X - 1; x < deletePill.X-1-leftCap; x++ {
 				require.Equal(t, nameStyle.Bg, screen[name.Y][x].Style.Bg, "author column %d", x)
 			}
+			require.Equal(t, nameStyle.Bg, screen[name.Y][gapX].Style.Bg)
+			require.Equal(t, screen[reply.Y][gapX-1].Content, screen[name.Y][gapX-1].Content)
 			require.Empty(t, screen[name.Y][right].Link.URL)
 			require.Empty(t, strings.TrimSpace(screen[reply.Y+1][name.X-2].Content))
 			normal := cellStyle(h, reply)
@@ -889,6 +902,89 @@ func TestInlineReplyClosesThreadOnShortTerminal(t *testing.T) {
 	screen := h.Session().Screen().Cells
 	require.Equal(t, "╰", screen[field.Y-1][field.X].Content)
 	require.Equal(t, "╯", screen[field.Y-1][m.width-diffScrollbarGap-tuiScrollbarWidth-1].Content)
+}
+
+func TestOpenReplyAfterDeletingThreadRoot(t *testing.T) {
+	var postedTo string
+	m := inlineDiffModel(t, 100, themeDark, func(r *http.Request) (*http.Response, error) {
+		postedTo = r.URL.Path
+		return jsonResponse(r, http.StatusCreated, "{}"), nil
+	})
+	at := diff.Anchor{Path: "sample.txt", Line: 1}
+	thread := diff.Thread{
+		ID: "topic", Range: diff.LineRange{Start: at, End: at}, CanReply: true,
+		RootID: 71, Comments: []diff.Comment{{ID: 71}, {ID: 72}},
+	}
+	cached := m.diffCache[m.diffKey]
+	entry := &threadCacheEntry{
+		snapshot: &threadSnapshot{head: cached.headSHA, threads: []diff.Thread{thread}},
+	}
+	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: entry}
+	m.showInlineEditor(thread.Range, thread.ID)
+	m.inline.input.SetValue("Draft reply")
+	deleted := deleteCommentRequest{key: m.diffKey, thread: thread.ID, id: 71}
+	m.finishDeleteComment(deleteCommentResult{deleteCommentRequest: deleted})
+	require.Nil(t, m.postInlineComment())
+	require.Equal(t, "Draft reply", m.inline.input.Value())
+
+	thread.RootID, thread.Comments = 72, thread.Comments[1:]
+	m.receiveThreads(inlineThreadsMsg{
+		key: m.diffKey, head: cached.headSHA, requestedHead: cached.headSHA, gen: entry.gen,
+		threads: []diff.Thread{thread},
+	})
+	post := m.postInlineComment()
+	require.NotNil(t, post)
+	post()
+	require.Equal(t, "/repos/owner/repo/pulls/42/comments/72/replies", postedTo)
+}
+
+func TestDeleteInlineComment(t *testing.T) {
+	var attempts atomic.Int32
+	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, http.MethodDelete, req.Method)
+		require.Equal(t, "/repos/owner/repo/pulls/comments/102", req.URL.Path)
+		if attempts.Add(1) == 1 {
+			return jsonResponse(req, http.StatusForbidden, `{"message":"permission changed"}`), nil
+		}
+		return jsonResponse(req, http.StatusNoContent, ""), nil
+	})
+	at := diff.Anchor{Path: "sample.txt", Line: 1}
+	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+		head: "revision-one", threads: []diff.Thread{
+			{
+				ID:       "conversation",
+				Range:    diff.LineRange{Start: at, End: at},
+				RootID:   101,
+				CanReply: true,
+				Comments: []diff.Comment{
+					{ID: 101, Author: "reader", Body: "First note"},
+					{ID: 102, Author: "writer", Body: "Second note", CanDelete: true},
+					{ID: 103, Author: "editor", Body: "Third note", CanDelete: true},
+				},
+			},
+		},
+	}}}
+	m.applyWindowSize(100, 38)
+	m.syncDiffView()
+	h := newTUIHarness(t, m)
+	screen := h.Wait("Third note").View()
+	require.Equal(t, 2, strings.Count(screen, "Delete"))
+	button := h.Locate(reel.Contains("Delete"))
+	writer := h.Locate(reel.Contains("@writer"))
+	require.Equal(t, writer.Y, button.Y)
+	require.Greater(t, button.X, m.width/2)
+	normal := cellStyle(h, button)
+	button.Hover()
+	waitCellStyle(t, h, button, func(s reel.CellStyle) bool { return s.Bg != normal.Bg })
+	const prompt = "Are you sure you want to delete this comment?"
+	button.LeftClick().Wait(prompt).Assert(" Yes ")
+	h.Locate(reel.Contains(" No ")).LeftClick().WaitNot(prompt).Assert("Second note")
+	require.Zero(t, attempts.Load())
+	button.LeftClick().Wait(prompt).Key("y").Wait("permission changed").Assert("Second note")
+	button.LeftClick().Wait(prompt)
+	h.Locate(reel.Contains(" Yes ")).LeftClick().Wait("Comment deleted").WaitNot("Second note")
+	h.Assert("First note").Assert("Third note").Assert("Reply")
+	require.EqualValues(t, 2, attempts.Load())
 }
 
 func TestResolveInlineThread(t *testing.T) {

@@ -45,6 +45,7 @@ type Options struct {
 	ThreadOutdated              color.Color
 	ThreadResolved              color.Color
 	ReplyButton, ReplyHover     lg.Style
+	DeleteButton, DeleteHover   lg.Style
 	ThreadAuthor                func(login string) (string, lg.Style)
 	ThreadTime                  func(time.Time) string
 	ThreadCollapsed             func(id string, resolved bool) bool
@@ -60,8 +61,7 @@ type headerRow struct {
 	file         bool
 	thread       string
 	footerThread *Thread
-	createdAt    time.Time
-	commentURL   string
+	comment      *Comment
 	editorStart  bool
 	collapsed    bool
 	discussion   threadRow
@@ -85,6 +85,7 @@ type View struct {
 	OnFileClick                 func(row int) tea.Cmd
 	OnReply                     func(string) tea.Cmd
 	OnResolve                   func(string, bool) tea.Cmd
+	OnDeleteComment             func(thread string, id int64) tea.Cmd
 	OnThreadToggle              func(string) tea.Cmd
 	comment                     commentSelection
 	threads                     []threadPosition

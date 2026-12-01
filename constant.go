@@ -267,6 +267,7 @@ const (
 	tuiActionClose         = "close"
 	tuiActionComment       = "comment"
 	tuiActionCopilotReview = "copilot-review"
+	tuiActionDeleteComment = "delete-comment"
 	tuiActionForceMerge    = "force-merge"
 	tuiActionInfo          = "info"
 	tuiActionMerge         = "merge"

@@ -12,28 +12,33 @@ const (
 	inlineLeftSide      = "LEFT"
 	inlineRightSide     = "RIGHT"
 	inlineCommentFields = `pageInfo { hasNextPage endCursor }
-			nodes { fullDatabaseId body url createdAt author { login } }`
+			nodes { fullDatabaseId viewerCanDelete body url createdAt author { login } }`
 )
 
 type threadCommentsPage struct {
 	PageInfo detailPageInfo
 	Nodes    []struct {
-		FullDatabaseID json.Number
-		Body, URL      string
-		CreatedAt      time.Time
-		Author         struct{ Login string }
+		ViewerCanDelete bool
+		FullDatabaseID  json.Number
+		Body, URL       string
+		CreatedAt       time.Time
+		Author          struct{ Login string }
 	}
 }
 
 func (p threadCommentsPage) appendTo(t *diff.Thread) {
 	for _, c := range p.Nodes {
-		if len(t.Comments) == 0 {
-			t.RootID, _ = c.FullDatabaseID.Int64()
+		id, err := c.FullDatabaseID.Int64()
+		if err != nil {
+			id = 0
 		}
-		t.Comments = append(
-			t.Comments,
-			diff.Comment{Author: c.Author.Login, Body: c.Body, URL: c.URL, CreatedAt: c.CreatedAt},
-		)
+		if len(t.Comments) == 0 {
+			t.RootID = id
+		}
+		t.Comments = append(t.Comments, diff.Comment{
+			ID: id, CanDelete: c.ViewerCanDelete && id > 0,
+			Author: c.Author.Login, Body: c.Body, URL: c.URL, CreatedAt: c.CreatedAt,
+		})
 	}
 }
 
@@ -215,6 +220,11 @@ func (a *ActionRunner) postInline(
 		payload["start_line"], payload["start_side"] = lines.Start.Line, side(lines.Start)
 	}
 	return a.rest.Post(path+"/comments", jsonBody(payload), nil)
+}
+
+func (a *ActionRunner) deleteInlineComment(pr PullRequest, id int64) error {
+	owner, repo := prOwnerRepo(pr)
+	return a.rest.Delete(fmt.Sprintf("repos/%s/%s/pulls/comments/%d", owner, repo, id), nil)
 }
 
 func (a *ActionRunner) setThreadResolution(id string, resolved bool) (reviewThreadNode, error) {

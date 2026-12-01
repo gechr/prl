@@ -49,6 +49,8 @@ func (r LineRange) lineReference() string {
 }
 
 type Comment struct {
+	ID                int64
+	CanDelete         bool
 	Author, Body, URL string
 	CreatedAt         time.Time
 }
@@ -136,7 +138,7 @@ func (l *discussionLayout) composer(source int, thread string) {
 	}
 }
 
-func (l *discussionLayout) author(c Comment) headerRow {
+func (l *discussionLayout) author(c *Comment) headerRow {
 	panel := l.view.options.ThreadPanel
 	login := clean(c.Author)
 	if login == "" {
@@ -153,7 +155,7 @@ func (l *discussionLayout) author(c Comment) headerRow {
 		style = author.Background(l.mixer.Mix(panel.GetBackground(), author.GetForeground(), tint))
 	}
 	label := style.Bold(true).Render(name) + style.Render(suffix)
-	return headerRow{text: label, style: style, createdAt: c.CreatedAt, commentURL: clean(c.URL)}
+	return headerRow{text: label, style: style, comment: c}
 }
 
 func (l *discussionLayout) thread(i, source int) {
@@ -182,7 +184,7 @@ func (l *discussionLayout) thread(i, source int) {
 	}
 	for j, c := range t.Comments {
 		emit(headerRow{style: panel})
-		emit(l.author(c))
+		emit(l.author(&t.Comments[j]))
 		lines := markdown.Lines(
 			t.ID+"/"+strconv.Itoa(j),
 			c.Body,
@@ -287,14 +289,8 @@ func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
 		)
 	}
 	if label.discussion == threadBody {
-		if !label.createdAt.IsZero() && v.options.ThreadTime != nil {
-			stamp := v.options.ThreadTime(label.createdAt)
-			if label.commentURL != "" {
-				stamp = ansi.SetHyperlink(label.commentURL) + stamp + ansi.ResetHyperlink()
-			}
-			timestamp := bloom.Text(stamp).Truncate().Selectable().Style(label.style.Bold(false)).
-				Tooltip(timefmt.Tooltip(label.createdAt, time.Now()))
-			text = bloom.Row(bloom.Fill(text), bloom.Auto(timestamp)).Gap(1)
+		if label.comment != nil {
+			text = v.commentHeader(label, text)
 		}
 		bar := bloom.Fixed(
 			1,
@@ -329,6 +325,33 @@ func (v *View) discussionRow(label headerRow, text bloom.Child) bloom.Child {
 		toggle = toggle.On(on.Click(func() tea.Cmd { return v.OnThreadToggle(label.thread) }))
 	}
 	return toggle
+}
+
+func (v *View) commentHeader(label headerRow, author bloom.Child) bloom.Child {
+	c := label.comment
+	if !c.CreatedAt.IsZero() && v.options.ThreadTime != nil {
+		stamp := v.options.ThreadTime(c.CreatedAt)
+		if url := clean(c.URL); url != "" {
+			stamp = ansi.SetHyperlink(url) + stamp + ansi.ResetHyperlink()
+		}
+		style := label.style.Bold(false)
+		timestamp := bloom.Text(stamp).Truncate().Selectable().Style(style).
+			Tooltip(timefmt.Tooltip(c.CreatedAt, time.Now()))
+		author = bloom.Row(bloom.Auto(author), bloom.Auto(bloom.Text("·").Style(style)), bloom.Auto(timestamp)).
+			Gap(1)
+	}
+	if !c.CanDelete || v.OnDeleteComment == nil {
+		return author
+	}
+	button := bloom.Text("Delete").
+		NoWrap().
+		ID(bloom.ID("diff-delete-" + strconv.FormatInt(c.ID, 10))).
+		Style(v.options.DeleteButton).
+		HoverStyle(v.options.DeleteHover).
+		On(on.Click(func() tea.Cmd { return v.OnDeleteComment(label.thread, c.ID) }))
+	// Match the inset of the rightmost thread-footer pill.
+	gap := bloom.Fixed(1, bloom.Space())
+	return bloom.Row(bloom.Fill(author), gap, bloom.Auto(button), gap)
 }
 
 func (v *View) threadButtons(t *Thread) bloom.Child {

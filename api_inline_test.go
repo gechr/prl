@@ -20,6 +20,7 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 		g := decodeGraphQLBody(t, readBody(t, req.Body))
 		require.Equal(t, 1, strings.Count(g.Query, " url createdAt "))
+		require.Equal(t, 1, strings.Count(g.Query, "viewerCanDelete"))
 		for name := range g.Variables {
 			// Every supplied variable must appear in its declaration and a field argument.
 			require.Equal(t, 2, strings.Count(g.Query, "$"+name), name)
@@ -30,7 +31,7 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 			require.Equal(t, "discussion", g.Variables["id"])
 			require.Equal(t, "another-comment", g.Variables[keyAfter])
 			calls = append(calls, "comments")
-			data = `{"node":{"comments":{"nodes":[{"fullDatabaseId":95,"author":{"login":"reader"},"body":"Second note","createdAt":"2022-04-09T07:30:00Z","url":"https://example.org/reviews/2"}]}}}`
+			data = `{"node":{"comments":{"nodes":[{"fullDatabaseId":95,"viewerCanDelete":true,"author":{"login":"reader"},"body":"Second note","createdAt":"2022-04-09T07:30:00Z","url":"https://example.org/reviews/2"}]}}}`
 		case g.Variables[keyAfter] == nil:
 			require.Equal(t, "repo", g.Variables["repo"])
 			calls = append(calls, "first")
@@ -57,11 +58,13 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 		t,
 		[]diff.Comment{
 			{
+				ID:        9007199254740993,
 				Body:      "First note",
 				URL:       "https://example.org/reviews/1",
 				CreatedAt: time.Date(2022, 4, 7, 14, 0, 0, 0, time.UTC),
 			},
 			{
+				ID: 95, CanDelete: true,
 				Author:    "reader",
 				Body:      "Second note",
 				URL:       "https://example.org/reviews/2",

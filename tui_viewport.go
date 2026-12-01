@@ -185,6 +185,9 @@ func (m tuiModel) reviewViewport(
 		v.projection.OnResolve = func(thread string, resolved bool) tea.Cmd {
 			return func() tea.Msg { return threadResolutionRequest{key: key, thread: thread, resolved: resolved} }
 		}
+		v.projection.OnDeleteComment = func(thread string, id int64) tea.Cmd {
+			return func() tea.Msg { return deleteCommentRequest{key: key, thread: thread, id: id} }
+		}
 		v.projection.OnFileClick = v.jumpToRow
 		v.scrollMotion = navigationMotion()
 	}

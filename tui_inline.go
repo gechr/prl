@@ -580,6 +580,7 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 	}
 	actions, pull := m.actions, *pr
 	lines := target.lines
+	var replyID int64
 	if target.thread == "" {
 		var ok bool
 		lines, ok = m.patch.ReviewRange(lines)
@@ -587,9 +588,12 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 			e.err = errInlineHeadChanged.Error()
 			return nil
 		}
-	} else if target.rootID == 0 || m.replyUnavailable(target) {
-		e.err = "Cannot reply to this review thread"
-		return nil
+	} else {
+		replyID = m.replyRoot(target)
+		if replyID == 0 {
+			e.err = "Cannot reply to this review thread"
+			return nil
+		}
 	}
 	e.sending, e.err = true, ""
 	if m.inlinePosts == nil {
@@ -598,7 +602,7 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 	m.inlinePosts[target.fileName()] = e
 	comparison := newDiffComparison(target.head, m.diffCache[target.key].base, target.patchDigest)
 	return m.trackAction(func() tea.Msg {
-		err := actions.postInline(pull, comparison, lines, target.rootID, body)
+		err := actions.postInline(pull, comparison, lines, replyID, body)
 		return inlinePostedMsg{editor: e, err: err}
 	})
 }

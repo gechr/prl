@@ -142,6 +142,7 @@ func (c TUIDiffConfig) options() diff.Options {
 		Foreground(pick(lg.Color("#5a5a5a"), lg.Color("#adaeb1")))
 	threadPanel := base.Background(pick(lg.Color("#e1e9f1"), lg.Color("#303944")))
 	threadAccent := pick(lg.Color("#9e798c"), lg.Color("#efdce6"))
+	deleteText := pick(lg.Color("#6b3439"), lg.Color("#f2d8da"))
 	return diff.Options{
 		DraftMark: lg.NewStyle().
 			Bold(true).
@@ -161,6 +162,8 @@ func (c TUIDiffConfig) options() diff.Options {
 		ThreadRail:    lg.NewStyle().Foreground(threadAccent),
 		ReplyButton:   formPill(colorReplyText, threadAccent),
 		ReplyHover:    formPill(colorReplyText, colorAccent),
+		DeleteButton:  formPill(deleteText, pick(lg.Color("#ebccce"), lg.Color("#694448"))),
+		DeleteHover:   formPill(deleteText, pick(lg.Color("#e7b9bc"), lg.Color("#805056"))),
 		Layout:        c.Layout,
 		SplitMinWidth: c.SplitMinWidth,
 		LineNumbers:   c.LineNumbers == nil || *c.LineNumbers,

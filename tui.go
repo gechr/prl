@@ -535,6 +535,7 @@ type tuiModel struct {
 	reanchorDrafts   map[prKey]inlineTarget
 	threadCache      map[prKey]*threadCacheEntry
 	resolvingThreads map[string]bool
+	deletingComments map[int64]bool
 
 	// Empty overlay dismissed (esc to dismiss, then esc again to quit).
 	dismissedEmpty bool
@@ -1349,6 +1350,12 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash.Clear(msg)
 		return m, nil
 
+	case deleteCommentRequest:
+		m.confirmDeleteComment(msg)
+		return m, nil
+	case deleteCommentResult:
+		cmd := m.finishDeleteComment(msg)
+		return m, cmd
 	case threadResolutionRequest:
 		cmd := m.setThreadResolution(msg)
 		return m, cmd

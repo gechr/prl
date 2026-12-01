@@ -118,11 +118,19 @@ func (m tuiModel) canReplyTo(id string) bool {
 	return t != nil && t.CanReply
 }
 
-func (m tuiModel) replyUnavailable(target inlineTarget) bool {
+func (m tuiModel) replyRoot(target inlineTarget) int64 {
 	entry := m.threadCache[target.key]
-	return entry != nil && entry.snapshot != nil &&
-		entry.snapshot.head == m.diffCache[target.key].headSHA &&
-		!m.canReplyTo(target.thread)
+	if entry == nil || entry.snapshot == nil ||
+		entry.snapshot.head != m.diffCache[target.key].headSHA {
+		// A restored draft can be opened before the thread list arrives.
+		return target.rootID
+	}
+	for _, thread := range entry.snapshot.threads {
+		if thread.ID == target.thread && thread.CanReply {
+			return thread.RootID
+		}
+	}
+	return 0
 }
 
 func (m *tuiModel) refreshThreads() tea.Cmd {
@@ -202,6 +210,93 @@ func (m *tuiModel) receiveThreads(msg inlineThreadsMsg) tea.Cmd {
 		m.syncDiffView()
 	}
 	return nil
+}
+
+type deleteCommentRequest struct {
+	key    prKey
+	thread string
+	id     int64
+}
+
+type deleteCommentResult struct {
+	deleteCommentRequest
+
+	err error
+}
+
+func (m *tuiModel) confirmDeleteComment(req deleteCommentRequest) {
+	if m.view != tuiViewDiff || m.diffKey != req.key || !m.inlineAvailable() ||
+		m.confirmUsesDialog() || m.help != nil || m.deletingComments[req.id] {
+		return
+	}
+	thread := m.findThread(req.thread)
+	pr := m.prForKey(req.key)
+	if pr == nil || thread == nil ||
+		!slices.ContainsFunc(thread.Comments, func(c diff.Comment) bool {
+			return c.ID == req.id && c.CanDelete
+		}) {
+		return
+	}
+	actions, pull := m.actions, *pr
+	m.confirmAction = tuiActionDeleteComment
+	m.confirmPrompt = "Are you sure you want to delete this comment?"
+	m.confirmOnAccept = func(m *tuiModel) {
+		if m.deletingComments == nil {
+			m.deletingComments = make(map[int64]bool)
+		}
+		m.deletingComments[req.id] = true
+	}
+	m.confirmCmd = func() tea.Msg {
+		return deleteCommentResult{
+			deleteCommentRequest: req,
+			err:                  actions.deleteInlineComment(pull, req.id),
+		}
+	}
+}
+
+func (m *tuiModel) finishDeleteComment(msg deleteCommentResult) tea.Cmd {
+	delete(m.deletingComments, msg.id)
+	m.invalidateThreads(msg.key)
+	if msg.err != nil {
+		return tea.Batch(
+			tuiFlashMessage(m, "Could not delete comment: "+msg.err.Error(), true),
+			m.refreshThreads(),
+		)
+	}
+	m.markPRChanged(msg.key)
+	if snapshot := m.threadSnapshot(msg.key); snapshot != nil {
+		m.threadCache[msg.key].snapshot = snapshot.withoutComment(msg.deleteCommentRequest)
+	}
+	if m.view == tuiViewDiff && m.diffKey == msg.key {
+		m.syncDiffView()
+	}
+	return tea.Batch(tuiFlashMessage(m, "Comment deleted", false), m.refreshThreads())
+}
+
+func (s *threadSnapshot) withoutComment(req deleteCommentRequest) *threadSnapshot {
+	for i, thread := range s.threads {
+		if thread.ID != req.thread {
+			continue
+		}
+		j := slices.IndexFunc(thread.Comments, func(c diff.Comment) bool { return c.ID == req.id })
+		if j < 0 {
+			break
+		}
+		next := *s
+		next.threads = slices.Clone(s.threads)
+		if len(thread.Comments) == 1 {
+			next.threads = slices.Delete(next.threads, i, i+1)
+		} else {
+			thread.Comments = slices.Delete(slices.Clone(thread.Comments), j, j+1)
+			if thread.RootID == req.id {
+				// Wait for GitHub to report the new reply target.
+				thread.RootID, thread.CanReply = 0, false
+			}
+			next.threads[i] = thread
+		}
+		return &next
+	}
+	return s
 }
 
 type threadResolutionRequest struct {

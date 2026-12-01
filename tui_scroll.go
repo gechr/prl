@@ -210,6 +210,7 @@ var confirmActionVerb = map[string]string{
 	tuiActionComment:       "Commenting",
 	tuiActionCopilotReview: "Requesting Copilot review for",
 	tuiActionForceMerge:    "Force-merging",
+	tuiActionDeleteComment: "Deleting comment",
 	tuiActionMerge:         "Merging",
 	tuiActionSendSlack:     "Slacking",
 	tuiActionUnassign:      "Unassigning",
