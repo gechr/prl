@@ -12,17 +12,17 @@ const (
 	inlineLeftSide      = "LEFT"
 	inlineRightSide     = "RIGHT"
 	inlineCommentFields = `pageInfo { hasNextPage endCursor }
-			nodes { fullDatabaseId viewerCanDelete body url createdAt author { login } }`
+			nodes { fullDatabaseId viewerCanUpdate viewerCanDelete body url createdAt author { login } }`
 )
 
 type threadCommentsPage struct {
 	PageInfo detailPageInfo
 	Nodes    []struct {
-		ViewerCanDelete bool
-		FullDatabaseID  json.Number
-		Body, URL       string
-		CreatedAt       time.Time
-		Author          struct{ Login string }
+		ViewerCanUpdate, ViewerCanDelete bool
+		FullDatabaseID                   json.Number
+		Body, URL                        string
+		CreatedAt                        time.Time
+		Author                           struct{ Login string }
 	}
 }
 
@@ -36,7 +36,7 @@ func (p threadCommentsPage) appendTo(t *diff.Thread) {
 			t.RootID = id
 		}
 		t.Comments = append(t.Comments, diff.Comment{
-			ID: id, CanDelete: c.ViewerCanDelete && id > 0,
+			ID: id, CanEdit: c.ViewerCanUpdate && id > 0, CanDelete: c.ViewerCanDelete && id > 0,
 			Author: c.Author.Login, Body: c.Body, URL: c.URL, CreatedAt: c.CreatedAt,
 		})
 	}
@@ -222,9 +222,17 @@ func (a *ActionRunner) postInline(
 	return a.rest.Post(path+"/comments", jsonBody(payload), nil)
 }
 
-func (a *ActionRunner) deleteInlineComment(pr PullRequest, id int64) error {
+func inlineCommentPath(pr PullRequest, id int64) string {
 	owner, repo := prOwnerRepo(pr)
-	return a.rest.Delete(fmt.Sprintf("repos/%s/%s/pulls/comments/%d", owner, repo, id), nil)
+	return fmt.Sprintf("repos/%s/%s/pulls/comments/%d", owner, repo, id)
+}
+
+func (a *ActionRunner) editInlineComment(pr PullRequest, id int64, body string) error {
+	return a.rest.Patch(inlineCommentPath(pr, id), jsonBody(map[string]string{keyBody: body}), nil)
+}
+
+func (a *ActionRunner) deleteInlineComment(pr PullRequest, id int64) error {
+	return a.rest.Delete(inlineCommentPath(pr, id), nil)
 }
 
 func (a *ActionRunner) setThreadResolution(id string, resolved bool) (reviewThreadNode, error) {

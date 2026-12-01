@@ -45,6 +45,7 @@ type Options struct {
 	ThreadOutdated              color.Color
 	ThreadResolved              color.Color
 	ReplyButton, ReplyHover     lg.Style
+	EditButton, EditHover       lg.Style
 	DeleteButton, DeleteHover   lg.Style
 	ThreadAuthor                func(login string) (string, lg.Style)
 	ThreadTime                  func(time.Time) string
@@ -85,6 +86,7 @@ type View struct {
 	OnFileClick                 func(row int) tea.Cmd
 	OnReply                     func(string) tea.Cmd
 	OnResolve                   func(string, bool) tea.Cmd
+	OnEditComment               func(thread string, id int64) tea.Cmd
 	OnDeleteComment             func(thread string, id int64) tea.Cmd
 	OnThreadToggle              func(string) tea.Cmd
 	comment                     commentSelection

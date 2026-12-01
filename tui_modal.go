@@ -52,6 +52,7 @@ type confirmDialog struct {
 	action, prompt string
 	info           bool
 	form           *form.Model
+	field          *scrollableInput
 	options        []filterOptionDef
 	provider       reviewProvider
 	pressed        bloom.ID
@@ -64,6 +65,7 @@ type confirmDialog struct {
 	offset         int
 	maxOffset      int
 	manualScroll   bool
+	fieldTop       int   // wrapped row where the multiline field interior starts
 	formRows       []int // rendered row where each logical form line starts, plus the end
 }
 
@@ -144,6 +146,19 @@ func (d *confirmDialog) wrapForm(width int, method ansi.Method) (string, []bloom
 		}
 		d.formRows = append(d.formRows, d.formRows[i]+1+strings.Count(lines[i], nl))
 	}
+	// Primer draws the frame and handles focus. The shared editor paints its interior.
+	boxTop := len(lines) - confirmTextRows - confirmTextBorders
+	fieldWidth := min(width, method.StringWidth(lines[boxTop])) - titlebox.Chrome
+	y := d.formRows[boxTop+1]
+	d.fieldTop = y
+	if fieldWidth > 0 {
+		field := d.field.render(fieldWidth, confirmTextRows, lg.NewStyle(), false)
+		chevrons = append(
+			chevrons,
+			bloom.Layer(field).
+				Place(image.Rect(titlebox.Inset, y, titlebox.Inset+fieldWidth, y+confirmTextRows)),
+		)
+	}
 	return strings.Join(lines, nl), chevrons
 }
 
@@ -197,6 +212,25 @@ func (m tuiModel) confirmFits() bool {
 	return !d.cramped && m.width > 0 && m.height > 0
 }
 
+func (d *confirmDialog) followFormFocus(height int) {
+	top, rows, ok := d.form.FocusRegion()
+	if !ok {
+		return
+	}
+	start := d.formRows[top]
+	bottom := d.formRows[min(top+rows, len(d.formRows)-1)]
+	if bottom-start > height {
+		if caret, focused := d.field.caretRow(); focused {
+			start = d.fieldTop + min(confirmTextRows-1, max(0, caret-d.field.offset))
+		} else {
+			row, _ := d.form.FocusedRow()
+			start = d.formRows[row]
+		}
+		bottom = start + 1
+	}
+	d.offset = min(d.maxOffset, max(0, bottom-height, min(start, d.offset)))
+}
+
 func (m tuiModel) confirmLayer() bloom.LayerNode {
 	d := m.screen.dialog
 	box := m.styles.overlayBox.Padding(1, tuiConfirmPadX-1)
@@ -245,16 +279,7 @@ func (m tuiModel) confirmLayer() bloom.LayerNode {
 	if d.maxOffset == 0 {
 		d.manualScroll = false
 	} else if d.form != nil && !d.manualScroll {
-		if top, rows, ok := d.form.FocusRegion(); ok {
-			bottom := d.formRows[min(top+rows, len(d.formRows)-1)]
-			start := d.formRows[top]
-			if bottom-start > height {
-				row, _ := d.form.FocusedRow()
-				start = d.formRows[row]
-				bottom = start + 1
-			}
-			d.offset = min(d.maxOffset, max(0, bottom-height, min(start, d.offset)))
-		}
+		d.followFormFocus(height)
 	}
 
 	var content bloom.Child = bloom.Text(body).NoWrap()

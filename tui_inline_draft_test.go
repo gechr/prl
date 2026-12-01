@@ -276,3 +276,87 @@ func TestInlineThreadRetryAndReplyPermissions(t *testing.T) {
 	m.dismissInlineEditor(false)
 	require.Empty(t, m.inlineDrafts)
 }
+
+func TestUnchangedCommentDoesNotBecomeEditDraft(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := inlineDiffModel(t, 100, themeDark, nil)
+	require.NoError(t, m.loadInlineState("reviewer"))
+	for _, body := range []string{"Plain comment", "First line\r\n\tindented second line"} {
+		line := diff.Anchor{Path: "sample.txt", Line: 1}
+		m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+			head: "revision-one", threads: []diff.Thread{{
+				ID: "conversation", Range: diff.LineRange{Start: line, End: line},
+				Comments: []diff.Comment{{ID: 1, Body: body, CanEdit: true}},
+			}},
+		}}}
+		edit := inlineEditMsg{key: m.diffKey, thread: "conversation", id: 1}
+		m.toggleInlineEdit(edit)
+		require.NotNil(t, m.inline)
+		draftPath := filepath.Join(m.draftDir, m.inline.target.fileName())
+		m.updateInlineInput(tea.KeyPressMsg{Code: tea.KeyLeft})
+		m.toggleInlineEdit(edit)
+		require.Nil(t, m.inline)
+		require.Empty(t, m.inlineDrafts)
+		require.NoFileExists(t, draftPath)
+	}
+}
+
+func TestResumeEditBeforeThreadsLoad(t *testing.T) {
+	m := inlineDiffModel(t, 100, themeDark, nil)
+	at := diff.Anchor{Path: "sample.txt", Line: 1}
+	target := inlineTarget{
+		key: m.diffKey, thread: "conversation", commentID: 1,
+		lines: diff.LineRange{Start: at, End: at},
+	}
+	m.rememberInlineDraft(target, inlineDraft{body: "Draft text"})
+	m.resumeInlineDraft(target)
+	require.Empty(t, m.inline.err)
+	require.Nil(t, m.inline.original)
+	m.inline.input.MoveToBegin()
+	head := m.diffCache[m.diffKey].headSHA
+	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {}}
+	m.receiveThreads(inlineThreadsMsg{
+		key: m.diffKey, head: head, requestedHead: head, threads: []diff.Thread{{
+			ID: "conversation", Range: target.lines,
+			Comments: []diff.Comment{{ID: 1, Body: "Current text", CanEdit: true}},
+		}},
+	})
+	require.Empty(t, m.inline.err)
+	require.Equal(t, "Current text", m.inline.originalText)
+	require.Equal(t, "Draft text", m.inline.input.Value())
+	require.Zero(t, m.inline.input.Column())
+}
+
+func TestDeleteCommentClearsEditDraft(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := inlineDiffModel(t, 100, themeDark, nil)
+	require.NoError(t, m.loadInlineState("reviewer"))
+	at := diff.Anchor{Path: "sample.txt", Line: 1}
+	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+		head: "revision-one", threads: []diff.Thread{{
+			ID: "conversation", Range: diff.LineRange{Start: at, End: at},
+			Comments: []diff.Comment{{ID: 1, Body: "Current text", CanEdit: true, CanDelete: true}},
+		}},
+	}}}
+	request := deleteCommentRequest{key: m.diffKey, thread: "conversation", id: 1}
+	edit := inlineEditMsg(request)
+	m.toggleInlineEdit(edit)
+	m.confirmDeleteComment(request)
+	require.Nil(t, m.confirmCmd)
+	m.updateInlineInput(tea.PasteMsg{Content: " extended"})
+	m.toggleInlineEdit(edit)
+	require.Len(t, m.inlineDrafts, 1)
+	m.confirmDeleteComment(request)
+	require.NotNil(t, m.confirmCmd)
+	m.confirmOnAccept(&m)
+	target := m.draftTargets(request.key)[0]
+	m.resumeInlineDraft(target)
+	require.Nil(t, m.inline)
+	m.openInlineComposer(target) // The gutter draft shortcut opens the same composer.
+	require.Nil(t, m.inline)
+	require.Len(t, m.inlineDrafts, 1)
+	m.finishDeleteComment(deleteCommentResult{deleteCommentRequest: request})
+	require.Empty(t, m.inlineDrafts)
+	require.NoError(t, m.loadInlineState("reviewer"))
+	require.Empty(t, m.inlineDrafts)
+}

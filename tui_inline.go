@@ -20,16 +20,17 @@ import (
 )
 
 const (
-	inlineKey            = "i"
-	inlineDraftKey       = "I"
-	inlinePrevThreadKey  = "["
-	inlineNextThreadKey  = "]"
-	inlineFoldKey        = "z"
-	inlineButtonGap      = 2
-	inlineMinFieldHeight = 5
-	inlineContextRows    = 2 // sticky file header and the selected source line
-	inlinePostKey        = "ctrl+s"
-	inlineEditorHeight   = 11
+	inlineKey             = "i"
+	inlineDraftKey        = "I"
+	inlinePrevThreadKey   = "["
+	inlineNextThreadKey   = "]"
+	inlineFoldKey         = "z"
+	inlineButtonGap       = 2
+	inlineMinFieldHeight  = 5
+	inlineContextRows     = 2 // sticky file header and the selected source line
+	inlinePostKey         = "ctrl+s"
+	inlineEditorHeight    = 11
+	inlineEditUnavailable = "Cannot edit this comment"
 )
 
 var errInlineHeadChanged = errors.New(
@@ -43,6 +44,7 @@ type inlineTarget struct {
 	patchDigest string
 	lines       diff.LineRange
 	thread      string
+	commentID   int64 // nonzero when editing an existing review comment
 	rootID      int64
 }
 
@@ -54,15 +56,17 @@ func (t inlineTarget) matchesDiff(d diffFetchedMsg) bool {
 // The editor is owned by the selected range or thread, independently of the
 // viewport projection. Reflowing the patch preserves the text and cursor.
 type inlineComposer struct {
-	target    inlineTarget
-	input     textarea.Model
-	palette   diff.Options
-	frame     lg.Style
-	hovered   bloom.ID
-	saved     string
-	selecting bool
-	err       string
-	sending   bool
+	scrollableInput
+
+	target       inlineTarget
+	palette      diff.Options
+	frame        lg.Style
+	hovered      bloom.ID
+	original     *diff.Comment
+	originalText string
+	saved        string
+	err          string
+	sending      bool
 }
 
 func (m tuiModel) draftTargets(key prKey) []inlineTarget {
@@ -82,6 +86,7 @@ func (m tuiModel) draftTargets(key prKey) []inlineTarget {
 			),
 			strings.Compare(a.lines.Label(), b.lines.Label()),
 			strings.Compare(a.thread, b.thread),
+			cmp.Compare(a.commentID, b.commentID),
 			strings.Compare(a.head, b.head),
 			strings.Compare(a.base.Ref, b.base.Ref),
 			strings.Compare(a.base.SHA, b.base.SHA),
@@ -108,7 +113,7 @@ func (m tuiModel) diffDrafts(key prKey) map[diff.Anchor]diff.Draft {
 		} else if !t.matchesDiff(m.diffCache[key]) {
 			continue
 		}
-		marks[lines.End] = diff.Draft{Range: lines, Thread: t.thread}
+		marks[lines.End] = diff.Draft{Range: lines, Thread: t.thread, CommentID: t.commentID}
 	}
 	return marks
 }
@@ -129,6 +134,11 @@ func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.
 		reader.root.ClearSelection()
 	}
 	m.touchInteraction()
+	if d.CommentID != 0 {
+		return m.openInlineComposer(
+			inlineTarget{key: m.diffKey, thread: d.Thread, lines: d.Range, commentID: d.CommentID},
+		), true
+	}
 	return m.showInlineEditor(d.Range, d.Thread), true
 }
 
@@ -145,6 +155,12 @@ type inlineFoldMsg struct {
 type inlineReplyMsg struct {
 	key    prKey
 	thread string
+}
+
+type inlineEditMsg struct {
+	key    prKey
+	thread string
+	id     int64
 }
 
 type inlinePostedMsg struct {
@@ -167,10 +183,11 @@ func newInlineComposer(
 	input.Prompt = ""
 	input.ShowLineNumbers = false
 	input.EndOfBufferCharacter = ' '
+	input.DynamicHeight = true
 	input.MaxWidth = 0
 	input.MaxHeight = 0
 	input.Placeholder = "Write a comment…"
-	if target.thread != "" {
+	if target.thread != "" && target.commentID == 0 {
 		input.Placeholder = "Write a reply…"
 	}
 	styles := input.Styles()
@@ -189,11 +206,18 @@ func newInlineComposer(
 
 func (e *inlineComposer) button(label string, post bool) bloom.Child {
 	id := bloom.ID("inline-" + label)
-	style := pillButtonStyle(styleAccent.Padding(0, 1), colorAccent, true)
+	style := pillButtonStyle(
+		styleAccent.Bold(!post && e.target.thread != "").Padding(0, 1),
+		colorAccent,
+		true,
+	)
 	if e.hovered == id || (post && e.hovered == "") {
-		if post && e.target.thread != "" {
+		switch {
+		case post && e.target.commentID != 0 && e.hovered == "":
+			style = e.palette.EditButton
+		case post && e.target.thread != "" && e.target.commentID == 0:
 			style = e.palette.ReplyButton
-		} else {
+		default:
 			style = formPill(colorBlack, colorTitle)
 		}
 	}
@@ -206,24 +230,6 @@ func (e *inlineComposer) button(label string, post bool) bloom.Child {
 	}))
 }
 
-func (e *inlineComposer) selectText(event on.Event) tea.Cmd {
-	if e.sending {
-		return nil
-	}
-	switch {
-	case event.Done:
-		e.input.ExtendSelection(event.X, event.Y)
-		e.input.EndSelection()
-		e.selecting = false
-	case e.selecting:
-		e.input.ExtendSelection(event.X, event.Y)
-	default:
-		e.input.BeginSelection(event.X, event.Y)
-		e.selecting = true
-	}
-	return nil
-}
-
 func (e *inlineComposer) render(width, height int, replyTo *diff.LineRange) bloom.Child {
 	action := tuiActionCommented.Verb()
 	panel := e.palette.Panel
@@ -231,7 +237,12 @@ func (e *inlineComposer) render(width, height int, replyTo *diff.LineRange) bloo
 		action = "Reply"
 		panel = e.palette.ThreadPanel
 	}
-	if e.sending {
+	if e.target.commentID != 0 {
+		action = "Update"
+		if e.sending {
+			action = "Updating…"
+		}
+	} else if e.sending {
 		action = "Posting…"
 	}
 	frame := e.frame
@@ -257,15 +268,7 @@ func (e *inlineComposer) render(width, height int, replyTo *diff.LineRange) bloo
 	}
 	inputWidth := max(1, w-field.GetHorizontalFrameSize())
 	bodyHeight = max(1, bodyHeight-field.GetVerticalFrameSize())
-	if e.input.Width() != inputWidth {
-		e.input.SetWidth(inputWidth)
-	}
-	if e.input.Height() != bodyHeight {
-		e.input.SetHeight(bodyHeight)
-	}
-	body := bloom.Box(e.palette.Base, bloom.Text(e.input.View()).NoWrap()).
-		ID("inline-body").
-		On(on.Drag(e.selectText))
+	body := e.scrollableInput.render(inputWidth, bodyHeight, e.palette.Base, e.sending)
 	var rows []bloom.Child
 	if e.err != "" && h > inlineContextRows {
 		rows = append(rows, bloom.Fixed(1, bloom.Text(e.err).Truncate().Style(styleDanger)))
@@ -299,7 +302,9 @@ func (e *inlineComposer) titleRow(width int, replyTo *diff.LineRange, accent lg.
 		lines = *replyTo
 	}
 	title := lines.Label()
-	if e.target.thread != "" {
+	if e.target.commentID != 0 {
+		title = "Edit comment on " + title
+	} else if e.target.thread != "" {
 		title = "Reply to " + title
 	}
 	if over := lg.Width(title) - (width - titlebox.Chrome); over > 0 {
@@ -359,7 +364,34 @@ func (m *tuiModel) showInlineEditor(lines diff.LineRange, thread string) tea.Cmd
 	return m.openInlineComposer(target)
 }
 
+func (m *tuiModel) toggleInlineEdit(msg inlineEditMsg) tea.Cmd {
+	if m.view != tuiViewDiff || m.diffKey != msg.key || !m.inlineAvailable() ||
+		m.confirmUsesDialog() ||
+		m.help != nil ||
+		m.deletingComments[msg.id] ||
+		(m.inline != nil && m.inline.sending) {
+		return nil
+	}
+	if e := m.inline; e != nil && e.target.key == msg.key && e.target.commentID == msg.id {
+		return m.dismissInlineEditor(true)
+	}
+	thread := m.findThread(msg.thread)
+	if thread == nil {
+		return nil
+	}
+	comment := thread.Comment(msg.id)
+	if comment == nil || !comment.CanEdit {
+		return nil
+	}
+	return m.openInlineComposer(
+		inlineTarget{key: msg.key, lines: thread.Range, thread: msg.thread, commentID: msg.id},
+	)
+}
+
 func (m *tuiModel) openInlineComposer(target inlineTarget) tea.Cmd {
+	if target.commentID != 0 && m.deletingComments[target.commentID] {
+		return nil
+	}
 	var notice tea.Cmd
 	if m.inline != nil {
 		if target == m.inline.target {
@@ -377,7 +409,8 @@ func (m *tuiModel) openInlineComposer(target inlineTarget) tea.Cmd {
 	draft := m.inlineDrafts[target]
 	if target.thread != "" {
 		for saved, body := range m.inlineDrafts {
-			if saved.key == target.key && saved.thread == target.thread {
+			if saved.key == target.key && saved.thread == target.thread &&
+				saved.commentID == target.commentID {
 				draft = body
 				delete(m.inlineDrafts, saved)
 				break
@@ -399,6 +432,9 @@ func (m *tuiModel) openInlineComposer(target inlineTarget) tea.Cmd {
 		m.styles.overlayBox.Padding(0, 1),
 	)
 	m.inline.saved = draft.saved
+	if target.commentID != 0 {
+		m.bindInlineEdit(m.inline, draft.body == "")
+	}
 	m.syncDiffView()
 	m.revealInlineEditor()
 	return notice
@@ -431,6 +467,14 @@ func (m *tuiModel) resumeInlineDraft(t inlineTarget) tea.Cmd {
 	if !m.inlineAvailable() || m.view != tuiViewDiff || t.key != m.diffKey {
 		return nil
 	}
+	if t.commentID != 0 {
+		thread := m.findThread(t.thread)
+		if thread != nil {
+			t.lines = thread.Range
+		}
+		cmd := m.openInlineComposer(t)
+		return tea.Batch(cmd, m.refreshThreads())
+	}
 	if t.thread != "" {
 		if thread := m.findThread(t.thread); thread != nil && thread.CanReply {
 			return m.showInlineEditor(t.lines, t.thread)
@@ -458,7 +502,11 @@ func (m *tuiModel) revealInlineEditor() {
 	}
 	row := m.diffView.projection.EditorRow()
 	if row >= 0 {
-		m.diffView.reveal(row, row+m.diffView.editorHeight-1)
+		first := row
+		if m.inline.target.commentID != 0 {
+			first-- // Keep the Edit toggle above the input visible.
+		}
+		m.diffView.reveal(first, row+m.diffView.editorHeight-1)
 	}
 }
 
@@ -508,13 +556,21 @@ func (m *tuiModel) restoreConflictingDraft(t inlineTarget, err error) {
 	}
 }
 
+func (e *inlineComposer) draftBody() string {
+	body := e.input.Value()
+	if strings.TrimSpace(body) == "" || (e.original != nil && body == e.originalText) {
+		return ""
+	}
+	return body
+}
+
 func (m *tuiModel) closeInlineEditor(keep bool) {
 	e := m.inline
 	if e == nil {
 		return
 	}
-	body := e.input.Value()
-	if keep && !e.sending && strings.TrimSpace(body) != "" {
+	body := e.draftBody()
+	if keep && !e.sending && body != "" {
 		m.rememberInlineDraft(e.target, inlineDraft{body: body, saved: e.saved})
 		if e.target.thread == "" && !e.target.matchesDiff(m.diffCache[e.target.key]) {
 			m.reanchorInline(e.target)
@@ -547,6 +603,7 @@ func (m *tuiModel) updateInlineInput(msg tea.Msg) tea.Cmd {
 	}
 	var cmd tea.Cmd
 	before := e.input.Value()
+	e.manual = false
 	e.input, cmd = e.input.Update(msg)
 	if before != e.input.Value() {
 		e.err = ""
@@ -565,6 +622,9 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 	body := e.input.Value()
 	if strings.TrimSpace(body) == "" {
 		e.err = "Write a comment before posting"
+		if e.target.commentID != 0 {
+			e.err = "Comment cannot be empty"
+		}
 		return nil
 	}
 	target := e.target
@@ -581,14 +641,33 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 	actions, pull := m.actions, *pr
 	lines := target.lines
 	var replyID int64
-	if target.thread == "" {
+	switch {
+	case target.commentID != 0:
+		thread := m.findThread(target.thread)
+		if thread == nil || m.deletingComments[target.commentID] {
+			e.err = inlineEditUnavailable
+			return nil
+		}
+		comment := thread.Comment(target.commentID)
+		if comment == nil || !comment.CanEdit {
+			e.err = inlineEditUnavailable
+			return nil
+		}
+		if body == comment.Body || (e.original != nil && body == e.originalText) {
+			return m.dismissInlineEditor(false)
+		}
+		if e.original != nil && comment.Body != e.original.Body {
+			e.err = "Comment changed. Reopen this edit to review your draft."
+			return nil
+		}
+	case target.thread == "":
 		var ok bool
 		lines, ok = m.patch.ReviewRange(lines)
 		if !ok {
 			e.err = errInlineHeadChanged.Error()
 			return nil
 		}
-	} else {
+	default:
 		replyID = m.replyRoot(target)
 		if replyID == 0 {
 			e.err = "Cannot reply to this review thread"
@@ -602,7 +681,12 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 	m.inlinePosts[target.fileName()] = e
 	comparison := newDiffComparison(target.head, m.diffCache[target.key].base, target.patchDigest)
 	return m.trackAction(func() tea.Msg {
-		err := actions.postInline(pull, comparison, lines, replyID, body)
+		var err error
+		if target.commentID != 0 {
+			err = actions.editInlineComment(pull, target.commentID, body)
+		} else {
+			err = actions.postInline(pull, comparison, lines, replyID, body)
+		}
 		return inlinePostedMsg{editor: e, err: err}
 	})
 }
@@ -620,13 +704,18 @@ func (m *tuiModel) finishInlinePost(msg inlinePostedMsg) tea.Cmd {
 			if m.view == tuiViewDiff && m.diffKey == e.target.key {
 				m.syncDiffView()
 			}
-			notice = tuiFlashMessage(m, "Could not post comment: "+msg.err.Error(), true)
+			notice = tuiFlashMessage(m, "Could not submit comment: "+msg.err.Error(), true)
 		}
 		if errors.Is(msg.err, errInlineHeadChanged) {
 			m.invalidateDiffHead(e.target.key)
 			return tea.Batch(notice, m.refreshCachedDiff(e.target.key))
 		}
 		return notice
+	}
+	status := "Comment posted"
+	if e.target.commentID != 0 {
+		status = "Comment updated"
+		m.updateCachedComment(e.target, e.input.Value())
 	}
 	cleanupErr := m.writeInlineDraft(e.target, e.saved, "")
 	if m.inline == e {
@@ -639,7 +728,6 @@ func (m *tuiModel) finishInlinePost(msg inlinePostedMsg) tea.Cmd {
 	}
 	m.markPRChanged(e.target.key)
 	m.invalidateThreads(e.target.key)
-	status := "Comment posted"
 	if cleanupErr != nil {
 		status += " (saved draft could not be cleared)"
 	}

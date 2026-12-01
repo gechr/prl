@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/diff"
 )
@@ -207,9 +208,64 @@ func (m *tuiModel) receiveThreads(msg inlineThreadsMsg) tea.Cmd {
 		return nil
 	}
 	if active {
+		if e := m.inline; e != nil && e.target.commentID != 0 && e.original == nil {
+			m.bindInlineEdit(e, false)
+		}
 		m.syncDiffView()
 	}
 	return nil
+}
+
+func (m *tuiModel) bindInlineEdit(e *inlineComposer, prefill bool) {
+	entry := m.threadCache[e.target.key]
+	if entry == nil || entry.snapshot == nil ||
+		entry.snapshot.head != m.diffCache[e.target.key].headSHA {
+		return
+	}
+	var comment *diff.Comment
+	if thread := m.findThread(e.target.thread); thread != nil {
+		comment = thread.Comment(e.target.commentID)
+	}
+	if comment == nil || !comment.CanEdit {
+		e.err = inlineEditUnavailable
+		return
+	}
+	// The textarea normalizes input, including tabs and carriage returns.
+	// Compare drafts against the text it loaded, and use the raw body to detect remote changes.
+	e.original = comment
+	if prefill {
+		e.input.SetValue(comment.Body)
+		e.originalText = e.input.Value()
+	} else {
+		input := textarea.New()
+		input.MaxHeight = 0
+		input.SetValue(comment.Body)
+		e.originalText = input.Value()
+	}
+	if e.err == inlineEditUnavailable {
+		e.err = ""
+	}
+}
+
+func (m *tuiModel) updateCachedComment(target inlineTarget, body string) {
+	snapshot := m.threadSnapshot(target.key)
+	if snapshot == nil {
+		return
+	}
+	for i, thread := range snapshot.threads {
+		if thread.ID != target.thread {
+			continue
+		}
+		thread.Comments = slices.Clone(thread.Comments)
+		if comment := thread.Comment(target.commentID); comment != nil {
+			comment.Body = body
+			next := *snapshot
+			next.threads = slices.Clone(snapshot.threads)
+			next.threads[i] = thread
+			m.threadCache[target.key].snapshot = &next
+		}
+		return
+	}
 }
 
 type deleteCommentRequest struct {
@@ -227,6 +283,11 @@ type deleteCommentResult struct {
 func (m *tuiModel) confirmDeleteComment(req deleteCommentRequest) {
 	if m.view != tuiViewDiff || m.diffKey != req.key || !m.inlineAvailable() ||
 		m.confirmUsesDialog() || m.help != nil || m.deletingComments[req.id] {
+		return
+	}
+	edit := inlineTarget{key: req.key, commentID: req.id}
+	if (m.inline != nil && m.inline.target.commentID == req.id) ||
+		m.inlinePosts[edit.fileName()] != nil {
 		return
 	}
 	thread := m.findThread(req.thread)
@@ -263,6 +324,17 @@ func (m *tuiModel) finishDeleteComment(msg deleteCommentResult) tea.Cmd {
 			m.refreshThreads(),
 		)
 	}
+	var cleanupErr error
+	for target, draft := range m.inlineDrafts {
+		if target.key == msg.key && target.commentID == msg.id {
+			cleanupErr = m.writeInlineDraft(target, draft.saved, "")
+			if cleanupErr == nil {
+				delete(m.inlineDrafts, target)
+				m.inlineDraftGen++
+			}
+			break
+		}
+	}
 	m.markPRChanged(msg.key)
 	if snapshot := m.threadSnapshot(msg.key); snapshot != nil {
 		m.threadCache[msg.key].snapshot = snapshot.withoutComment(msg.deleteCommentRequest)
@@ -270,7 +342,11 @@ func (m *tuiModel) finishDeleteComment(msg deleteCommentResult) tea.Cmd {
 	if m.view == tuiViewDiff && m.diffKey == msg.key {
 		m.syncDiffView()
 	}
-	return tea.Batch(tuiFlashMessage(m, "Comment deleted", false), m.refreshThreads())
+	status := "Comment deleted"
+	if cleanupErr != nil {
+		status += " (saved draft could not be cleared)"
+	}
+	return tea.Batch(tuiFlashMessage(m, status, cleanupErr != nil), m.refreshThreads())
 }
 
 func (s *threadSnapshot) withoutComment(req deleteCommentRequest) *threadSnapshot {

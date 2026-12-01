@@ -36,11 +36,15 @@ type storedInlineDraft struct {
 	PatchDigest string         `json:"patch_digest,omitempty"`
 	Lines       diff.LineRange `json:"lines"`
 	Thread      string         `json:"thread,omitempty"`
+	CommentID   int64          `json:"comment_id,omitempty"`
 	RootID      int64          `json:"root_id,omitempty"`
 	Body        string         `json:"body"`
 }
 
 func (t inlineTarget) fileName() string {
+	if t.commentID != 0 {
+		return hashString(fmt.Sprintf("%q/edit/%d", t.key, t.commentID)) + ".json"
+	}
 	if t.thread != "" {
 		return hashString(fmt.Sprintf("%q/thread/%q", t.key, t.thread)) + ".json"
 	}
@@ -120,6 +124,7 @@ func (m *tuiModel) loadInlineState(login string) error {
 			lines:       d.Lines,
 			thread:      d.Thread,
 			rootID:      d.RootID,
+			commentID:   d.CommentID,
 		}
 		if t.fileName() == entry.Name() && d.Body != "" {
 			m.inlineDrafts[t] = inlineDraft{body: d.Body, saved: d.Body}
@@ -194,6 +199,7 @@ func storeInlineDraft(path string, t inlineTarget, body string) error {
 			Lines:       t.lines,
 			Thread:      t.thread,
 			RootID:      t.rootID,
+			CommentID:   t.commentID,
 			Body:        body,
 		},
 	)
@@ -242,10 +248,7 @@ func (m tuiModel) relocateInlineDraft(from, to inlineTarget, draft inlineDraft) 
 }
 
 func (m *tuiModel) saveInlineInput(e *inlineComposer) error {
-	body := e.input.Value()
-	if strings.TrimSpace(body) == "" {
-		body = ""
-	}
+	body := e.draftBody()
 	if body == e.saved {
 		return nil
 	}

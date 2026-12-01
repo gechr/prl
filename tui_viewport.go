@@ -172,10 +172,11 @@ func (m tuiModel) reviewViewport(
 		v.draftGen = m.inlineDraftGen
 		if editor != nil {
 			opts.Composer = &diff.Composer{
-				Range:  editor.target.lines,
-				Thread: editor.target.thread,
-				Height: editorHeight,
-				Render: editor.render,
+				CommentID: editor.target.commentID,
+				Range:     editor.target.lines,
+				Thread:    editor.target.thread,
+				Height:    editorHeight,
+				Render:    editor.render,
 			}
 		}
 		v.commentable = opts.Commentable
@@ -184,6 +185,9 @@ func (m tuiModel) reviewViewport(
 		v.projection.OnThreadToggle = func(thread string) tea.Cmd { return func() tea.Msg { return inlineFoldMsg{key: key, thread: thread} } }
 		v.projection.OnResolve = func(thread string, resolved bool) tea.Cmd {
 			return func() tea.Msg { return threadResolutionRequest{key: key, thread: thread, resolved: resolved} }
+		}
+		v.projection.OnEditComment = func(thread string, id int64) tea.Cmd {
+			return func() tea.Msg { return inlineEditMsg{key: key, thread: thread, id: id} }
 		}
 		v.projection.OnDeleteComment = func(thread string, id int64) tea.Cmd {
 			return func() tea.Msg { return deleteCommentRequest{key: key, thread: thread, id: id} }

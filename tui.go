@@ -1023,6 +1023,14 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e))
 	}
+	if tick, ok := msg.(textDragTick); ok {
+		tick.field.dragTick = false
+		if tick.field == m.activeTextField() {
+			return m, tick.field.continueDrag()
+		}
+		tick.field.endSelection()
+		return m, nil
+	}
 	reader := m.activeReviewViewport()
 	var painted *pointerFrame
 	if s := m.screen; s != nil && s.painted != nil {
@@ -1034,6 +1042,9 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 	m.interruptNavigation(msg)
+	if wheel, ok := msg.(tea.MouseWheelMsg); ok && m.scrollTextFieldWheel(wheel, reader) {
+		return m, nil
+	}
 	previousState, previousKind := m.programStatus()
 	var inputCmd tea.Cmd
 	switch {
@@ -1350,6 +1361,9 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.flash.Clear(msg)
 		return m, nil
 
+	case inlineEditMsg:
+		cmd := m.toggleInlineEdit(msg)
+		return m, cmd
 	case deleteCommentRequest:
 		m.confirmDeleteComment(msg)
 		return m, nil
@@ -3087,7 +3101,11 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 		dismiss = key.Hint{Key: tuiKeybindQuit, Desc: tuiHelpQuit}
 	}
 	if m.inline != nil {
-		return []key.Hint{{Key: inlinePostKey, Desc: "post"}, {Key: key.Esc, Desc: "keep draft"}}
+		action := "post"
+		if m.inline.target.commentID != 0 {
+			action = "update"
+		}
+		return []key.Hint{{Key: inlinePostKey, Desc: action}, {Key: key.Esc, Desc: "keep draft"}}
 	}
 	if m.diffView != nil && m.diffView.projection != nil &&
 		m.diffView.projection.KeyboardComment() {
@@ -3701,7 +3719,7 @@ func runTui(
 	opts := []tea.ProgramOption{
 		tea.WithEnvironment(terminalEnv),
 		tea.WithFPS(tuiRenderFPS),
-		tea.WithFilter(sw.Filter),
+		tea.WithFilter(textFieldWheelFilter(sw.Filter)),
 	}
 	if cli.Color == clog.ColorNever || cli.Color == clog.ColorAlways {
 		opts = append(opts, tea.WithColorProfile(lg.Writer.Profile))

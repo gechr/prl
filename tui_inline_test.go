@@ -938,6 +938,91 @@ func TestOpenReplyAfterDeletingThreadRoot(t *testing.T) {
 	require.Equal(t, "/repos/owner/repo/pulls/42/comments/72/replies", postedTo)
 }
 
+func TestEditInlineComment(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	var attempts atomic.Int32
+	newModel := func(t *testing.T) tuiModel {
+		t.Helper()
+		m := inlineDiffModel(t, 110, themeDark, func(req *http.Request) (*http.Response, error) {
+			require.Equal(t, http.MethodPatch, req.Method)
+			require.Equal(t, "/repos/owner/repo/pulls/comments/202", req.URL.Path)
+			require.JSONEq(t, `{"body":"Second note revised"}`, readBody(t, req.Body))
+			if attempts.Add(1) == 1 {
+				return jsonResponse(
+					req,
+					http.StatusForbidden,
+					`{"message":"permission changed"}`,
+				), nil
+			}
+			return jsonResponse(req, http.StatusOK, "{}"), nil
+		})
+		at := diff.Anchor{Path: "sample.txt", Line: 1}
+		m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+			head: "revision-one", threads: []diff.Thread{{
+				ID: "conversation", Range: diff.LineRange{Start: at, End: at}, RootID: 201,
+				Comments: []diff.Comment{
+					{ID: 201, Author: "reader", Body: "First note"},
+					{
+						ID:        202,
+						Author:    "writer",
+						Body:      "Second note",
+						CanEdit:   true,
+						CanDelete: true,
+					},
+				},
+			}},
+		}}}
+		require.NoError(t, m.loadInlineState("reviewer"))
+		m.applyWindowSize(110, 40)
+		m.syncDiffView()
+		return m
+	}
+
+	const title = "Edit comment on"
+	t.Run("toggle keeps edit", func(t *testing.T) {
+		m := newModel(t)
+		h := newTUIHarness(t, m)
+		screen := h.Wait("Second note").View()
+		require.Equal(t, 1, strings.Count(screen, "Edit"))
+		edit := h.Locate(reel.Contains("Edit"))
+		require.Equal(t, h.Locate(reel.Contains("@writer")).Y, edit.Y)
+		require.Less(t, edit.X, h.Locate(reel.Contains("Delete")).X)
+		require.NotEqual(
+			t,
+			cellStyle(h, h.Locate(reel.Contains("Delete"))).Bg,
+			cellStyle(h, edit).Bg,
+		)
+		edit.LeftClick().Wait(title).Assert("Cancel").Assert("Update").Assert("Second note")
+		require.NotZero(t, cellStyle(h, h.Locate(reel.Contains("Cancel"))).Attrs&vt.AttrBold)
+		update := h.Locate(reel.Contains("Update"))
+		updateNormal := cellStyle(h, update)
+		update.Hover()
+		waitCellStyle(t, h, update, func(s reel.CellStyle) bool { return s.Bg != updateNormal.Bg })
+		requireScreenColor(t, cellStyle(h, update).Bg, colorTitle)
+		h.Paste(" discarded").Wait("Second note discarded")
+		h.Locate(reel.Contains("Cancel")).LeftClick().WaitNot(title).AssertNot("discarded")
+		h.Locate(reel.Contains("Edit")).LeftClick().Wait(title)
+		h.Paste(" revised").Wait("Second note revised")
+		h.Locate(reel.Contains("Edit")).
+			LeftClick().
+			WaitNot(title).
+			Assert("Second note").
+			AssertNot("revised")
+		require.Zero(t, attempts.Load())
+	})
+	t.Run("resume and update", func(t *testing.T) {
+		resumed := newModel(t)
+		require.Len(t, resumed.inlineDrafts, 1)
+		h := newTUIHarness(t, resumed)
+		h.Wait("Second note").Key(inlineDraftKey).Wait(title).Assert("Second note revised")
+		h.Key(inlinePostKey).Wait("permission changed").Assert("Second note revised")
+		h.Locate(reel.Contains("Update")).LeftClick().Wait("Comment updated").WaitNot(title)
+		h.Assert("First note").Assert("Second note revised")
+		require.EqualValues(t, 2, attempts.Load())
+	})
+	require.Empty(t, newModel(t).inlineDrafts)
+}
+
 func TestDeleteInlineComment(t *testing.T) {
 	var attempts atomic.Int32
 	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {

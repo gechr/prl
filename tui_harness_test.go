@@ -94,7 +94,7 @@ func newTUIHarness(t *testing.T, m tuiModel) *steep.Harness {
 		m,
 		steep.WithWindowSize(m.width, m.height),
 		steep.WithColor(steep.ColorTrueColor),
-		steep.WithProgramOptions(tea.WithFilter(wheel.Filter)),
+		steep.WithProgramOptions(tea.WithFilter(textFieldWheelFilter(wheel.Filter))),
 	)
 	t.Cleanup(wheel.Stop)
 	return h

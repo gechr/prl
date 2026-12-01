@@ -49,10 +49,10 @@ func (r LineRange) lineReference() string {
 }
 
 type Comment struct {
-	ID                int64
-	CanDelete         bool
-	Author, Body, URL string
-	CreatedAt         time.Time
+	ID                 int64
+	CanEdit, CanDelete bool
+	Author, Body, URL  string
+	CreatedAt          time.Time
 }
 
 type Thread struct {
@@ -64,18 +64,29 @@ type Thread struct {
 	CanChangeResolution          bool
 }
 
+func (t *Thread) Comment(id int64) *Comment {
+	for i := range t.Comments {
+		if t.Comments[i].ID == id {
+			return &t.Comments[i]
+		}
+	}
+	return nil
+}
+
 // Draft identifies the line whose gutter button reopens a saved comment.
 type Draft struct {
-	Range  LineRange
-	Thread string
+	CommentID int64
+	Range     LineRange
+	Thread    string
 }
 
 // Composer follows its line range when the panes reflow.
 type Composer struct {
-	Range  LineRange
-	Thread string
-	Height int
-	Render func(width, height int, replyTo *LineRange) bloom.Child
+	CommentID int64
+	Range     LineRange
+	Thread    string
+	Height    int
+	Render    func(width, height int, replyTo *LineRange) bloom.Child
 }
 
 // MinComposerFrameHeight leaves room for a border, input and actions.
@@ -185,6 +196,11 @@ func (l *discussionLayout) thread(i, source int) {
 	for j, c := range t.Comments {
 		emit(headerRow{style: panel})
 		emit(l.author(&t.Comments[j]))
+		if editing && l.editor.CommentID != 0 && l.editor.CommentID == c.ID {
+			l.view.replyTo = &l.threads[i].Range
+			l.composer(source, t.ID)
+			continue
+		}
 		lines := markdown.Lines(
 			t.ID+"/"+strconv.Itoa(j),
 			c.Body,
@@ -207,7 +223,7 @@ func (l *discussionLayout) thread(i, source int) {
 			}
 		}
 	}
-	if editing {
+	if editing && !l.editorPlaced {
 		l.view.replyTo = &l.threads[i].Range
 		if ComposerFrameFits(rect.Dx(), l.editor.Height) {
 			emit(headerRow{style: panel})
@@ -340,18 +356,31 @@ func (v *View) commentHeader(label headerRow, author bloom.Child) bloom.Child {
 		author = bloom.Row(bloom.Auto(author), bloom.Auto(bloom.Text("·").Style(style)), bloom.Auto(timestamp)).
 			Gap(1)
 	}
-	if !c.CanDelete || v.OnDeleteComment == nil {
+	gap := bloom.Fixed(1, bloom.Space())
+	items := []bloom.Child{bloom.Fill(author)}
+	button := func(title, prefix string, style, hover lg.Style, click func(string, int64) tea.Cmd) {
+		node := bloom.Text(title).NoWrap().ID(bloom.ID(prefix + strconv.FormatInt(c.ID, 10))).
+			Style(style).HoverStyle(hover).
+			On(on.Click(func() tea.Cmd { return click(label.thread, c.ID) }))
+		items = append(items, gap, bloom.Auto(node))
+	}
+	if c.CanEdit && v.OnEditComment != nil {
+		button("Edit", "diff-edit-", v.options.EditButton, v.options.EditHover, v.OnEditComment)
+	}
+	if c.CanDelete && v.OnDeleteComment != nil {
+		button(
+			"Delete",
+			"diff-delete-",
+			v.options.DeleteButton,
+			v.options.DeleteHover,
+			v.OnDeleteComment,
+		)
+	}
+	// Match the inset of the rightmost thread-footer pill.
+	if len(items) == 1 {
 		return author
 	}
-	button := bloom.Text("Delete").
-		NoWrap().
-		ID(bloom.ID("diff-delete-" + strconv.FormatInt(c.ID, 10))).
-		Style(v.options.DeleteButton).
-		HoverStyle(v.options.DeleteHover).
-		On(on.Click(func() tea.Cmd { return v.OnDeleteComment(label.thread, c.ID) }))
-	// Match the inset of the rightmost thread-footer pill.
-	gap := bloom.Fixed(1, bloom.Space())
-	return bloom.Row(bloom.Fill(author), gap, bloom.Auto(button), gap)
+	return bloom.Row(append(items, gap)...)
 }
 
 func (v *View) threadButtons(t *Thread) bloom.Child {

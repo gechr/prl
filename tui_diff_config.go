@@ -142,6 +142,7 @@ func (c TUIDiffConfig) options() diff.Options {
 		Foreground(pick(lg.Color("#5a5a5a"), lg.Color("#adaeb1")))
 	threadPanel := base.Background(pick(lg.Color("#e1e9f1"), lg.Color("#303944")))
 	threadAccent := pick(lg.Color("#9e798c"), lg.Color("#efdce6"))
+	editText := pick(lg.Color("#324e70"), lg.Color("#d5e4f6"))
 	deleteText := pick(lg.Color("#6b3439"), lg.Color("#f2d8da"))
 	return diff.Options{
 		DraftMark: lg.NewStyle().
@@ -162,8 +163,10 @@ func (c TUIDiffConfig) options() diff.Options {
 		ThreadRail:    lg.NewStyle().Foreground(threadAccent),
 		ReplyButton:   formPill(colorReplyText, threadAccent),
 		ReplyHover:    formPill(colorReplyText, colorAccent),
-		DeleteButton:  formPill(deleteText, pick(lg.Color("#ebccce"), lg.Color("#694448"))),
-		DeleteHover:   formPill(deleteText, pick(lg.Color("#e7b9bc"), lg.Color("#805056"))),
+		EditButton:    formPill(editText, pick(lg.Color("#b8d7f5"), lg.Color("#395f8a"))),
+		EditHover:     formPill(editText, pick(lg.Color("#9ec8f0"), lg.Color("#426fa2"))),
+		DeleteButton:  formPill(deleteText, pick(lg.Color("#f0bfc3"), lg.Color("#81424b"))),
+		DeleteHover:   formPill(deleteText, pick(lg.Color("#edaab0"), lg.Color("#984c55"))),
 		Layout:        c.Layout,
 		SplitMinWidth: c.SplitMinWidth,
 		LineNumbers:   c.LineNumbers == nil || *c.LineNumbers,

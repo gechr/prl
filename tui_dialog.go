@@ -22,7 +22,7 @@ func (m *tuiModel) confirmUsesDialog() bool {
 func (m *tuiModel) showInfo(prompt string) {
 	if m.confirmHasInput && m.screen != nil && m.screen.dialog != nil {
 		if d := m.screen.dialog; d.form != nil {
-			*m = m.rememberConfirmDraft(d.form.Value(len(d.options)))
+			*m = m.rememberConfirmDraft(d.field.input.Value())
 		}
 	}
 	*m = m.clearConfirm()
@@ -65,7 +65,9 @@ func (m *tuiModel) syncConfirmDialog() {
 		if draft, ok := m.confirmDraft(); ok {
 			input = draft
 		}
-		d.form = new(m.newConfirmFormModel(d.options, values, input))
+		d.field = newConfirmTextField(m.confirmInputPlaceholder, input)
+		d.form = new(m.newConfirmFormModel(d.options, values))
+		d.syncTextFieldFocus()
 	case m.confirmCmd == nil && m.confirmCmdFn == nil:
 		d.info = true
 		s.focus.Set(confirmOKID)
@@ -81,7 +83,6 @@ func confirmFieldStyle(focused bool) lg.Style {
 func (m *tuiModel) newConfirmFormModel(
 	defs []filterOptionDef,
 	values []string,
-	inputValue string,
 ) form.Model {
 	fields := make([]form.FieldSpec, 0, len(defs)+1)
 	for i, def := range defs {
@@ -105,11 +106,10 @@ func (m *tuiModel) newConfirmFormModel(
 		label = "Comment"
 	}
 	fields = append(fields, form.FieldSpec{
-		Label:       label,
-		Placeholder: m.confirmInputPlaceholder,
-		Initial:     inputValue,
-		Multiline:   true,
-		Optional:    m.confirmAction != tuiActionUnapprove,
+		Label:     label,
+		Rows:      confirmTextRows,
+		Multiline: true,
+		Optional:  m.confirmAction != tuiActionUnapprove,
 	})
 	return form.New(form.Config{
 		Title:  m.confirmPrompt + nl,
@@ -262,12 +262,15 @@ func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
 		}
 	}
 	next := reviewConfirmOptions(m.cfg, provider, model)
-	promptValue := fm.Value(len(d.options))
+	promptValue := d.field.input.Value()
 	if m.confirmReviewPR != nil {
 		oldPrompt := reviewPrompt(*m.confirmReviewPR, m.cfg, d.provider)
 		if promptValue == oldPrompt {
 			promptValue = reviewPrompt(*m.confirmReviewPR, m.cfg, provider)
 		}
+	}
+	if d.field.input.Value() != promptValue {
+		d.field.setValue(promptValue)
 	}
 	values := []string{string(provider), model}
 	if reviewOptionRow(next, reviewEffortOptionLabel) >= 0 {
@@ -278,7 +281,7 @@ func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
 	}
 	if len(next) != len(d.options) {
 		focused, _, _ := fm.FocusRegion()
-		*fm = m.newConfirmFormModel(next, values, promptValue)
+		*fm = m.newConfirmFormModel(next, values)
 		first, _, _ := fm.FocusRegion()
 		// Selectors each occupy one logical row, followed by the prompt.
 		row := len(next)
@@ -296,9 +299,6 @@ func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
 	for i, def := range next {
 		fm.SetOptions(i, confirmChoiceLabels(def.choices))
 		fm.SetValue(i, values[i])
-	}
-	if fm.Value(len(next)) != promptValue {
-		fm.SetValue(len(next), promptValue)
 	}
 	d.options = next
 	d.provider = provider
@@ -326,7 +326,12 @@ func (m *tuiModel) confirmFormClick(click tea.MouseClickMsg) string {
 	if click.Button != tea.MouseLeft || d.measuredAt != image.Pt(m.width, m.height) {
 		return ""
 	}
-	id, direction, _ := strings.CutLast(string(m.screen.hitID(click.X, click.Y)), "/")
+	hit := m.screen.hitID(click.X, click.Y)
+	if hit == textFieldID || hit == textFieldBarID {
+		d.focusTextField()
+		return ""
+	}
+	id, direction, _ := strings.CutLast(string(hit), "/")
 	if label, ok := strings.CutPrefix(id, chevronPrefix); ok {
 		m.stepReviewOption(label, direction)
 		return ""
@@ -352,6 +357,7 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if d.form == nil {
 		return m.updateConfirmButtons(msg)
 	}
+	defer d.syncTextFieldFocus()
 	if click, ok := msg.(tea.MouseClickMsg); ok {
 		binding := m.confirmFormClick(click)
 		if binding == "" {
@@ -362,16 +368,26 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		d.manualScroll = false
 		if d.action == tuiActionReview && keyMsg.String() == key.CtrlX {
-			d.form.SetValue(len(d.options), "")
-			// The prompt is the final field. Focus it so typing can start immediately.
-			d.form.FocusAt(0, strings.Count(d.form.Body(), nl)-1)
+			d.field.setValue("")
+			d.focusTextField()
 			return m, nil
 		}
 		if keyMsg.String() == key.AltEnter {
 			msg = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
 		}
 	}
+	switch keyboard, ok := msg.(tea.KeyPressMsg); {
+	case ok && keyboard.String() == key.CtrlS:
+		d.form.SetValue(len(d.options), d.field.input.Value())
+	case d.textFieldFocused() && (!ok || (keyboard.String() != key.Esc && keyboard.String() != key.Tab && keyboard.String() != key.ShiftTab)):
+		d.manualScroll = false
+		d.field.manual = false
+		var cmd tea.Cmd
+		d.field.input, cmd = d.field.input.Update(msg)
+		return m, cmd
+	}
 	cmd, result, _ := d.form.Update(msg)
+	d.form.SetValue(len(d.options), "")
 	switch result {
 	case form.EventNone, form.EventEditor, form.EventConfirmDiscard:
 		// These forms edit inline and save drafts immediately on cancellation.
@@ -386,7 +402,7 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 		model, actionCmd := m.confirmAcceptWithSubmission(d.submission())
 		return model, tea.Batch(cmd, actionCmd)
 	case form.EventCancel:
-		m = m.rememberConfirmDraft(d.form.Value(len(d.options)))
+		m = m.rememberConfirmDraft(d.field.input.Value())
 		model, dismissCmd := m.confirmDismiss()
 		return model, tea.Batch(cmd, dismissCmd)
 	}
@@ -493,7 +509,7 @@ func (m tuiModel) confirmDraftKey() (confirmDraftKey, bool) {
 }
 
 func (d *confirmDialog) submission() confirmSubmission {
-	submission := confirmSubmission{Input: strings.TrimSpace(d.form.Value(len(d.options)))}
+	submission := confirmSubmission{Input: strings.TrimSpace(d.field.input.Value())}
 	if len(d.options) > 0 {
 		submission.Options = make(map[string]string, len(d.options))
 		for i, opt := range d.options {

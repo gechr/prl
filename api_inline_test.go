@@ -21,6 +21,7 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 		g := decodeGraphQLBody(t, readBody(t, req.Body))
 		require.Equal(t, 1, strings.Count(g.Query, " url createdAt "))
 		require.Equal(t, 1, strings.Count(g.Query, "viewerCanDelete"))
+		require.Equal(t, 1, strings.Count(g.Query, "viewerCanUpdate"))
 		for name := range g.Variables {
 			// Every supplied variable must appear in its declaration and a field argument.
 			require.Equal(t, 2, strings.Count(g.Query, "$"+name), name)
@@ -37,7 +38,7 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 			calls = append(calls, "first")
 			data = `{"repository":{"pullRequest":{"headRefOid":"current","reviewThreads":{"pageInfo":{"hasNextPage":true,"endCursor":"another-thread"},"nodes":[{
 			"id":"discussion","path":"sample.txt","line":5,"startLine":2,"diffSide":"RIGHT","startDiffSide":"RIGHT","viewerCanReply":true,"viewerCanResolve":true,
-			"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"another-comment"},"nodes":[{"fullDatabaseId":"9007199254740993","author":null,"body":"First note","createdAt":"2022-04-07T14:00:00Z","url":"https://example.org/reviews/1"}]}}]}}}}`
+			"comments":{"pageInfo":{"hasNextPage":true,"endCursor":"another-comment"},"nodes":[{"fullDatabaseId":"9007199254740993","viewerCanUpdate":true,"author":null,"body":"First note","createdAt":"2022-04-07T14:00:00Z","url":"https://example.org/reviews/1"}]}}]}}}}`
 		default:
 			require.Equal(t, "another-thread", g.Variables[keyAfter])
 			calls = append(calls, "second")
@@ -59,6 +60,7 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 		[]diff.Comment{
 			{
 				ID:        9007199254740993,
+				CanEdit:   true,
 				Body:      "First note",
 				URL:       "https://example.org/reviews/1",
 				CreatedAt: time.Date(2022, 4, 7, 14, 0, 0, 0, time.UTC),

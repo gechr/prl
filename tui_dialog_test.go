@@ -326,7 +326,7 @@ func TestInfoInterruptsFormAndPreservesDraft(t *testing.T) {
 	m, _ = pressKey(t, m, "y")
 	require.Zero(t, m.actionsInFlight)
 	m, _ = pressKey(t, m, tuiKeybindComment)
-	require.Equal(t, "draft comment", m.screen.dialog.form.Value(0))
+	require.Equal(t, "draft comment", m.screen.dialog.field.input.Value())
 }
 
 func TestInfoConfirmDialogQDismisses(t *testing.T) {
@@ -646,4 +646,26 @@ func TestWrappedFormShortcutKeepsTextAndHitTargets(t *testing.T) {
 	require.Empty(t, hitID(root, 6, 1))
 	root.Update(tea.MouseMotionMsg{X: 1, Y: 0})
 	require.Equal(t, base, ansi.Strip(root.Render(width, 0, footer)))
+}
+
+func TestReviewPromptAcceptsPasteBeforeRepaint(t *testing.T) {
+	pr := testReviewPullRequest()
+	m := approvalTestModel("", pr)
+	m.width, m.height = 100, 30
+	m = m.prepareAIReviewConfirm(pr, 0)
+	m.confirmInputValue = ""
+	m = openPlainConfirm(t, m)
+	m.View()
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	m, _ = updateModel(t, m, tea.PasteMsg{Content: "Prompt text"})
+	require.Equal(t, "Prompt text", m.screen.dialog.field.input.Value())
+}
+
+func TestShortFormFollowsMultilineCaret(t *testing.T) {
+	m := plainConfirmModel()
+	m.confirmHasInput = true
+	m.width, m.height = 36, 8
+	m.confirmInputValue = "first line\nsecond line\nlast line"
+	h := newTUIHarness(t, openPlainConfirm(t, m))
+	h.Wait("last line").Key("home").Paste("edited ").Wait("edited last line")
 }
