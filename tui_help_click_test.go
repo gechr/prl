@@ -241,7 +241,7 @@ func TestListToastLeavesWrappedHelpClickable(t *testing.T) {
 	m.flash.Msg = "Saved changes"
 	h := newTUIHarness(t, m)
 	status := h.Locate(reel.Contains(m.flash.Msg))
-	require.Equal(t, m.width-3-len(m.flash.Msg), status.X)
+	require.Equal(t, m.width-4-len(m.flash.Msg), status.X)
 	require.Less(t, status.Y, m.listSeparatorY())
 	status.LeftClick().KeyDown().Wait("❯ 2 ")
 	h.Locate(reel.Contains(tuiKeybindFilter + " " + tuiHelpFilter)).LeftClick().Wait("enter apply")
@@ -347,8 +347,8 @@ func TestReviewToastShowsErrorsAboveFooter(t *testing.T) {
 			require.True(t, ok)
 			body, ok := frame.Rect(reviewBodyID)
 			require.True(t, ok)
-			require.Equal(t, body.Max.Y-1, toast.Max.Y)
-			require.Equal(t, m.width-1, toast.Max.X)
+			require.Equal(t, body.Max.Y, toast.Max.Y)
+			require.Equal(t, m.width-2, toast.Max.X)
 			require.Equal(
 				t,
 				"│ "+want+" │",

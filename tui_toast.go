@@ -94,7 +94,15 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 	if height <= box.GetVerticalFrameSize() || m.width <= box.GetHorizontalFrameSize() {
 		box = lg.NewStyle()
 	}
-	if bloom.Measure(m.width-2*margin, 0, bloom.Box(box, text)).H > height-2*margin {
+	// Centre the toast on the blank screen shown before the first diff loads.
+	anchored := m.view != tuiViewDiff || m.diffKey != ""
+	gap := 0
+	if anchored {
+		// Leave a column between the toast and the scrollbar.
+		gap = margin
+	}
+	size := bloom.Measure(m.width-2*margin-gap, 0, bloom.Box(box, text))
+	if size.H > height-2*margin {
 		// Cut a message that would wrap past the space with an ellipsis.
 		text = text.Truncate()
 	}
@@ -104,9 +112,9 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 		panel = panel.BorderFx(m.toastBorder.Float(), chase)
 	}
 	toast := m.ensureScreen().panelLayer(panel).ID(statusToastID).Margin(margin)
-	// Centre the toast on the blank screen shown before the first diff loads.
-	if m.view != tuiViewDiff || m.diffKey != "" {
-		toast = toast.Anchor(bloom.End, bloom.End)
+	if anchored {
+		// Sit on the bottom row, shifted clear of the scrollbar.
+		toast = toast.Anchor(bloom.End, bloom.End).Size(size.W, 0).Offset(-gap, margin)
 	}
 	return bloom.Overlay(body, toast)
 }

@@ -477,7 +477,7 @@ func TestInlinePostKeepsScrollPosition(t *testing.T) {
 		m.View()
 		panel, ok := m.diffView.root.Frame().Rect(statusToastID)
 		require.True(t, ok)
-		require.Equal(t, m.width-1, panel.Max.X)
+		require.Equal(t, m.width-2, panel.Max.X)
 		require.Equal(t, top, m.diffView.offset())
 
 		head := m.diffCache[m.diffKey].headSHA

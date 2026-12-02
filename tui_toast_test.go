@@ -55,11 +55,11 @@ func TestStatusToastEllipsisMarksTruncation(t *testing.T) {
 			height: 6,
 			want: []string{
 				"                        ",
-				" ╭────────────────────╮ ",
-				" │ Could not save the │ ",
-				" │ draft today        │ ",
-				" ╰────────────────────╯ ",
 				"                        ",
+				" ╭───────────────────╮  ",
+				" │ Could not save    │  ",
+				" │ the draft today   │  ",
+				" ╰───────────────────╯  ",
 			},
 		},
 	} {

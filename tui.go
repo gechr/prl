@@ -92,7 +92,7 @@ func newTuiStyles() tuiStyles {
 		statusOK:      styleOK,
 		statusErr:     styleDanger,
 		statusAction:  styleGreen.Bold(true),
-		statusPending: styleWarning.Bold(true),
+		statusPending: styleAccent.Bold(true),
 		helpText:      styleHelp,
 		helpKey:       styleAccent.Bold(true),
 		separator:     styleAccent.Faint(true),
@@ -925,7 +925,7 @@ func (m *tuiModel) startRefreshWithPolicy(showStatus bool, policy *listRefreshPo
 	m.spinnerTick = 0
 	m.queryGen++
 	if showStatus {
-		m.setPendingToast("Applying", "", "")
+		m.setPendingToast("Filtering", "", "")
 	}
 	snapshot := newRefreshSnapshot(*m)
 	snapshot.policy = policy
