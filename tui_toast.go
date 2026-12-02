@@ -106,15 +106,20 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 		// Cut a message that would wrap past the space with an ellipsis.
 		text = text.Truncate()
 	}
-	panel := bloom.Box(box, text)
-	if m.toastBorder != nil && box.GetVerticalFrameSize() > 0 {
-		chase := fx.Chase{From: colorAccent, To: colorToastHighlight}
-		panel = panel.BorderFx(m.toastBorder.Float(), chase)
-	}
+	panel := m.statusToastPanel(box, text)
 	toast := m.ensureScreen().panelLayer(panel).ID(statusToastID).Margin(margin)
 	if anchored {
 		// Sit on the bottom row, shifted clear of the scrollbar.
 		toast = toast.Anchor(bloom.End, bloom.End).Size(size.W, 0).Offset(-gap, margin)
 	}
 	return bloom.Overlay(body, toast)
+}
+
+func (m tuiModel) statusToastPanel(box lg.Style, content bloom.Child) bloom.BoxNode {
+	panel := bloom.Box(box, content)
+	if m.toastBorder != nil && box.GetVerticalFrameSize() > 0 {
+		chase := fx.Chase{From: colorAccent, To: colorToastHighlight}
+		panel = panel.BorderFx(m.toastBorder.Float(), chase)
+	}
+	return panel
 }

@@ -457,6 +457,7 @@ type tuiModel struct {
 	screen               *tuiScreen
 	slide                prSlide
 	view                 tuiView
+	nativeDiffText       bool
 	diff                 string
 	patch                *diff.Document
 	diffKey              prKey
@@ -2024,7 +2025,7 @@ func (m *tuiModel) quit() tea.Cmd {
 }
 
 func (m tuiModel) View() tea.View {
-	v := m.renderView()
+	v := m.renderViewWithDiffBanner()
 	v.ReportFocus = true
 	if m.session != nil && m.session.lastPosition != nil {
 		v.ProgramResume = m.session.command
@@ -3716,6 +3717,10 @@ func runTui(
 	}
 	if cli.Color == clog.ColorNever || cli.Color == clog.ColorAlways {
 		opts = append(opts, tea.WithColorProfile(lg.Writer.Profile))
+	}
+	if cli.Diff && xterminal.Is(os.Stdout) && supportsDECDiffBanner() {
+		model.nativeDiffText = true
+		opts = append(opts, tea.WithOutput(&diffBannerOutput{File: os.Stdout}))
 	}
 	program = tea.NewProgram(model, opts...)
 	final, err := program.Run()
