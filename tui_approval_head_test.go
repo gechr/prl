@@ -10,6 +10,7 @@ import (
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -61,7 +62,7 @@ func TestApprovalCompletionKeepsReplacementHeadState(t *testing.T) {
 			m.confirmApprovalChange(targets, false, nil, tc.review)
 			first.HeadSHA = "replacement"
 			m.applyChangedPRs(changedPRsMsg{
-				items:  buildPRRowModels([]github.PullRequest{first}, "", nil),
+				items:  render.BuildPRRowModels([]github.PullRequest{first}, "", nil),
 				events: event.Changes{key: event.ScopeStatusAndReviews},
 			})
 			m.confirmOnAccept(&m)
@@ -92,7 +93,7 @@ func TestUnapproveReconcilesReplacementHead(t *testing.T) {
 
 			pr.HeadSHA = "replacement"
 			m.applyChangedPRs(changedPRsMsg{
-				items:  buildPRRowModels([]github.PullRequest{pr}, "", nil),
+				items:  render.BuildPRRowModels([]github.PullRequest{pr}, "", nil),
 				events: event.Changes{key: event.ScopeStatusAndReviews},
 			})
 			require.True(t, github.IsViewerApproved(*m.prForKey(key)))
@@ -103,7 +104,7 @@ func TestUnapproveReconcilesReplacementHead(t *testing.T) {
 
 			pr.ViewerApproved = approved
 			m.applyChangedPRs(changedPRsMsg{
-				items: buildPRRowModels([]github.PullRequest{pr}, "", nil),
+				items: render.BuildPRRowModels([]github.PullRequest{pr}, "", nil),
 				gens:  map[github.PRKey]int{key: m.prChangeGen[key]},
 			})
 			require.True(t, m.confirmed.get(key).ViewerApprovalLoaded)
@@ -133,7 +134,7 @@ func TestStatusOnlyHeadChangeRefetchesViewerApproval(t *testing.T) {
 	m := approvalTestModel("", pr)
 	pr.HeadSHA = "replacement"
 	m.applyChangedPRs(changedPRsMsg{
-		items:  buildPRRowModels([]github.PullRequest{pr}, "", nil),
+		items:  render.BuildPRRowModels([]github.PullRequest{pr}, "", nil),
 		events: event.Changes{key: event.ScopeStatus},
 	})
 	require.False(t, m.prForKey(key).ViewerApprovalLoaded)

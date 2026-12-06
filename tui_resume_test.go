@@ -19,6 +19,7 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -339,7 +340,7 @@ func resumeTestModel(prs []github.PullRequest) tuiModel {
 	m.cfg = &config.Config{}
 	m.resolver = &author.Resolver{}
 	m.filterInput = textinput.New()
-	m.replaceListItems(buildPRRowModels(prs, "", m.resolver))
+	m.replaceListItems(render.BuildPRRowModels(prs, "", m.resolver))
 	m.applyWindowSize(90, 15)
 	m.lastRefreshAt = time.Now().Add(-2 * search.TUIResultCacheMaxAge).UTC()
 	return m

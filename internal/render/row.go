@@ -1,4 +1,4 @@
-package main
+package render
 
 import (
 	"fmt"
@@ -33,8 +33,8 @@ type PRRowModel struct {
 	StackHeader string
 }
 
-// setPR projects mutable status fields after a read or a local action.
-func (item *PRRowModel) setPR(pr github.PullRequest) {
+// SetPR projects mutable status fields after a read or a local action.
+func (item *PRRowModel) SetPR(pr github.PullRequest) {
 	item.PR = pr
 	item.State = pr.State
 	item.MergeStatus = pr.MergeStatus
@@ -51,8 +51,8 @@ type AuthorModel struct {
 	IsDeparted bool
 }
 
-// buildPRRowModels creates PRRowModel values from raw PullRequests.
-func buildPRRowModels(
+// BuildPRRowModels creates PRRowModel values from raw PullRequests.
+func BuildPRRowModels(
 	prs []github.PullRequest,
 	ownerFilter string,
 	resolver *author.Resolver,
@@ -78,18 +78,18 @@ func buildPRRowModels(
 			Number:    pr.Number,
 			Title:     pr.Title,
 			Labels:    labels,
-			Author:    buildAuthorModel(pr.Author.Login, resolver),
+			Author:    BuildAuthorModel(pr.Author.Login, resolver),
 			CreatedAt: pr.CreatedAt,
 			UpdatedAt: pr.UpdatedAt,
 			URL:       pr.URL,
 		}
-		models[i].setPR(pr)
+		models[i].SetPR(pr)
 	}
 	return models
 }
 
-// buildAuthorModel resolves the display name and account status for a GitHub login.
-func buildAuthorModel(login string, resolver *author.Resolver) AuthorModel {
+// BuildAuthorModel resolves the display name and account status for a GitHub login.
+func BuildAuthorModel(login string, resolver *author.Resolver) AuthorModel {
 	isBot := strings.HasSuffix(strings.ToLower(login), github.BotSuffix)
 
 	am := AuthorModel{Login: login, URL: authorURL(login, isBot), IsBot: isBot}

@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -43,7 +44,8 @@ func TestDetailReviewWaitsForCurrentContent(t *testing.T) {
 	next := old
 	next.HeadSHA = "after"
 	m, _ = updateModel(t, m, changedPRsMsg{
-		events: m.readingEvents, items: buildPRRowModels([]github.PullRequest{next}, "", nil),
+		events: m.readingEvents,
+		items:  render.BuildPRRowModels([]github.PullRequest{next}, "", nil),
 	})
 	require.False(t, m.eventReadPending(key))
 	require.True(t, m.detailInFlight[key])
@@ -373,20 +375,20 @@ func TestDirectReopenSupersedesPendingClose(t *testing.T) {
 	m := approvalTestModel("", old)
 	key := github.MakePRKey(old)
 	m.applyActionState(key, tuiActionClosed)
-	m, _ = updateModel(t, m, refreshResultMsg{items: []PRRowModel{{PR: old}}})
+	m, _ = updateModel(t, m, refreshResultMsg{items: []render.PRRowModel{{PR: old}}})
 	require.Equal(t, constant.ValueClosed, m.prForKey(key).State)
 	m, _ = updateModel(
 		t,
 		m,
 		changedPRsMsg{
 			events: event.Changes{key: event.ScopeStatus},
-			items:  []PRRowModel{{PR: old}},
+			items:  []render.PRRowModel{{PR: old}},
 		},
 	)
 	require.Equal(t, constant.ValueOpen, m.prForKey(key).State)
 	stale := old
 	stale.State = constant.ValueClosed
-	m, _ = updateModel(t, m, refreshResultMsg{items: []PRRowModel{{PR: stale}}})
+	m, _ = updateModel(t, m, refreshResultMsg{items: []render.PRRowModel{{PR: stale}}})
 	require.Equal(t, constant.ValueOpen, m.prForKey(key).State)
 }
 

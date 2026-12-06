@@ -17,6 +17,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -130,14 +131,14 @@ func TestNativeDiffTheme(t *testing.T) {
 		{"dark", true, "#173322", "#3c1e21", "#0d1117"},
 	} {
 		t.Run(fmt.Sprintf("%s/%t", tc.theme, tc.terminalLight), func(t *testing.T) {
-			previous := paletteIsLight
-			initPalette(tc.terminalLight)
-			t.Cleanup(func() { initPalette(previous) })
+			previous := render.PaletteIsLight
+			render.InitPalette(tc.terminalLight)
+			t.Cleanup(func() { render.InitPalette(previous) })
 			m := nativeDiffModel(t, 100, config.TUIDiffConfig{Theme: tc.theme})
 			p := *m.p
-			p.terminalTheme = config.ThemeDark
+			p.TerminalTheme = config.ThemeDark
 			if tc.terminalLight {
-				p.terminalTheme = config.ThemeLight
+				p.TerminalTheme = config.ThemeLight
 			}
 			m.p = &p
 			m.diffView = nil
@@ -505,7 +506,7 @@ func TestInlineSelectionSurvivesThreadRefresh(t *testing.T) {
 	for _, grapheme := range []bool{false, true} {
 		m := inlineDiffModel(t, 170, config.ThemeLight, nil)
 		if grapheme {
-			m.p = m.p.withGraphemeWidth()
+			m.p = m.p.WithGraphemeWidth()
 			m.syncDiffView()
 		}
 		view := m.diffView.projection
@@ -536,9 +537,9 @@ func TestInlineSelectionSurvivesThreadRefresh(t *testing.T) {
 }
 
 func TestDiffScrollbarCaps(t *testing.T) {
-	previous := activeIcons
-	useIcons(iconsNerd)
-	t.Cleanup(func() { useIcons(previous) })
+	previous := render.ActiveIcons
+	render.UseIcons(render.IconsNerd)
+	t.Cleanup(func() { render.UseIcons(previous) })
 	cfg := config.TUIDiffConfig{Layout: "unified", WordWrap: new(false)}
 	m := nativeDiffModel(t, 64, cfg)
 	raw := "diff --git a/sample.txt b/sample.txt\n--- a/sample.txt\n+++ b/sample.txt\n@@ -1,36 +1,36 @@\n-old\n+new\n" +

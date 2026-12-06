@@ -10,6 +10,7 @@ import (
 	"github.com/gechr/primer/pick"
 	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/render"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -24,34 +25,34 @@ func (prlHuhTheme) Theme(isDark bool) *huh.Styles {
 	t.Blurred.Base = lipgloss.NewStyle()
 
 	// Header: orange bold.
-	t.Focused.Title = styleHeading.Bold(true)
-	t.Blurred.Title = styleHeading.Bold(true)
-	t.Group.Title = styleHeading.Bold(true)
+	t.Focused.Title = render.StyleHeading.Bold(true)
+	t.Blurred.Title = render.StyleHeading.Bold(true)
+	t.Group.Title = render.StyleHeading.Bold(true)
 
 	// Cursor: ❯ in orchid.
-	t.Focused.MultiSelectSelector = styleLabel.SetString("❯ ")
+	t.Focused.MultiSelectSelector = render.StyleLabel.SetString("❯ ")
 
 	// Unselected prefix: ○.
 	t.Focused.UnselectedPrefix = lipgloss.NewStyle().SetString("○ ")
 
 	// Selected prefix: ● in spring green.
-	t.Focused.SelectedPrefix = styleOK.SetString("● ")
+	t.Focused.SelectedPrefix = render.StyleOK.SetString("● ")
 
 	// Selected option text: spring green.
-	t.Focused.SelectedOption = styleOK
+	t.Focused.SelectedOption = render.StyleOK
 
 	return t
 }
 
 // interactiveSelect presents a multi-select UI for PR selection.
 // Returns selected TableRows, or pick.ErrCanceled if user cancels.
-func interactiveSelect(rows []TableRow, header string) ([]TableRow, error) {
+func interactiveSelect(rows []render.TableRow, header string) ([]render.TableRow, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}
 
-	items := xslices.Map(rows, func(row TableRow) pick.Item[TableRow] {
-		return pick.Item[TableRow]{
+	items := xslices.Map(rows, func(row render.TableRow) pick.Item[render.TableRow] {
+		return pick.Item[render.TableRow]{
 			Display:  row.Display,
 			Value:    row,
 			Selected: true,
@@ -73,7 +74,7 @@ func interactiveEdit(actions *ActionRunner, prs []github.PullRequest) error {
 
 	app.ReportStatus(clog.ProgramStateBlocked, clog.ProgramStatusKindQuestion)
 	results, submitted, err := input.Run(entries,
-		input.WithEditorStyles(prlEditorStyles()),
+		input.WithEditorStyles(render.EditorStyles()),
 		input.WithBodyFetch(func(index int) (string, error) {
 			pr := prs[index]
 			owner, repo := github.OwnerRepo(pr)
@@ -103,7 +104,7 @@ func interactiveEdit(actions *ActionRunner, prs []github.PullRequest) error {
 		}
 		clog.Success().
 			Link("pr", pr.URL, pr.Ref()).
-			Str("title", truncateTitle(result.Title)).
+			Str("title", render.TruncateTitle(result.Title)).
 			Msg("Updated")
 	}
 	return nil

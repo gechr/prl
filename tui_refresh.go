@@ -10,11 +10,12 @@ import (
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 )
 
 // changedPRsMsg carries a batch of individual PR reads after actions or stream events.
 type changedPRsMsg struct {
-	items    []PRRowModel
+	items    []render.PRRowModel
 	events   event.Changes
 	gens     map[github.PRKey]int
 	queryGen int
@@ -137,7 +138,7 @@ func (m *tuiModel) refreshChangedPRs() tea.Cmd {
 	}
 	m.changedRefreshInFlight = true
 	gql, resolver := m.gql, m.resolver
-	ownerFilter := singleOwner(m.cli.Owner.Values)
+	ownerFilter := render.SingleOwner(m.cli.Owner.Values)
 	queryGen := m.queryGen
 	return func() tea.Msg {
 		msg := changedPRsMsg{gens: gens, queryGen: queryGen}
@@ -149,7 +150,7 @@ func (m *tuiModel) refreshChangedPRs() tea.Cmd {
 		}
 		msg.err = err
 		if err == nil {
-			msg.items = buildPRRowModels(prs, ownerFilter, resolver)
+			msg.items = render.BuildPRRowModels(prs, ownerFilter, resolver)
 		}
 		return msg
 	}
@@ -457,7 +458,7 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 	m.readingEvents = changed
 	m.nextEventListRead = time.Now().Add(constant.WatchMinInterval)
 	gql, resolver := m.gql, m.resolver
-	owner := singleOwner(m.cli.Owner.Values)
+	owner := render.SingleOwner(m.cli.Owner.Values)
 	gen := m.queryGen
 	return func() tea.Msg {
 		msg := changedPRsMsg{events: changed, gens: gens, queryGen: gen}
@@ -468,7 +469,7 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 			search.MetadataRequest{Automerge: true, MergeStatus: true, ViewerApproval: true},
 		)
 		if msg.err == nil {
-			msg.items = buildPRRowModels(prs, owner, resolver)
+			msg.items = render.BuildPRRowModels(prs, owner, resolver)
 		}
 		return msg
 	}

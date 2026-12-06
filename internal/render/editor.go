@@ -1,17 +1,17 @@
-package main
+package render
 
 import "github.com/gechr/primer/input"
 
-func prlEditorStyles() input.EditorStyles {
+func EditorStyles() input.EditorStyles {
 	return input.EditorStyles{
 		BlurredText: styleSubtle,
 		Counter:     styleSubtle,
 		Dirty:       styleDirty.Bold(true),
 		DimLabel:    styleSubtle,
-		FocusedText: styleOK,
-		Header:      styleHeading.Bold(true),
+		FocusedText: StyleOK,
+		Header:      StyleHeading.Bold(true),
 		HelpKey:     styleHelpKeyDim,
 		HelpText:    styleSubtle,
-		Label:       styleLabel.Bold(true),
+		Label:       StyleLabel.Bold(true),
 	}
 }

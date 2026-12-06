@@ -16,12 +16,13 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
 func TestDiffSelectionScrollsBeyondViewportAndCopies(t *testing.T) {
 	m := diffTestModel(testReviewPullRequest())
-	m.p = m.p.withGraphemeWidth()
+	m.p = m.p.WithGraphemeWidth()
 	lines := make([]string, 32)
 	for i := range lines {
 		lines[i] = fmt.Sprintf("+line %02d", i)
@@ -54,9 +55,9 @@ func TestReviewSelectionBackground(t *testing.T) {
 		{"light", true, "#ddeaf9"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			previous := paletteIsLight
-			initPalette(tc.light)
-			t.Cleanup(func() { initPalette(previous) })
+			previous := render.PaletteIsLight
+			render.InitPalette(tc.light)
+			t.Cleanup(func() { render.InitPalette(previous) })
 			m := diffTestModel(testReviewPullRequest())
 			m.diff = "+selected text"
 			h := newTUIHarness(t, m)

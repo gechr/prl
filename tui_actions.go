@@ -17,6 +17,7 @@ import (
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/plugin"
+	"github.com/gechr/prl/internal/render"
 	"github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 )
@@ -1564,13 +1565,13 @@ func renderBatchFailurePrompt(msg batchActionMsg) string {
 	var sections []string
 	switch {
 	case len(msg.failures) > 0:
-		title := styleDanger.Bold(true).Render(msg.action.Verb() + " failed:")
+		title := render.StyleDanger.Bold(true).Render(msg.action.Verb() + " failed:")
 		sections = append(sections, renderBatchResults(title, msg.failures))
 	case msg.failed > 0:
 		sections = append(sections, "Some batch actions failed.")
 	}
 	if len(msg.warnings) > 0 {
-		title := styleWarning.Bold(true).Render("Branches kept:")
+		title := render.StyleWarning.Bold(true).Render("Branches kept:")
 		sections = append(sections, renderBatchResults(title, msg.warnings))
 	}
 	return strings.Join(sections, constant.Newline+constant.Newline)
@@ -1584,7 +1585,7 @@ func renderBatchResults(title string, results []batchResult) string {
 	for i := range limit {
 		result := results[i]
 		if result.ref != "" {
-			ref := styleRef.Bold(true).Render(result.ref)
+			ref := render.StyleRef.Bold(true).Render(result.ref)
 			if result.url != "" {
 				ref = ansi.Force().Hyperlink(result.url, ref)
 			}

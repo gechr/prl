@@ -1,4 +1,4 @@
-package main
+package render //nolint:testpackage // exercises unexported internals
 
 import (
 	"fmt"
@@ -131,10 +131,10 @@ func TestCommonOwner(t *testing.T) {
 
 func TestShouldStripGroupRepoOwner(t *testing.T) {
 	prs := groupTestPRs()
-	require.True(t, shouldStripGroupRepoOwner(prs, nil))
-	require.True(t, shouldStripGroupRepoOwner(prs, []string{"acme"}))
-	require.False(t, shouldStripGroupRepoOwner(prs, []string{"acme", "other"}))
-	require.True(t, shouldStripGroupRepoOwner(prs, []string{"acme", "!other"}))
+	require.True(t, ShouldStripGroupRepoOwner(prs, nil))
+	require.True(t, ShouldStripGroupRepoOwner(prs, []string{"acme"}))
+	require.False(t, ShouldStripGroupRepoOwner(prs, []string{"acme", "other"}))
+	require.True(t, ShouldStripGroupRepoOwner(prs, []string{"acme", "!other"}))
 }
 
 func TestGroupValues_MissingAuthorAndOwner(t *testing.T) {
@@ -301,7 +301,7 @@ func TestGroupNodeLabel_HyperlinksNestedSearch(t *testing.T) {
 	want := xansi.Force().Hyperlink(
 		wantURL,
 		styleGroupName(constant.ValueMerged, colorMerged),
-	) + " " + styleDim.Render("(1)")
+	) + " " + StyleDim.Render("(1)")
 	require.Equal(
 		t,
 		want,
@@ -355,7 +355,7 @@ func TestGroupNodeLabel_TopLevelHeaderDoesNotConsumeEntityColor(t *testing.T) {
 }
 
 func TestRenderGroup_Text(t *testing.T) {
-	out, err := renderGroup(
+	out, err := Group(
 		groupTestPRs(),
 		[]cli.GroupKey{cli.GroupAuthor},
 		false,
@@ -382,7 +382,7 @@ func TestRenderGroup_ResolvesAuthorNames(t *testing.T) {
 			"bob":   "Bob Person",
 		},
 	}
-	out, err := renderGroup(
+	out, err := Group(
 		groupTestPRs(),
 		[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor},
 		false,
@@ -410,7 +410,7 @@ func TestRenderGroup_JSONResolvesAuthorNames(t *testing.T) {
 	resolver := &author.Resolver{
 		Names: map[string]string{"alice": "Alice Example"},
 	}
-	out, err := renderGroup(
+	out, err := Group(
 		groupTestPRs(),
 		[]cli.GroupKey{cli.GroupAuthor},
 		true,
@@ -535,7 +535,7 @@ func TestRenderGroup_GridFillsWidth(t *testing.T) {
 			prs = append(prs, github.PullRequest{Author: github.Author{Login: a.login}})
 		}
 	}
-	out, err := renderGroup(
+	out, err := Group(
 		prs,
 		[]cli.GroupKey{cli.GroupAuthor},
 		false,
@@ -566,7 +566,7 @@ func TestRenderGroup_FitsHeightStacks(t *testing.T) {
 			prs = append(prs, github.PullRequest{Author: github.Author{Login: a.login}})
 		}
 	}
-	out, err := renderGroup(
+	out, err := Group(
 		prs,
 		[]cli.GroupKey{cli.GroupAuthor},
 		false,
@@ -599,7 +599,7 @@ func TestRenderGroup_NoWidthStacks(t *testing.T) {
 			prs = append(prs, github.PullRequest{Author: github.Author{Login: a.login}})
 		}
 	}
-	out, err := renderGroup(
+	out, err := Group(
 		prs,
 		[]cli.GroupKey{cli.GroupAuthor},
 		false,
@@ -622,7 +622,7 @@ func TestRenderGroup_NoWidthStacks(t *testing.T) {
 }
 
 func TestRenderGroup_TextNested(t *testing.T) {
-	out, err := renderGroup(
+	out, err := Group(
 		groupTestPRs(),
 		[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor},
 		false,
@@ -649,7 +649,7 @@ func TestRenderGroup_TextNested(t *testing.T) {
 func TestRenderGroup_NestedGrid(t *testing.T) {
 	// With a known width, nested group blocks flow into side-by-side columns
 	// instead of one long stack.
-	out, err := renderGroup(
+	out, err := Group(
 		groupTestPRs(),
 		[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor},
 		false,
@@ -671,7 +671,7 @@ func TestRenderGroup_NestedGrid(t *testing.T) {
 }
 
 func TestRenderGroup_JSON(t *testing.T) {
-	out, err := renderGroup(
+	out, err := Group(
 		groupTestPRs(),
 		[]cli.GroupKey{cli.GroupState},
 		true,
@@ -700,7 +700,7 @@ func TestRenderGroup_JSON(t *testing.T) {
 }
 
 func TestRenderGroup_Empty(t *testing.T) {
-	out, err := renderGroup(
+	out, err := Group(
 		nil,
 		[]cli.GroupKey{cli.GroupAuthor},
 		false,

@@ -1,4 +1,4 @@
-package main
+package render
 
 import (
 	"fmt"
@@ -18,12 +18,30 @@ import (
 	xterminal "github.com/gechr/x/terminal"
 )
 
-// Estimated column widths for layout decisions (compact mode, column hiding).
+// DotSeparator separates inline display values.
+const DotSeparator = " · "
+
+// ValueEllipsis is the Unicode ellipsis character (U+2026).
+const ValueEllipsis = "…"
+
+// Defaults.
+const (
+	maxTitleLen = 100
+)
+
+// Layout: terminal width thresholds and column width estimates.
+const (
+	compactTimeThreshold = 120 // use compact time format below this terminal width
+	ColumnGap            = 2   // spaces between columns (matches internal/table defaultColumnPadding)
+)
+
+// ColumnWidthEstimate holds estimated column widths for layout decisions
+// (compact mode, column hiding).
 // These are rough estimates - actual truncation is handled by the grid's flex
 // column support, which uses real measured widths.
 //
 //nolint:mnd // width estimates are inherently magic numbers
-var columnWidthEstimate = map[string]int{
+var ColumnWidthEstimate = map[string]int{
 	constant.ColIndex: 3, constant.ColIdx: 3, constant.ColI: 3,
 	constant.ColRef: 20, constant.ValueRepo: 15, constant.ColOwner: 25,
 	constant.ColNumber: 5, constant.ColAuthor: 12, constant.ColState: 6, constant.ColLabels: 15,
@@ -40,8 +58,8 @@ var columnWidthEstimateCompact = map[string]int{
 // Optional columns in the order they disappear as the terminal narrows.
 var collapsibleColumns = []string{constant.ValueCreated, constant.ValueUpdated, constant.ColTitle}
 
-// tableLayout holds width-aware rendering decisions.
-type tableLayout struct {
+// TableLayout holds width-aware rendering decisions.
+type TableLayout struct {
 	compact bool            // use compact time format
 	hidden  map[string]bool // columns to hide due to narrow terminal
 }
@@ -53,13 +71,13 @@ type (
 )
 
 // NewTableRenderer creates a table renderer for pull request row models.
-func (p *prl) NewTableRenderer(
+func (p *Renderer) NewTableRenderer(
 	cli *cli.CLI, tty bool, opts ...table.Option,
 ) *table.Renderer[PRRowModel] {
-	return p.newTableRenderer(cli, tty, xterminal.Width(os.Stdout), opts...)
+	return p.NewTableRendererWidth(cli, tty, xterminal.Width(os.Stdout), opts...)
 }
 
-func (p *prl) newTableRenderer(
+func (p *Renderer) NewTableRendererWidth(
 	cli *cli.CLI, tty bool, termWidth int, opts ...table.Option,
 ) *table.Renderer[PRRowModel] {
 	ansiOpts := []ansi.Option{ansi.WithTerminal(tty)}
@@ -69,7 +87,7 @@ func (p *prl) newTableRenderer(
 	ctx := table.NewRenderContext(p, ansi.New(ansiOpts...))
 	columns := resolveColumns(cli)
 	layout := computeLayout(termWidth, columns)
-	defs := p.allColumnDefs(layout)
+	defs := p.AllColumnDefs(layout)
 
 	var showIndex bool
 	var cols []Column
@@ -98,7 +116,7 @@ func (p *prl) newTableRenderer(
 	}
 
 	renderOpts := []table.Option{
-		table.WithGridOptions(table.WithWidthMethod(p.widthMethod())),
+		table.WithGridOptions(table.WithWidthMethod(p.WidthMethod())),
 		// prl default: newest at top -> clib reverse=true.
 		// --reverse flag means oldest at top -> clib reverse=false.
 		// Non-TTY / interactive multi-select: always newest at top.
@@ -111,10 +129,10 @@ func (p *prl) newTableRenderer(
 	return table.NewRenderer[PRRowModel](cols, ctx, renderOpts...)
 }
 
-// allColumnDefs returns all available column definitions.
+// AllColumnDefs returns all available column definitions.
 // Columns render from PRRowModel; enrichment (author resolution, ref text,
-// merge reason) is pre-computed in buildPRRowModels.
-func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
+// merge reason) is pre-computed in BuildPRRowModels.
+func (p *Renderer) AllColumnDefs(layout TableLayout) map[string]Column {
 	return map[string]Column{
 		constant.ColIndex: {Name: constant.ColIndex, Header: "", Render: nil},
 		constant.ColIdx:   {Name: constant.ColIndex, Header: "", Render: nil},
@@ -180,10 +198,10 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 			Header: "TITLE",
 			Flex:   true,
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
-				title := truncateTitle(row.Title)
+				title := TruncateTitle(row.Title)
 				if ctx.Ansi.Terminal() {
-					displayTitle := p.displayText(title)
-					if rendered := p.theme.RenderMarkdown(displayTitle); rendered != "" {
+					displayTitle := p.DisplayText(title)
+					if rendered := p.Theme.RenderMarkdown(displayTitle); rendered != "" {
 						return table.StyledCell(rendered, title)
 					}
 					return table.StyledCell(displayTitle, title)
@@ -206,7 +224,7 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 				if !ctx.Ansi.Terminal() {
 					return table.TextCell(am.Display)
 				}
-				style := p.authorStyle(am)
+				style := p.AuthorStyle(am)
 				display := ctx.Ansi.Hyperlink(am.URL, style.Render(am.Display))
 				return table.StyledCell(display, am.Display)
 			},
@@ -222,7 +240,7 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 			Name:   constant.ValueCreated,
 			Header: "CREATED",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
-				text := p.renderTimeAgo(row.CreatedAt, layout.compact, ctx.Ansi.Terminal())
+				text := p.RenderTimeAgo(row.CreatedAt, layout.compact, ctx.Ansi.Terminal())
 				return table.TimeCell(text, row.CreatedAt)
 			},
 		},
@@ -230,7 +248,7 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 			Name:   constant.ValueUpdated,
 			Header: "UPDATED",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
-				text := p.renderTimeAgo(row.UpdatedAt, layout.compact, ctx.Ansi.Terminal())
+				text := p.RenderTimeAgo(row.UpdatedAt, layout.compact, ctx.Ansi.Terminal())
 				return table.TimeCell(text, row.UpdatedAt)
 			},
 		},
@@ -244,33 +262,33 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 	}
 }
 
-func (p *prl) renderTimeAgo(stamp time.Time, compact, tty bool) string {
+func (p *Renderer) RenderTimeAgo(stamp time.Time, compact, tty bool) string {
 	if compact {
-		return p.theme.RenderTimeAgoCompact(stamp, tty)
+		return p.Theme.RenderTimeAgoCompact(stamp, tty)
 	}
-	return p.theme.RenderTimeAgo(stamp, tty)
+	return p.Theme.RenderTimeAgo(stamp, tty)
 }
 
-// widthMethod returns the display-width measurement that matches how the
+// WidthMethod returns the display-width measurement that matches how the
 // terminal draws text.
-func (p *prl) widthMethod() ansi.Method {
-	if p.grapheme {
+func (p *Renderer) WidthMethod() ansi.Method {
+	if p.Grapheme {
 		return ansi.GraphemeWidth
 	}
 	return ansi.WcWidth
 }
 
-// displayText prepares text for display, compensating for variation-selector
+// DisplayText prepares text for display, compensating for variation-selector
 // sequences only where the measurement calls for it.
-func (p *prl) displayText(text string) string {
-	if p.grapheme {
+func (p *Renderer) DisplayText(text string) string {
+	if p.Grapheme {
 		return text
 	}
 	return normalizeTUIDisplayText(text)
 }
 
-// defaultColumns returns the default column names for standard mode.
-func defaultColumns() []string {
+// DefaultColumns returns the default column names for standard mode.
+func DefaultColumns() []string {
 	return []string{
 		constant.ColIndex,
 		constant.ColTitle,
@@ -292,10 +310,10 @@ func defaultColumnsWithAuthor() []string {
 	}
 }
 
-// truncateTitle truncates a title to maxTitleLen runes, appending an ellipsis if needed.
-func truncateTitle(title string) string {
+// TruncateTitle truncates a title to maxTitleLen runes, appending an ellipsis if needed.
+func TruncateTitle(title string) string {
 	if runes := []rune(title); len(runes) > maxTitleLen {
-		return string(runes[:maxTitleLen-1]) + valueEllipsis
+		return string(runes[:maxTitleLen-1]) + ValueEllipsis
 	}
 	return title
 }
@@ -310,43 +328,43 @@ func normalizeTUIDisplayText(text string) string {
 	return strings.ReplaceAll(text, "\ufe0f ", "\ufe0f  ")
 }
 
-func compactTimeAtWidth(width int) bool {
+func CompactTimeAtWidth(width int) bool {
 	return width > 0 && width < compactTimeThreshold
 }
 
-func computeLayout(termWidth int, columns []string) tableLayout {
+func computeLayout(termWidth int, columns []string) TableLayout {
 	if termWidth <= 0 {
-		return tableLayout{}
+		return TableLayout{}
 	}
-	compact := compactTimeAtWidth(termWidth) && hasTimeColumns(columns)
+	compact := CompactTimeAtWidth(termWidth) && HasTimeColumns(columns)
 	tracks := make([]flex.Track, len(columns))
 	for i, name := range columns {
-		tracks[i] = flex.Fixed(estimatedColumnWidth(name, compact))
+		tracks[i] = flex.Fixed(EstimatedColumnWidth(name, compact))
 		// Zero keeps unlisted columns visible.
 		tracks[i].Collapse = slices.Index(collapsibleColumns, name) + 1
 	}
 
 	// The shared table renderer measures the visible cells and truncates the title.
 	hidden := make(map[string]bool)
-	for i, size := range flex.Split(nil, termWidth, columnGap, tracks, flex.ShrinkByBasis) {
+	for i, size := range flex.Split(nil, termWidth, ColumnGap, tracks, flex.ShrinkByBasis) {
 		if size == flex.Collapsed {
 			hidden[columns[i]] = true
 		}
 	}
-	return tableLayout{compact: compact, hidden: hidden}
+	return TableLayout{compact: compact, hidden: hidden}
 }
 
-func estimatedColumnWidth(name string, compact bool) int {
+func EstimatedColumnWidth(name string, compact bool) int {
 	if compact {
 		if width, ok := columnWidthEstimateCompact[name]; ok {
 			return width
 		}
 	}
-	return columnWidthEstimate[name]
+	return ColumnWidthEstimate[name]
 }
 
-// hasTimeColumns returns true if any time column (created, updated) is present.
-func hasTimeColumns(columns []string) bool {
+// HasTimeColumns returns true if any time column (created, updated) is present.
+func HasTimeColumns(columns []string) bool {
 	for _, col := range columns {
 		if col == constant.ValueCreated || col == constant.ValueUpdated {
 			return true
@@ -355,8 +373,8 @@ func hasTimeColumns(columns []string) bool {
 	return false
 }
 
-// singleOwner returns the owner name if exactly one positive owner is specified, otherwise "".
-func singleOwner(values []string) string {
+// SingleOwner returns the owner name if exactly one positive owner is specified, otherwise "".
+func SingleOwner(values []string) string {
 	positive, _ := cli.SplitNegated(search.FilterAllValue(values))
 	if len(positive) == 1 {
 		return positive[0]
@@ -372,5 +390,5 @@ func resolveColumns(cli *cli.CLI) []string {
 	if search.ShouldShowAuthor(cli) {
 		return defaultColumnsWithAuthor()
 	}
-	return defaultColumns()
+	return DefaultColumns()
 }

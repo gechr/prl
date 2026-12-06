@@ -1,6 +1,9 @@
 package main
 
-import "github.com/gechr/prl/internal/github"
+import (
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/render"
+)
 
 // confirmedPRList retains search order for disk snapshots and addresses individual updates by key.
 // Optimistic approvals are applied only when projecting these values into display rows.
@@ -9,7 +12,7 @@ type confirmedPRList struct {
 	index map[github.PRKey]int
 }
 
-func newConfirmedPRList(items []PRRowModel) confirmedPRList {
+func newConfirmedPRList(items []render.PRRowModel) confirmedPRList {
 	list := confirmedPRList{prs: prItems(items), index: make(map[github.PRKey]int, len(items))}
 	for i, pr := range list.prs {
 		list.index[github.MakePRKey(pr)] = i
@@ -25,7 +28,7 @@ func (l confirmedPRList) get(key github.PRKey) *github.PullRequest {
 	return &l.prs[i]
 }
 
-func (m *tuiModel) replaceListItems(items []PRRowModel) {
+func (m *tuiModel) replaceListItems(items []render.PRRowModel) {
 	m.contentRevision++
 	m.items = items
 	m.confirmed = newConfirmedPRList(items)
@@ -44,7 +47,7 @@ func (m *tuiModel) projectPR(key github.PRKey) {
 		pr.ViewerApproved = !pending.remove
 		pr.ViewerApprovalLoaded = true
 	}
-	display.setPR(pr)
+	display.SetPR(pr)
 	item := *display
 	if idx := m.resolveIndex(key, -1); idx >= 0 {
 		row := &m.rows[idx].Item

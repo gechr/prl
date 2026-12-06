@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,9 +46,9 @@ func TestOptionsOverlayClickSelectsEveryChoice(t *testing.T) {
 func TestFilterChoiceHover(t *testing.T) {
 	for _, light := range []bool{false, true} {
 		t.Run("light="+strconv.FormatBool(light), func(t *testing.T) {
-			previous := paletteIsLight
-			initPalette(light)
-			t.Cleanup(func() { initPalette(previous) })
+			previous := render.PaletteIsLight
+			render.InitPalette(light)
+			t.Cleanup(func() { render.InitPalette(previous) })
 			h := newTUIHarness(t, filterClickTestModel())
 			for _, target := range []struct {
 				row   filterRow
@@ -59,7 +60,7 @@ func TestFilterChoiceHover(t *testing.T) {
 				base, outside := cellStyle(h, first), cellStyle(h, gap)
 				last.Hover()
 				waitCellStyle(t, h, first, func(s reel.CellStyle) bool { return s.Bg != base.Bg })
-				requireScreenColor(t, cellStyle(h, last).Bg, colorSelectionBG)
+				requireScreenColor(t, cellStyle(h, last).Bg, render.ColorSelectionBG)
 				require.Equal(t, base.Fg, cellStyle(h, first).Fg)
 				require.Equal(t, base.Attrs, cellStyle(h, first).Attrs)
 				require.Equal(t, outside, cellStyle(h, gap))

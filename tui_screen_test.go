@@ -46,7 +46,7 @@ func TestFilterFieldKeepsWideGraphemesAndEndCaret(t *testing.T) {
 		m.filterInput.Prompt = ""
 		count := 8
 		if grapheme {
-			m.p = m.p.withGraphemeWidth()
+			m.p = m.p.WithGraphemeWidth()
 			m.screen.resetRoot(m.reviewWidthMethod())
 			count = 4
 		}

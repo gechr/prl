@@ -1,4 +1,4 @@
-package main
+package render
 
 import (
 	"os"
@@ -6,7 +6,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 )
 
-var iconsUnicode = iconSet{
+var IconsUnicode = IconSet{
 	Approved:          "✅",
 	Rejected:          "❌",
 	Dismissed:         "🥀",
@@ -39,7 +39,7 @@ var iconsUnicode = iconSet{
 	StatusUnknown:     "",
 }
 
-var iconsNerd = iconSet{
+var IconsNerd = IconSet{
 	Approved:          "\u2714",
 	Rejected:          "\u2718",
 	Dismissed:         "\uf468", // nf-oct-circle_slash
@@ -72,9 +72,9 @@ var iconsNerd = iconSet{
 	StatusUnknown:     "\uf420", // nf-oct-question
 }
 
-var activeIcons = iconsUnicode
+var ActiveIcons = IconsUnicode
 
-type iconSet struct {
+type IconSet struct {
 	Approved          string
 	Rejected          string
 	Dismissed         string
@@ -107,7 +107,7 @@ type iconSet struct {
 	StatusUnknown     string
 }
 
-func resolveIconMode(m config.IconMode) config.IconMode {
+func ResolveIconMode(m config.IconMode) config.IconMode {
 	switch m {
 	case config.IconAuto:
 		if os.Getenv("NERD_FONTS") != "" {
@@ -121,19 +121,19 @@ func resolveIconMode(m config.IconMode) config.IconMode {
 	}
 }
 
-func useIcons(icons iconSet) {
-	activeIcons = icons
+func UseIcons(icons IconSet) {
+	ActiveIcons = icons
 }
 
-func iconsFor(mode config.IconMode) iconSet {
+func IconsFor(mode config.IconMode) IconSet {
 	switch mode {
 	case config.IconAuto:
-		return iconsFor(resolveIconMode(mode))
+		return IconsFor(ResolveIconMode(mode))
 	case config.IconUnicode:
-		return iconsUnicode
+		return IconsUnicode
 	case config.IconNerd:
-		return iconsNerd
+		return IconsNerd
 	default:
-		return iconsUnicode
+		return IconsUnicode
 	}
 }

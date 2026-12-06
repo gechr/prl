@@ -14,6 +14,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/render"
 	"github.com/gechr/x/ansi"
 )
 
@@ -260,14 +261,14 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 func (m tuiModel) statusToastPanel(box lg.Style, content bloom.Child, pending bool) bloom.BoxNode {
 	panel := bloom.Box(box, content)
 	if pending && m.toastBorder != nil && box.GetVerticalFrameSize() > 0 {
-		chase := fx.Chase{From: colorAccent, To: colorToastHighlight}
+		chase := fx.Chase{From: render.ColorAccent, To: render.ColorToastHighlight}
 		panel = panel.BorderFx(m.toastBorder.Float(), chase)
 	}
 	return panel
 }
 
 func toastSubject(subject, url string) string {
-	text := styleRef.Render(subject)
+	text := render.StyleRef.Render(subject)
 	if url != "" {
 		text = ansi.Force().Hyperlink(url, text)
 	}

@@ -11,11 +11,12 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/render"
 )
 
 // helpPrinter returns a Kong HelpPrinter that renders colored help output.
-func (p *prl) helpPrinter(cfg *config.Config) kong.HelpPrinter {
-	renderer := help.NewRenderer(p.theme)
+func helpPrinter(p *render.Renderer, cfg *config.Config) kong.HelpPrinter {
+	renderer := help.NewRenderer(p.Theme)
 
 	defaultAuthor := cli.FormatCSV(cfg.Default.Authors)
 	if defaultAuthor == "" {
@@ -24,7 +25,7 @@ func (p *prl) helpPrinter(cfg *config.Config) kong.HelpPrinter {
 
 	defaultCols := cli.FormatCSV(cfg.Default.Columns)
 	if defaultCols == "" {
-		defaultCols = cli.FormatCSV(defaultColumns())
+		defaultCols = cli.FormatCSV(render.DefaultColumns())
 	}
 
 	return clib.HelpPrinterFunc(renderer,
@@ -36,12 +37,12 @@ func (p *prl) helpPrinter(cfg *config.Config) kong.HelpPrinter {
 		help.WithHelpFlags("Print short help", "Print long help with examples"),
 		help.WithLongHelp(os.Args,
 			buildExamplesSection(),
-			p.buildConfigurationSection(cfg),
+			buildConfigurationSection(p, cfg),
 		),
 	)
 }
 
-func (p *prl) buildConfigurationSection(cfg *config.Config) help.Section {
+func buildConfigurationSection(p *render.Renderer, cfg *config.Config) help.Section {
 	pluginName := cfg.Plugin
 	if pluginName == "" {
 		pluginName = "(auto-discover prl-plugin-* on PATH)"
@@ -51,9 +52,9 @@ func (p *prl) buildConfigurationSection(cfg *config.Config) help.Section {
 		Title: "Configuration",
 		Content: []help.Content{
 			help.Text("  " +
-				p.theme.Magenta.Bold(true).Render("plugin") +
+				p.Theme.Magenta.Bold(true).Render("plugin") +
 				"  External binary for completions and resolution" +
-				p.theme.DimDefault(pluginName)),
+				p.Theme.DimDefault(pluginName)),
 			help.Text("  A plugin binary enables smart filtering:"),
 			help.FlagGroup{
 				{

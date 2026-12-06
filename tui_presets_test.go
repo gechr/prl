@@ -20,6 +20,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -211,7 +212,7 @@ func TestPresetControlsHoverAndCaretClicks(t *testing.T) {
 			base := cellStyle(h, caret)
 			caret.Hover()
 			waitCellStyle(t, h, caret, func(s reel.CellStyle) bool { return s.Bg != base.Bg })
-			requireScreenColor(t, cellStyle(h, caret).Bg, colorSelectionBG)
+			requireScreenColor(t, cellStyle(h, caret).Bg, render.ColorSelectionBG)
 			h.KeyDown()
 			waitCellStyle(t, h, caret, func(s reel.CellStyle) bool { return s == base })
 			caret.Hover()
@@ -262,7 +263,7 @@ func TestPresetHitsFollowWideLabels(t *testing.T) {
 	for _, grapheme := range []bool{false, true} {
 		m := listTUIModel(prtest.PR(1))
 		if grapheme {
-			m.p = m.p.withGraphemeWidth()
+			m.p = m.p.WithGraphemeWidth()
 		}
 		m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{{Name: name, MaxAge: "1h"}}
 		m.cli.TimePreset = name
@@ -328,7 +329,7 @@ func TestPresetMenuRowFitsAndKeepsClickablePadding(t *testing.T) {
 	for _, grapheme := range []bool{false, true} {
 		m := listTUIModel(prtest.PR(1))
 		if grapheme {
-			m.p = m.p.withGraphemeWidth()
+			m.p = m.p.WithGraphemeWidth()
 		}
 		m.width, m.height = 19, 48
 		name := strings.Repeat("\u2600\ufe0f\u754c", 6)
@@ -353,7 +354,7 @@ func TestPresetMenuRowFitsAndKeepsClickablePadding(t *testing.T) {
 		}
 		line := ansi.Strip(strings.Split(view, constant.Newline)[first+1])
 		width := right - left - 1
-		want := method.Truncate("  "+name, width, valueEllipsis)
+		want := method.Truncate("  "+name, width, render.ValueEllipsis)
 		require.Equal(t, "│ "+want+strings.Repeat(" ", width-method.StringWidth(want))+" │", line)
 	}
 }
@@ -390,7 +391,7 @@ func TestPresetMenuHoverHighlightsWithoutSelecting(t *testing.T) {
 			before := cellStyle(h, option)
 			option.Hover()
 			waitCellStyle(t, h, option, func(s reel.CellStyle) bool { return s.Bg != before.Bg })
-			requireScreenColor(t, cellStyle(h, option).Bg, colorSelectionBG)
+			requireScreenColor(t, cellStyle(h, option).Bg, render.ColorSelectionBG)
 			h.Assert("✓ " + tc.control).
 				KeyEsc().
 				WaitNot("✓ " + tc.control).
@@ -460,7 +461,7 @@ func TestFilterTagsHoverAndClickOpenOptions(t *testing.T) {
 	base := cellStyle(h, tag)
 	tag.Hover()
 	waitCellStyle(t, h, tag, func(s reel.CellStyle) bool { return s.Bg != base.Bg })
-	requireScreenColor(t, cellStyle(h, tag).Bg, colorSelectionBG)
+	requireScreenColor(t, cellStyle(h, tag).Bg, render.ColorSelectionBG)
 	tag.Offset(len("state:closed")-1, 0).LeftClick().Wait("enter apply")
 	dimmed := cellStyle(h, tag)
 	require.Equal(t, base.Bg, dimmed.Bg)
@@ -471,8 +472,8 @@ func TestFilterTagsHoverAndClickOpenOptions(t *testing.T) {
 func TestRowHoverHighlightsWithoutMovingCursor(t *testing.T) {
 	for _, light := range []bool{false, true} {
 		t.Run(fmt.Sprint(light), func(t *testing.T) {
-			initPalette(light)
-			t.Cleanup(func() { initPalette(false) })
+			render.InitPalette(light)
+			t.Cleanup(func() { render.InitPalette(false) })
 			h := newTUIHarness(t, numberedListTestModel(3))
 			cursor := h.Locate(reel.Contains("❯ 1"))
 			row := h.Locate(reel.Contains("  2  ")).Offset(2, 0)
@@ -484,7 +485,7 @@ func TestRowHoverHighlightsWithoutMovingCursor(t *testing.T) {
 				row,
 				func(s reel.CellStyle) bool { return s.Bg != base.Bg && s.Bg != cursorStyle.Bg },
 			)
-			requireScreenColor(t, cellStyle(h, row).Bg, colorSelectionBG)
+			requireScreenColor(t, cellStyle(h, row).Bg, render.ColorSelectionBG)
 			h.Assert("❯ 1")
 			h.Locate(reel.Contains("All PRs ▾")).Hover()
 			waitCellStyle(t, h, row, func(s reel.CellStyle) bool { return s == base })
@@ -511,7 +512,7 @@ func TestRowHoverPreservesWideTextAndLinks(t *testing.T) {
 			m := numberedListTestModel(count)
 			m.width, m.height = 50, 25
 			if grapheme {
-				m.p = m.p.withGraphemeWidth()
+				m.p = m.p.WithGraphemeWidth()
 			}
 			m.rows[1].Display = ansi.SetHyperlink("https://example.org/change") +
 				strings.Repeat("\u2600\ufe0f", 21) + " trailing text close to the edge" +
@@ -537,7 +538,7 @@ func TestRowHoverPreservesWideTextAndLinks(t *testing.T) {
 
 func TestJoinedEmojiRowsFillTheirHighlight(t *testing.T) {
 	m := numberedListTestModel(40)
-	m.p = m.p.withGraphemeWidth()
+	m.p = m.p.WithGraphemeWidth()
 	m.width, m.height = 50, 25
 	m.rows[0].Display, m.rows[1].Display = "A 👨‍👩‍👧 change", "Another 👨‍👩‍👧 change"
 	m.ensureScreen()
@@ -560,7 +561,7 @@ func TestListRowEllipsisUsesTerminalCells(t *testing.T) {
 		m := numberedListTestModel(40)
 		m.width, m.height = 50, 25
 		if grapheme {
-			m.p = m.p.withGraphemeWidth()
+			m.p = m.p.WithGraphemeWidth()
 		}
 		m.ensureScreen()
 		m.View()
@@ -571,7 +572,7 @@ func TestListRowEllipsisUsesTerminalCells(t *testing.T) {
 			glyph    string
 			overflow int
 			last     string
-		}{{"☀️", 0, "Z"}, {"👨‍👩‍👧", 2, valueEllipsis}} {
+		}{{"☀️", 0, "Z"}, {"👨‍👩‍👧", 2, render.ValueEllipsis}} {
 			start := row.Min.X + m.listPrefixWidth()
 			fill := row.Max.X - start - method.StringWidth(tc.glyph+"Z") + tc.overflow
 			linked := ansi.SetHyperlink(link) + tc.glyph + "Z" + ansi.SetHyperlink("")
@@ -600,7 +601,7 @@ func TestListRowTruncatesAfterExpandingTabs(t *testing.T) {
 	row, ok := m.screen.root.Frame().Rect("pr-row/1")
 	require.True(t, ok)
 	for _, y := range []int{row.Min.Y - 1, row.Min.Y} {
-		require.Equal(t, valueEllipsis, cells.CellAt(row.Max.X-1, y).Content)
+		require.Equal(t, render.ValueEllipsis, cells.CellAt(row.Max.X-1, y).Content)
 	}
 }
 

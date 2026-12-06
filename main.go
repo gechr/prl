@@ -33,6 +33,7 @@ import (
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin"
+	"github.com/gechr/prl/internal/render"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 	"github.com/gechr/x/terminal"
@@ -49,7 +50,7 @@ var spinnerStyles = map[string]spinnerStyle{
 	},
 }
 
-var noResults = "\n  " + styleDraft.Bold(true).Render("[no results]")
+var noResults = "\n  " + render.StyleDraft.Bold(true).Render("[no results]")
 
 // command is the kong root: the flags plus the entry point.
 type command struct {
@@ -61,7 +62,7 @@ type command struct {
 // update check.
 func (r *command) Run(rt *conductor.Runtime) error {
 	c := &r.CLI
-	p := newPRL(c.Theme)
+	p := render.NewWithTheme(c.Theme)
 	if c.Version {
 		return run(c, rt, p)
 	}
@@ -107,7 +108,7 @@ func main() {
 		clog.Fatal().Err(err).Msg("Failed to load config")
 	}
 	mode, _ := config.ParseIconMode(cfg.Icons)
-	useIcons(iconsFor(resolveIconMode(mode)))
+	render.UseIcons(render.IconsFor(render.ResolveIconMode(mode)))
 
 	root := command{Config: cfg}
 	prog, err := kongcli.New(application, &root,
@@ -121,10 +122,10 @@ func main() {
 					mode, _ = ctx.FlagValue(step.Flag).(string)
 				}
 			}
-			return newPRL(mode).helpPrinter(cfg)(options, ctx)
+			return helpPrinter(render.NewWithTheme(mode), cfg)(options, ctx)
 		})),
 		kongcli.WithCompletionHandler(func(shell, kind string, _ []string) {
-			if completeErr := New().handleComplete(shell, kind, cfg); completeErr != nil {
+			if completeErr := handleComplete(render.New(), shell, kind, cfg); completeErr != nil {
 				clog.Error().Msg(completeErr.Error())
 			}
 		}),
@@ -161,7 +162,7 @@ func configureClog() {
 	clog.SetOmitEmpty(true)
 }
 
-func run(c *cli.CLI, rt *conductor.Runtime, prl *prl) error {
+func run(c *cli.CLI, rt *conductor.Runtime, prl *render.Renderer) error {
 	cfg, cli := c.Config, c
 
 	if cli.Version {
@@ -205,7 +206,7 @@ func run(c *cli.CLI, rt *conductor.Runtime, prl *prl) error {
 	cli.Normalize(cfg)
 
 	// When a single owner is active, Ref() omits the owner prefix for brevity.
-	github.RefSingleOwner = singleOwner(cli.Owner.Values)
+	github.RefSingleOwner = render.SingleOwner(cli.Owner.Values)
 
 	// Apply output mode overrides based on action flags
 	cli.ApplyOutputOverrides()
@@ -222,7 +223,7 @@ func run(c *cli.CLI, rt *conductor.Runtime, prl *prl) error {
 
 	// Dry run mode
 	if cli.Dry {
-		lipgloss.Println(prl.buildDryRunOutput(params, cli))
+		lipgloss.Println(buildDryRunOutput(prl, params, cli))
 		return nil
 	}
 
@@ -339,7 +340,7 @@ func withSpinner[T any](tty bool, s spinner, fn func(stop func()) T) T {
 // defaultSpinnerColors returns the default spinner colors for the active
 // background.
 func defaultSpinnerColors() []string {
-	if paletteIsLight {
+	if render.PaletteIsLight {
 		return config.DefaultSpinnerColorsLight
 	}
 	return config.DefaultSpinnerColorsDark
@@ -387,7 +388,7 @@ func watchRefreshBaseDelay(n int, override *time.Duration) time.Duration {
 
 // runWatch refreshes search membership periodically and updates streamed PRs by reference.
 func runWatch(
-	p *prl,
+	p *render.Renderer,
 	clients *github.Clients,
 	opts *cli.CLI,
 	cfg *config.Config,
@@ -664,7 +665,7 @@ func shouldDeferInitialWatchEnrichment(cli *cli.CLI, tty bool) bool {
 // buildOutput runs the search+filter+enrich+render pipeline and returns the
 // rendered output string, the PRs (for re-rendering on resize), and any error.
 func buildOutput(
-	p *prl,
+	p *render.Renderer,
 	clients *github.Clients,
 	cli *cli.CLI,
 	cfg *config.Config,
@@ -702,36 +703,36 @@ func groupCapSuffix(
 	if err != nil || total <= rawFetched {
 		return ""
 	}
-	return constant.Newline + constant.Newline + groupCapNotice(rawFetched, total, tty)
+	return constant.Newline + constant.Newline + render.GroupCapNotice(rawFetched, total, tty)
 }
 
 // renderOutput renders PRs in the requested output format.
 func renderOutput(
-	p *prl,
+	p *render.Renderer,
 	cli *cli.CLI,
 	cfg *config.Config,
 	tty bool,
 	prs []github.PullRequest,
 ) (string, error) {
-	p = p.forTerminal(tty)
+	p = p.ForTerminal(tty)
 	switch cli.OutputFormat() {
 	case config.OutputTable:
 		resolver := author.NewResolver(cfg)
-		ownerFilter := singleOwner(cli.Owner.Values)
-		models := buildPRRowModels(prs, ownerFilter, resolver)
+		ownerFilter := render.SingleOwner(cli.Owner.Values)
+		models := render.BuildPRRowModels(prs, ownerFilter, resolver)
 		renderer := p.NewTableRenderer(cli, tty)
 		output := renderer.Render(models).String()
 		return output, nil
 	case config.OutputURL:
-		return renderURLs(prs), nil
+		return render.URLs(prs), nil
 	case config.OutputBullet:
-		return renderBullets(prs), nil
+		return render.Bullets(prs), nil
 	case config.OutputJSON:
-		return renderJSON(prs)
+		return render.JSON(prs)
 	case config.OutputRepo:
-		return renderRepos(prs), nil
+		return render.Repos(prs), nil
 	default:
-		return renderURLs(prs), nil
+		return render.URLs(prs), nil
 	}
 }
 
@@ -739,7 +740,7 @@ func renderOutput(
 // to print (if any) separately from the error, so the caller can print it
 // after clearing the spinner.
 func runOnce(
-	prl *prl,
+	prl *render.Renderer,
 	clients *github.Clients,
 	cli *cli.CLI,
 	cfg *config.Config,
@@ -747,7 +748,7 @@ func runOnce(
 	params *search.Params,
 	stopSpinner func(),
 ) (string, error) {
-	prl = prl.forTerminal(tty)
+	prl = prl.ForTerminal(tty)
 
 	loader := search.Loader{REST: clients.REST, GraphQL: clients.GraphQL}
 	result, err := loader.Load(cli, params)
@@ -774,7 +775,7 @@ func runOnce(
 		if tty {
 			groupWidth, groupHeight = terminal.Size(os.Stdout)
 		}
-		out, gErr := renderGroup(
+		out, gErr := render.Group(
 			prs,
 			keys,
 			asJSON,
@@ -782,10 +783,10 @@ func runOnce(
 			prl.AssignEntityColor,
 			groupWidth,
 			groupHeight,
-			groupAuthorResolver(keys, cfg),
+			render.GroupAuthorResolver(keys, cfg),
 			params,
-			shouldStripGroupRepoOwner(prs, cli.Owner.Values),
-			prl.widthMethod(),
+			render.ShouldStripGroupRepoOwner(prs, cli.Owner.Values),
+			prl.WidthMethod(),
 		)
 		if gErr != nil {
 			return "", gErr
@@ -798,30 +799,30 @@ func runOnce(
 
 	// Render output
 	var output string
-	var rows []TableRow
+	var rows []render.TableRow
 
 	switch cli.OutputFormat() {
 	case config.OutputTable:
 		resolver := author.NewResolver(cfg)
-		ownerFilter := singleOwner(cli.Owner.Values)
-		models := buildPRRowModels(prs, ownerFilter, resolver)
+		ownerFilter := render.SingleOwner(cli.Owner.Values)
+		models := render.BuildPRRowModels(prs, ownerFilter, resolver)
 		renderer := prl.NewTableRenderer(cli, tty)
 		rt := renderer.Render(models)
 		output = rt.String()
 		rows = rt.Rows
 	case config.OutputURL:
-		output = renderURLs(prs)
+		output = render.URLs(prs)
 	case config.OutputBullet:
-		output = renderBullets(prs)
+		output = render.Bullets(prs)
 	case config.OutputJSON:
-		output, err = renderJSON(prs)
+		output, err = render.JSON(prs)
 		if err != nil {
 			return "", err
 		}
 	case config.OutputRepo:
-		output = renderRepos(prs)
+		output = render.Repos(prs)
 	default:
-		output = renderURLs(prs)
+		output = render.URLs(prs)
 	}
 
 	if output == "" {
@@ -891,7 +892,7 @@ func runInteractive(
 	cli *cli.CLI,
 	clients *github.Clients,
 	cfg *config.Config,
-	rows []TableRow,
+	rows []render.TableRow,
 ) error {
 	selected, err := interactiveSelect(rows, buildActionHeader(cli))
 	if errors.Is(err, pick.ErrCanceled) {

@@ -18,6 +18,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,11 +26,11 @@ func TestStackSortUsesOnlyTopPR(t *testing.T) {
 	for _, column := range []string{constant.ColTitle, constant.ColNumber, constant.ColAuthor, constant.ValueCreated, constant.ValueUpdated} {
 		for _, asc := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/ascending=%t", column, asc), func(t *testing.T) {
-				defs := testPRL.allColumnDefs(tableLayout{})
-				columns := []Column{defs[column]}
+				defs := testPRL.AllColumnDefs(render.TableLayout{})
+				columns := []render.Column{defs[column]}
 				renderer := newTestRenderer(columns, table.WithReverse(false))
-				rows := renderer.Render(buildPRRowModels(prtest.Stacked(), "", nil)).Rows
-				grouped := groupStackRows(rows, columns, column, asc)
+				rows := renderer.Render(render.BuildPRRowModels(prtest.Stacked(), "", nil)).Rows
+				grouped := render.GroupStackRows(rows, columns, column, asc)
 				want := []int{2, 99, 1, 10}
 				if !asc {
 					want = []int{10, 2, 99, 1}
@@ -43,14 +44,19 @@ func TestStackSortUsesOnlyTopPR(t *testing.T) {
 func TestStackDefaultOrderUsesTopPRPosition(t *testing.T) {
 	prs := prtest.Stacked()
 	rows := stackRows([]github.PullRequest{prs[0], prs[3], prs[2], prs[1]})
-	grouped := groupStackRows(rows, nil, "", false)
+	grouped := render.GroupStackRows(rows, nil, "", false)
 	require.Equal(t, []int{10, 2, 99, 1}, stackRowNumbers(grouped))
 	require.Equal(t, "repo · feature/layer… · 3 PRs onto main", grouped[1].Item.StackHeader)
 }
 
 func TestStackNativeIdentityHandlesMissingIntermediatePR(t *testing.T) {
 	prs := prtest.Stacked()
-	grouped := groupStackRows(stackRows([]github.PullRequest{prs[0], prs[2]}), nil, "", false)
+	grouped := render.GroupStackRows(
+		stackRows([]github.PullRequest{prs[0], prs[2]}),
+		nil,
+		"",
+		false,
+	)
 	require.Equal(t, []int{2, 1}, stackRowNumbers(grouped))
 	require.Equal(t, grouped[0].Item.StackKey, grouped[1].Item.StackKey)
 	require.Equal(t, "repo · feature/layer… · 2 PRs onto main", grouped[0].Item.StackHeader)
@@ -64,7 +70,7 @@ func TestStackLegacyBranchChain(t *testing.T) {
 			prs[i].BaseRefName = prs[i-1].HeadRefName
 		}
 	}
-	grouped := groupStackRows(stackRows(prs), nil, "", false)
+	grouped := render.GroupStackRows(stackRows(prs), nil, "", false)
 	require.Equal(t, []int{2, 99, 1}, stackRowNumbers(grouped))
 	require.NotEmpty(t, grouped[0].Item.StackKey)
 }
@@ -89,7 +95,7 @@ func TestStackLegacyRejectsAmbiguousOrUnrelatedBranches(t *testing.T) {
 			case "cycle":
 				prs[0].BaseRefName = prs[1].HeadRefName
 			}
-			groups := stackGroups(stackRows(prs))
+			groups := render.StackGroups(stackRows(prs))
 			require.Len(t, groups, 3)
 			for _, group := range groups {
 				require.Len(t, group, 1)
@@ -135,7 +141,7 @@ func TestStackIndexWidthFollowsRefresh(t *testing.T) {
 	for _, tc := range []struct {
 		count, width int
 	}{{26, 3}, {27, 4}, {1, 1}, {0, 1}} {
-		items := buildPRRowModels(prs[:tc.count], "", nil)
+		items := render.BuildPRRowModels(prs[:tc.count], "", nil)
 		m, _ = updateModel(t, m, refreshResultMsg{items: items})
 		require.Equal(t, tc.width, m.listIndexWidth(), "after refresh with %d entries", tc.count)
 	}
@@ -167,7 +173,7 @@ func TestStackClickFollowsDisplayedGroup(t *testing.T) {
 		Y:      body.Min.Y,
 		Button: tea.MouseLeft,
 	}
-	items := buildPRRowModels([]github.PullRequest{prs[2], prs[3], prs[0], prs[1]}, "", nil)
+	items := render.BuildPRRowModels([]github.PullRequest{prs[2], prs[3], prs[0], prs[1]}, "", nil)
 	m, _ = updateModel(t, m, refreshResultMsg{items: items})
 	other := m.listLines()[0].stackKey
 	require.NotEqual(t, first, other)
@@ -358,7 +364,7 @@ func TestStackRefreshRetainsFoldAndVisibleCursor(t *testing.T) {
 	newTop := prs[2]
 	newTop.Number, newTop.StackPosition = 100, 4
 	prs = append(prs, newTop)
-	items := buildPRRowModels(prs, "", nil)
+	items := render.BuildPRRowModels(prs, "", nil)
 	model, _ := m.Update(refreshResultMsg{items: items})
 	fresh, ok := model.(tuiModel)
 	require.True(t, ok)
@@ -386,13 +392,13 @@ func TestStackFilteringKeepsHeadersOutOfActions(t *testing.T) {
 }
 
 func TestStackHeaderStyleUsesTerminalColours(t *testing.T) {
-	t.Cleanup(func() { initPalette(false) })
+	t.Cleanup(func() { render.InitPalette(false) })
 	for _, light := range []bool{false, true} {
-		initPalette(light)
-		require.True(t, styleStackHeader.GetFaint())
-		require.False(t, styleStackHeader.GetItalic())
-		require.False(t, styleStackHeader.GetBold())
-		require.Equal(t, lg.NoColor{}, styleStackHeader.GetForeground())
+		render.InitPalette(light)
+		require.True(t, render.StyleStackHeader.GetFaint())
+		require.False(t, render.StyleStackHeader.GetItalic())
+		require.False(t, render.StyleStackHeader.GetBold())
+		require.Equal(t, lg.NoColor{}, render.StyleStackHeader.GetForeground())
 	}
 }
 
@@ -405,24 +411,24 @@ func TestStackLetterBeyond26Entries(t *testing.T) {
 }
 
 func TestStackGlyphsAdaptToThemeAndIconMode(t *testing.T) {
-	original := activeIcons
+	original := render.ActiveIcons
 	t.Cleanup(func() {
-		activeIcons = original
-		initPalette(false)
+		render.ActiveIcons = original
+		render.InitPalette(false)
 	})
 	for _, tc := range []struct {
-		icons     iconSet
+		icons     render.IconSet
 		expanded  string
 		collapsed string
 		sortUp    string
 		sortDown  string
 	}{
-		{iconsUnicode, "▾  ", "▸  ", "▲", "▼"},
-		{iconsNerd, "\uf47c  ", "\uf460  ", "\ueab7", "\ueab4"},
+		{render.IconsUnicode, "▾  ", "▸  ", "▲", "▼"},
+		{render.IconsNerd, "\uf47c  ", "\uf460  ", "\ueab7", "\ueab4"},
 	} {
-		useIcons(tc.icons)
+		render.UseIcons(tc.icons)
 		for _, light := range []bool{false, true} {
-			initPalette(light)
+			render.InitPalette(light)
 			m := newStackTestModel(t)
 			m.cursor = 3 // keep stack lines free of the cursor's background escapes
 			lines := m.listLines()
@@ -440,8 +446,8 @@ func TestStackGlyphsAdaptToThemeAndIconMode(t *testing.T) {
 					glyph = tc.sortUp
 				}
 				expected := m.p.RenderDim(" " + glyph)
-				if tc.icons == iconsNerd {
-					expected = styleStackArrow.Render(" " + glyph)
+				if tc.icons == render.IconsNerd {
+					expected = render.StyleStackArrow.Render(" " + glyph)
 				}
 				require.Regexp(t, regexp.QuoteMeta(expected), header)
 			}
@@ -455,18 +461,22 @@ func TestStackGlyphsAdaptToThemeAndIconMode(t *testing.T) {
 				}
 			}
 			treeX := m.listPrefixWidth() - stackTreeWidth
-			assertSpan(treeX, 1, styleStackArrow.Render(tc.expanded))
-			assertSpan(treeX+stackTreeWidth, 1, styleStackArrow.Faint(true).Render(lines[0].header))
-			for i, glyph := range []string{"├─ ", "├─ ", "╰─ "} {
-				assertSpan(treeX, i+2, m.p.theme.MarkdownText.Render(glyph))
-			}
-			m.toggleStack(m.rows[0].Item.StackKey)
-			screen = canvas.Parse(m.viewList().Content, method)
-			assertSpan(treeX, 1, styleHeading.Render(tc.collapsed))
+			assertSpan(treeX, 1, render.StyleStackArrow.Render(tc.expanded))
 			assertSpan(
 				treeX+stackTreeWidth,
 				1,
-				styleHeading.Faint(true).Italic(true).Render(lines[0].header),
+				render.StyleStackArrow.Faint(true).Render(lines[0].header),
+			)
+			for i, glyph := range []string{"├─ ", "├─ ", "╰─ "} {
+				assertSpan(treeX, i+2, m.p.Theme.MarkdownText.Render(glyph))
+			}
+			m.toggleStack(m.rows[0].Item.StackKey)
+			screen = canvas.Parse(m.viewList().Content, method)
+			assertSpan(treeX, 1, render.StyleHeading.Render(tc.collapsed))
+			assertSpan(
+				treeX+stackTreeWidth,
+				1,
+				render.StyleHeading.Faint(true).Italic(true).Render(lines[0].header),
 			)
 		}
 	}
@@ -507,11 +517,11 @@ func TestStackShiftMoveSkipsFoldedHeaderSelection(t *testing.T) {
 }
 
 func TestStackLabelPreservesUnicode(t *testing.T) {
-	rows := []TableRow{
-		{Item: PRRowModel{PR: github.PullRequest{HeadRefName: "feature/éclair"}}},
-		{Item: PRRowModel{PR: github.PullRequest{HeadRefName: "feature/être"}}},
+	rows := []render.TableRow{
+		{Item: render.PRRowModel{PR: github.PullRequest{HeadRefName: "feature/éclair"}}},
+		{Item: render.PRRowModel{PR: github.PullRequest{HeadRefName: "feature/être"}}},
 	}
-	require.Equal(t, "feature/être", stackLabel(rows))
+	require.Equal(t, "feature/être", render.StackLabel(rows))
 }
 
 func TestStackLabelMarksShortenedPrefixes(t *testing.T) {
@@ -530,25 +540,25 @@ func TestStackLabelMarksShortenedPrefixes(t *testing.T) {
 		{"one branch extends the other", []string{"feature/cache-more", "feature/cache"}, "feature/cache…"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows := make([]TableRow, len(tc.branches))
+			rows := make([]render.TableRow, len(tc.branches))
 			for i, branch := range tc.branches {
 				rows[i].Item.PR.HeadRefName = branch
 			}
-			require.Equal(t, tc.want, stackLabel(rows))
+			require.Equal(t, tc.want, render.StackLabel(rows))
 		})
 	}
 }
 
-func stackRows(prs []github.PullRequest) []TableRow {
-	models := buildPRRowModels(prs, "", nil)
-	rows := make([]TableRow, len(models))
+func stackRows(prs []github.PullRequest) []render.TableRow {
+	models := render.BuildPRRowModels(prs, "", nil)
+	rows := make([]render.TableRow, len(models))
 	for i, model := range models {
 		rows[i].Item = model
 	}
 	return rows
 }
 
-func stackRowNumbers(rows []TableRow) []int {
+func stackRowNumbers(rows []render.TableRow) []int {
 	result := make([]int, len(rows))
 	for i, row := range rows {
 		result[i] = row.Item.Number
@@ -560,7 +570,7 @@ func newStackTestModel(t *testing.T) tuiModel {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := tuiModel{
-		items: buildPRRowModels(prtest.Stacked(), "", nil),
+		items: render.BuildPRRowModels(prtest.Stacked(), "", nil),
 		p:     testPRL,
 		cli:   testCLI(),
 		cfg: &config.Config{

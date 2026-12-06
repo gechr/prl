@@ -18,6 +18,7 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 	"github.com/gechr/x/ansi"
 	"github.com/stretchr/testify/require"
 )
@@ -83,7 +84,7 @@ func TestTUIEventClearsConflictWithPollingOff(t *testing.T) {
 	m, attach := updateModel(
 		t,
 		m,
-		refreshResultMsg{items: buildPRRowModels([]github.PullRequest{pr}, "", nil)},
+		refreshResultMsg{items: render.BuildPRRowModels([]github.PullRequest{pr}, "", nil)},
 	)
 	require.Empty(t, m.eventStreams.Listeners)
 	require.NotNil(t, attach)
@@ -91,7 +92,7 @@ func TestTUIEventClearsConflictWithPollingOff(t *testing.T) {
 	require.Contains(t, m.eventStreams.Listeners, github.MakePRKey(pr))
 	require.Equal(
 		t,
-		ansi.Force().Hyperlink(pr.URL, styleHeading.Render(pr.Ref())),
+		ansi.Force().Hyperlink(pr.URL, render.StyleHeading.Render(pr.Ref())),
 		m.rows[0].Cells[0].Text,
 	)
 
@@ -117,7 +118,7 @@ func TestTUIEventClearsConflictWithPollingOff(t *testing.T) {
 	require.Equal(t, github.MergeStatusReady, m.confirmed.prs[0].MergeStatus)
 	require.Equal(
 		t,
-		ansi.Force().Hyperlink(pr.URL, m.p.theme.BoldGreen.Render(pr.Ref())),
+		ansi.Force().Hyperlink(pr.URL, m.p.Theme.BoldGreen.Render(pr.Ref())),
 		m.rows[0].Cells[0].Text,
 	)
 	require.Nil(t, cmd)
@@ -256,7 +257,7 @@ func TestTUIEventStreamsFollowFilteredViewport(t *testing.T) {
 	m := approvalTestModel("", prs...)
 	m.filterInput = textinput.New()
 	m.cli.Columns.Values = []string{constant.ColTitle}
-	m.items = buildPRRowModels(prs, "", nil)
+	m.items = render.BuildPRRowModels(prs, "", nil)
 	m.rerenderList()
 	m.height = 7
 	m.cursor, m.offset = 0, 0

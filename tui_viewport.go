@@ -13,6 +13,7 @@ import (
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/render"
 )
 
 const reviewBodyID bloom.ID = "review-body"
@@ -59,7 +60,7 @@ func (v *reviewViewport) resetInput() {
 		bloom.WithCopyFlash(v.animations),
 		// Diff headers jump on release. There is no double-click action to disambiguate.
 		bloom.WithClickDelay(v.projection == nil),
-		bloom.WithSelectionStyle(lg.NewStyle().Background(colorSelectionBG)),
+		bloom.WithSelectionStyle(lg.NewStyle().Background(render.ColorSelectionBG)),
 	)
 }
 
@@ -214,7 +215,7 @@ func (m tuiModel) reviewWidthMethod() ansi.Method {
 	if m.p == nil {
 		return ansi.WcWidth
 	}
-	return m.p.widthMethod()
+	return m.p.WidthMethod()
 }
 
 func (m *tuiModel) syncDiffView() {
@@ -249,11 +250,11 @@ func (m tuiModel) diffOptions(threads *threadSnapshot) diff.Options {
 	opts.Threads = threads.threads
 	opts.ThreadCollapsed = threads.collapsed
 	if p, resolver := m.p, m.resolver; p != nil {
-		compact := compactTimeAtWidth(m.width - m.listPrefixWidth())
-		opts.ThreadTime = func(stamp time.Time) string { return p.renderTimeAgo(stamp, compact, false) }
+		compact := render.CompactTimeAtWidth(m.width - m.listPrefixWidth())
+		opts.ThreadTime = func(stamp time.Time) string { return p.RenderTimeAgo(stamp, compact, false) }
 		opts.ThreadAuthor = func(login string) (string, lg.Style) {
-			author := buildAuthorModel(login, resolver)
-			return author.Display, p.authorStyle(author)
+			author := render.BuildAuthorModel(login, resolver)
+			return author.Display, p.AuthorStyle(author)
 		}
 	}
 	return opts
@@ -390,7 +391,7 @@ func (m tuiModel) activeReviewViewport() *reviewViewport {
 
 func reviewBarStyle(track, thumb string) bloom.ScrollbarStyle {
 	return bloom.ScrollbarStyle{
-		Thumb: thumb, ThumbStyle: lg.NewStyle().Foreground(colorAccent),
-		Track: track, TrackStyle: lg.NewStyle().Foreground(colorAccent).Faint(true),
+		Thumb: thumb, ThumbStyle: lg.NewStyle().Foreground(render.ColorAccent),
+		Track: track, TrackStyle: lg.NewStyle().Foreground(render.ColorAccent).Faint(true),
 	}
 }

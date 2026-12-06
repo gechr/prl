@@ -1,4 +1,4 @@
-package main
+package render_test
 
 import (
 	"reflect"
@@ -7,6 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -41,16 +42,16 @@ func TestIconModeStringUnknown(t *testing.T) {
 
 func TestResolveIconMode(t *testing.T) {
 	t.Setenv("NERD_FONTS", "")
-	require.Equal(t, config.IconUnicode, resolveIconMode(config.IconAuto))
+	require.Equal(t, config.IconUnicode, render.ResolveIconMode(config.IconAuto))
 
 	t.Setenv("NERD_FONTS", "1")
-	require.Equal(t, config.IconNerd, resolveIconMode(config.IconAuto))
-	require.Equal(t, config.IconUnicode, resolveIconMode(config.IconUnicode))
-	require.Equal(t, config.IconNerd, resolveIconMode(config.IconNerd))
+	require.Equal(t, config.IconNerd, render.ResolveIconMode(config.IconAuto))
+	require.Equal(t, config.IconUnicode, render.ResolveIconMode(config.IconUnicode))
+	require.Equal(t, config.IconNerd, render.ResolveIconMode(config.IconNerd))
 }
 
 func TestNerdIconsHaveSingleCellWidth(t *testing.T) {
-	icons := reflect.ValueOf(iconsNerd)
+	icons := reflect.ValueOf(render.IconsNerd)
 	typeOfIcons := icons.Type()
 	for i := range icons.NumField() {
 		name := typeOfIcons.Field(i).Name
@@ -61,7 +62,7 @@ func TestNerdIconsHaveSingleCellWidth(t *testing.T) {
 }
 
 func TestUnicodeIcons(t *testing.T) {
-	want := iconSet{
+	want := render.IconSet{
 		Approved:          "✅",
 		Rejected:          "❌",
 		Dismissed:         "🥀",
@@ -93,34 +94,34 @@ func TestUnicodeIcons(t *testing.T) {
 		StatusConflict:    "",
 		StatusUnknown:     "",
 	}
-	require.Equal(t, want, iconsUnicode)
+	require.Equal(t, want, render.IconsUnicode)
 }
 
 func TestUseIcons(t *testing.T) {
-	original := activeIcons
-	t.Cleanup(func() { activeIcons = original })
+	original := render.ActiveIcons
+	t.Cleanup(func() { render.ActiveIcons = original })
 
-	useIcons(iconsNerd)
-	require.Equal(t, iconsNerd, activeIcons)
+	render.UseIcons(render.IconsNerd)
+	require.Equal(t, render.IconsNerd, render.ActiveIcons)
 }
 
 func TestNerdCheckIconsUseUnicodeHeavyCheck(t *testing.T) {
-	require.Equal(t, "\u2714", iconsNerd.Approved)
-	require.Equal(t, "\u2714", iconsNerd.Check)
+	require.Equal(t, "\u2714", render.IconsNerd.Approved)
+	require.Equal(t, "\u2714", render.IconsNerd.Check)
 }
 
 func TestNerdCrossIconsUseUnicodeHeavyBallotX(t *testing.T) {
-	require.Equal(t, "\u2718", iconsNerd.Rejected)
-	require.Equal(t, "\u2718", iconsNerd.Cross)
-	require.Equal(t, "\u2718", iconsNerd.StatusCIFailed)
+	require.Equal(t, "\u2718", render.IconsNerd.Rejected)
+	require.Equal(t, "\u2718", render.IconsNerd.Cross)
+	require.Equal(t, "\u2718", render.IconsNerd.StatusCIFailed)
 }
 
 func TestIconsFor(t *testing.T) {
 	t.Setenv("NERD_FONTS", "")
-	require.Equal(t, iconsUnicode, iconsFor(config.IconAuto))
-	require.Equal(t, iconsUnicode, iconsFor(config.IconUnicode))
-	require.Equal(t, iconsNerd, iconsFor(config.IconNerd))
+	require.Equal(t, render.IconsUnicode, render.IconsFor(config.IconAuto))
+	require.Equal(t, render.IconsUnicode, render.IconsFor(config.IconUnicode))
+	require.Equal(t, render.IconsNerd, render.IconsFor(config.IconNerd))
 
 	t.Setenv("NERD_FONTS", "1")
-	require.Equal(t, iconsNerd, iconsFor(config.IconAuto))
+	require.Equal(t, render.IconsNerd, render.IconsFor(config.IconAuto))
 }

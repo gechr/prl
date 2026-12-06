@@ -9,14 +9,8 @@ import (
 	xansi "github.com/gechr/x/ansi"
 )
 
-// dotSeparator separates inline display values.
-const dotSeparator = " · "
-
 // helpGap is the two-space separator between help key pairs in TUI footer bars.
 const helpGap = "  "
-
-// valueEllipsis is the Unicode ellipsis character (U+2026).
-const valueEllipsis = "…"
 
 // Filter/state string values.
 const (
@@ -37,17 +31,6 @@ const (
 	valueCIInProgress = "IN_PROGRESS"
 	valueCIQueued     = "QUEUED"
 	valueCIUnknown    = "UNKNOWN"
-)
-
-// Defaults.
-const (
-	maxTitleLen = 100
-)
-
-// Layout: terminal width thresholds and column width estimates.
-const (
-	compactTimeThreshold = 120 // use compact time format below this terminal width
-	columnGap            = 2   // spaces between columns (matches internal/table defaultColumnPadding)
 )
 
 // Action result strings.

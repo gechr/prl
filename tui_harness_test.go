@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,7 +63,7 @@ func listTUIModel(prs ...github.PullRequest) tuiModel {
 	m.resolver = &author.Resolver{}
 	m.cli.Columns.Values = []string{constant.ColTitle, constant.ColRef}
 	m.filterInput = textinput.New()
-	m.replaceListItems(buildPRRowModels(prs, "", m.resolver))
+	m.replaceListItems(render.BuildPRRowModels(prs, "", m.resolver))
 	m.header, m.rows, m.colWidths = m.rerender()
 	return m
 }

@@ -1,4 +1,4 @@
-package main
+package render //nolint:testpackage // exercises unexported internals
 
 import (
 	"fmt"
@@ -133,7 +133,7 @@ func TestRender_IndexContainsDimStyle(t *testing.T) {
 	// Default order: newest first. Row 0 = newest = index 1.
 	// Display line starts with dim-styled index, followed by the column gap.
 	parts := strings.SplitN(rt.Rows[0].Display, "  ", 2)
-	require.Equal(t, testPRL.theme.Dim.Render("1"), parts[0])
+	require.Equal(t, testPRL.Theme.Dim.Render("1"), parts[0])
 }
 
 func TestNormalizeTUIDisplayTextPreservesEmojiPresentation(t *testing.T) {
@@ -148,7 +148,7 @@ func TestTitleColumnPreservesEmojiVariationSelectorInTTY(t *testing.T) {
 	row := testModelsFrom([]github.PullRequest{pr}, "owner")[0]
 	ctx := table.NewRenderContext(testPRL, ansi.New(ansi.WithTerminal(true)))
 
-	cell := testPRL.allColumnDefs(tableLayout{})[constant.ColTitle].Render(row, ctx)
+	cell := testPRL.AllColumnDefs(TableLayout{})[constant.ColTitle].Render(row, ctx)
 
 	require.Equal(t, pr.Title, cell.Plain)
 	require.Equal(t, "⬆️  Bump tar from 7.5.7 to 7.5.11", ansi.Strip(cell.Text))
@@ -159,9 +159,9 @@ func TestTitleColumnKeepsSingleSpaceUnderGraphemeWidth(t *testing.T) {
 	pr.Title = "⬆️ Bump tar from 7.5.7 to 7.5.11"
 	row := testModelsFrom([]github.PullRequest{pr}, "owner")[0]
 	ctx := table.NewRenderContext(testPRL, ansi.New(ansi.WithTerminal(true)))
-	graphemePRL := testPRL.withGraphemeWidth()
+	graphemePRL := testPRL.WithGraphemeWidth()
 
-	cell := graphemePRL.allColumnDefs(tableLayout{})[constant.ColTitle].Render(row, ctx)
+	cell := graphemePRL.AllColumnDefs(TableLayout{})[constant.ColTitle].Render(row, ctx)
 
 	require.Equal(t, pr.Title, ansi.Strip(cell.Text))
 }
@@ -177,15 +177,15 @@ func TestRender_HeaderContainsBoldStyle(t *testing.T) {
 	// Verify bold styling by checking the raw header contains bold-rendered values
 	// Col widths: max(vw("REPO")=4, vw("alpha")=5)=5, max(vw("NUMBER")=6, vw("#1")=2)=6
 	// Header: bold("REPO") + pad(1) + gap(2) + bold("NUMBER")
-	expectedHeader := testPRL.theme.Bold.Render("REPO") +
+	expectedHeader := testPRL.Theme.Bold.Render("REPO") +
 		strings.Repeat(" ", 3) +
-		testPRL.theme.Bold.Render("NUMBER")
+		testPRL.Theme.Bold.Render("NUMBER")
 	require.Equal(t, expectedHeader, rt.Header)
 }
 
 func TestRender_HeaderRendererPreservesColumnAlignment(t *testing.T) {
 	models := testModels("")[:1]
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	cols := []Column{defs["repo"], defs["number"], defs["state"]}
 	r := newTestRenderer(cols, table.WithHeaderRenderer(
 		func(name, header string, ctx *table.RenderContext) string {
@@ -211,52 +211,52 @@ func TestRender_HeaderRendererPreservesColumnAlignment(t *testing.T) {
 func TestRender_RefContainsStateColor(t *testing.T) {
 	// Open PR ref with unknown merge status should be styled with dim.
 	models := testModels("owner")[:1] // state = "open"
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["ref"]})
 	rt := r.Render(models)
 
 	expected := ansi.Force().Hyperlink("https://github.com/owner/alpha/pull/1",
-		testPRL.theme.Dim.Render("alpha#1"))
+		testPRL.Theme.Dim.Render("alpha#1"))
 	require.Equal(t, expected, rt.Rows[0].Cells[0].Text)
 }
 
 func TestRender_RefMergedColor(t *testing.T) {
 	models := testModels("owner")[1:2] // state = "merged"
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["ref"]})
 	rt := r.Render(models)
 
 	expected := ansi.Force().Hyperlink("https://github.com/owner/bravo/pull/2",
-		testPRL.theme.Magenta.Render("bravo#2"))
+		testPRL.Theme.Magenta.Render("bravo#2"))
 	require.Equal(t, expected, rt.Rows[0].Cells[0].Text)
 }
 
 func TestRender_RefClosedColor(t *testing.T) {
 	models := testModels("owner")[2:3] // state = "closed"
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["ref"]})
 	rt := r.Render(models)
 
 	expected := ansi.Force().Hyperlink("https://github.com/owner/charlie/pull/3",
-		testPRL.theme.Red.Render("charlie#3"))
+		testPRL.Theme.Red.Render("charlie#3"))
 	require.Equal(t, expected, rt.Rows[0].Cells[0].Text)
 }
 
 func TestRender_RefContainsHyperlink(t *testing.T) {
 	// With tty=true, ref column should contain OSC 8 hyperlinks.
 	models := testModels("owner")[:1]
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["ref"]})
 	rt := r.Render(models)
 
 	expected := ansi.Force().Hyperlink("https://github.com/owner/alpha/pull/1",
-		testPRL.theme.Dim.Render("alpha#1"))
+		testPRL.Theme.Dim.Render("alpha#1"))
 	require.Equal(t, expected, rt.Rows[0].Cells[0].Text)
 }
 
 func TestRender_RepoContainsHyperlink(t *testing.T) {
 	models := testModels("")[:1]
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["repo"]})
 	rt := r.Render(models)
 
@@ -267,7 +267,7 @@ func TestRender_RepoContainsHyperlink(t *testing.T) {
 
 func TestRender_NoHyperlinkWhenNoTTY(t *testing.T) {
 	models := testModels("owner")[:1]
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRendererWithTTY([]Column{defs["ref"]}, false)
 	rt := r.Render(models)
 
@@ -278,37 +278,37 @@ func TestRender_NoHyperlinkWhenNoTTY(t *testing.T) {
 
 func TestRender_RefIncludesOwner_WhenNoOwnerFilter(t *testing.T) {
 	models := testModels("")[:1]
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["ref"]})
 	rt := r.Render(models)
 
 	// Without owner filter, ref includes owner/repo#N
 	expected := ansi.Force().Hyperlink("https://github.com/owner/alpha/pull/1",
-		testPRL.theme.Dim.Render("owner/alpha#1"))
+		testPRL.Theme.Dim.Render("owner/alpha#1"))
 	require.Equal(t, expected, rt.Rows[0].Cells[0].Text)
 }
 
 func TestRender_RefIncludesOwner_WhenOwnerFilterAll(t *testing.T) {
 	models := testModelsFrom(testPRs()[:1], constant.ValueAll)
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["ref"]})
 	rt := r.Render(models)
 
 	// With "all" owner filter, ref includes owner/repo#N (same as no filter)
 	expected := ansi.Force().Hyperlink("https://github.com/owner/alpha/pull/1",
-		testPRL.theme.Dim.Render("owner/alpha#1"))
+		testPRL.Theme.Dim.Render("owner/alpha#1"))
 	require.Equal(t, expected, rt.Rows[0].Cells[0].Text)
 }
 
 func TestRender_RefExcludesOwner_WhenOwnerFilter(t *testing.T) {
 	models := testModels("owner")[:1]
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["ref"]})
 	rt := r.Render(models)
 
 	// With owner filter, ref uses just repo#N (no owner prefix)
 	expected := ansi.Force().Hyperlink("https://github.com/owner/alpha/pull/1",
-		testPRL.theme.Dim.Render("alpha#1"))
+		testPRL.Theme.Dim.Render("alpha#1"))
 	require.Equal(t, expected, rt.Rows[0].Cells[0].Text)
 }
 
@@ -333,9 +333,9 @@ func TestRender_HeaderPresent(t *testing.T) {
 
 	// Col widths: max(vw("REPO")=4, vw("alpha")=5)=5, max(vw("NUMBER")=6, vw("#1")=2)=6
 	// Header: bold("REPO") + pad(1) + gap(2) + bold("NUMBER")
-	expectedHeader := testPRL.theme.Bold.Render("REPO") +
+	expectedHeader := testPRL.Theme.Bold.Render("REPO") +
 		strings.Repeat(" ", 3) +
-		testPRL.theme.Bold.Render("NUMBER")
+		testPRL.Theme.Bold.Render("NUMBER")
 	require.Equal(t, expectedHeader, rt.Header)
 }
 
@@ -359,7 +359,7 @@ func TestRender_SingleRow(t *testing.T) {
 
 func TestRender_AuthorColumn(t *testing.T) {
 	models := testModels("")[:1]
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["author"]})
 	rt := r.Render(models)
 
@@ -380,7 +380,7 @@ func TestRender_AuthorColumnPreservesColorAcrossRenderers(t *testing.T) {
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}}, "")
-	first := p.newTableRenderer(cli, true, 0, table.WithReverse(false)).Render(firstModels)
+	first := p.NewTableRendererWidth(cli, true, 0, table.WithReverse(false)).Render(firstModels)
 
 	secondModels := testModelsFrom([]github.PullRequest{{
 		Number:     2,
@@ -401,7 +401,7 @@ func TestRender_AuthorColumnPreservesColorAcrossRenderers(t *testing.T) {
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}}, "")
-	second := p.newTableRenderer(cli, true, 0, table.WithReverse(false)).Render(secondModels)
+	second := p.NewTableRendererWidth(cli, true, 0, table.WithReverse(false)).Render(secondModels)
 
 	require.Equal(t, first.Rows[0].Cells[0].Text, second.Rows[1].Cells[0].Text)
 	require.NotEqual(t, second.Rows[0].Cells[0].Text, second.Rows[1].Cells[0].Text)
@@ -422,7 +422,7 @@ func TestRender_LabelsColumn(t *testing.T) {
 		UpdatedAt:  time.Now().UTC(),
 	}}
 	models := testModelsFrom(prs, "")
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["labels"]})
 	rt := r.Render(models)
 
@@ -431,7 +431,7 @@ func TestRender_LabelsColumn(t *testing.T) {
 
 func TestRender_StateColumn(t *testing.T) {
 	models := testModels("")[:1]
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["state"]})
 	rt := r.Render(models)
 
@@ -452,7 +452,7 @@ func TestRender_ReviewColumn(t *testing.T) {
 		ReviewDecisionLoaded: true,
 	}}
 	models := testModelsFrom(prs, "")
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs[constant.ColReview]})
 	rt := r.Render(models)
 
@@ -567,7 +567,7 @@ func TestRenderMergeStatus_Draft(t *testing.T) {
 
 func TestRender_URLColumn(t *testing.T) {
 	models := testModels("")[:1]
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["url"]})
 	rt := r.Render(models)
 
@@ -587,7 +587,7 @@ func TestRender_TitleTruncation(t *testing.T) {
 		UpdatedAt:  time.Now().UTC(),
 	}}
 	models := testModelsFrom(prs, "")
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["title"]})
 	rt := r.Render(models)
 
@@ -601,7 +601,7 @@ func TestRender_ColumnAlignment(t *testing.T) {
 	// Verify that columns are aligned: all data lines should have same visible width
 	// for each column position as the header.
 	models := testModels("")
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["state"], defs["author"]})
 	rt := r.Render(models)
 	out := rt.String()
@@ -637,12 +637,12 @@ func TestRender_IndexHeaderPadding(t *testing.T) {
 func TestRender_NumberColumnStateColor(t *testing.T) {
 	// Number column should also use state-based colors.
 	models := testModels("")[:1] // open
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["number"]})
 	rt := r.Render(models)
 
 	expected := ansi.Force().Hyperlink("https://github.com/owner/alpha/pull/1",
-		testPRL.theme.Dim.Render(fmt.Sprintf("#%d", testPRs()[0].Number)))
+		testPRL.Theme.Dim.Render(fmt.Sprintf("#%d", testPRs()[0].Number)))
 	require.Equal(t, expected, rt.Rows[0].Cells[0].Text)
 }
 
@@ -664,7 +664,7 @@ func TestNormalizeColumns(t *testing.T) {
 
 func TestNewTableRenderer_Columns(t *testing.T) {
 	cli := &cli.CLI{Columns: cli.CSVFlag{Values: []string{"ref", "title", "author"}}}
-	r := testPRL.newTableRenderer(cli, true, 0)
+	r := testPRL.NewTableRendererWidth(cli, true, 0)
 
 	// Verify by rendering and checking the header columns.
 	models := testModels("")[:1]
@@ -675,7 +675,7 @@ func TestNewTableRenderer_Columns(t *testing.T) {
 
 func TestNewTableRenderer_IndexColumn(t *testing.T) {
 	cli := &cli.CLI{Columns: cli.CSVFlag{Values: []string{"index", "ref"}}}
-	r := testPRL.newTableRenderer(cli, true, 0)
+	r := testPRL.NewTableRendererWidth(cli, true, 0)
 
 	// Index should show for >1 result.
 	models := testModels("")
@@ -688,7 +688,7 @@ func TestNewTableRenderer_IndexColumn(t *testing.T) {
 
 func TestNewTableRenderer_IndexDisabledInInteractive(t *testing.T) {
 	cli := &cli.CLI{Columns: cli.CSVFlag{Values: []string{"index", "ref"}}, Approve: true}
-	r := testPRL.newTableRenderer(cli, true, 0)
+	r := testPRL.NewTableRendererWidth(cli, true, 0)
 
 	// In interactive mode, index should not be shown.
 	models := testModels("")
@@ -703,7 +703,7 @@ func TestNewTableRenderer_OwnerFilter(t *testing.T) {
 		Owner:   cli.CSVFlag{Values: []string{"myorg"}},
 		Columns: cli.CSVFlag{Values: []string{"ref"}},
 	}
-	r := testPRL.newTableRenderer(cli, true, 0)
+	r := testPRL.NewTableRendererWidth(cli, true, 0)
 
 	// With single owner, ref should exclude owner prefix. But owner is "myorg" and PR has "owner/alpha".
 	// singleOwner returns "myorg", ownerFilter = "myorg" (not empty, not "all").
@@ -719,7 +719,7 @@ func TestNewTableRenderer_OwnerFilter_Multiple(t *testing.T) {
 		Owner:   cli.CSVFlag{Values: []string{"owner1", "owner2"}},
 		Columns: cli.CSVFlag{Values: []string{"ref"}},
 	}
-	r := testPRL.newTableRenderer(cli, true, 0)
+	r := testPRL.NewTableRendererWidth(cli, true, 0)
 
 	// Multiple owners -> no owner filter -> ref includes full owner/repo
 	models := testModelsFrom(testPRs()[:1], "")
@@ -730,7 +730,7 @@ func TestNewTableRenderer_OwnerFilter_Multiple(t *testing.T) {
 
 func TestNewTableRenderer_Reverse(t *testing.T) {
 	cli := &cli.CLI{Reverse: true, Columns: cli.CSVFlag{Values: []string{"ref"}}}
-	r := testPRL.newTableRenderer(cli, true, 0)
+	r := testPRL.NewTableRendererWidth(cli, true, 0)
 
 	// --reverse -> oldest at top (clib reverse=false).
 	models := testModels("")
@@ -743,33 +743,33 @@ func TestNewTableRenderer_Reverse(t *testing.T) {
 
 func TestComputeLayout_ZeroWidth(t *testing.T) {
 	// Zero width (non-TTY / unknown) -> no compact, no hiding.
-	layout := computeLayout(0, defaultColumns())
+	layout := computeLayout(0, DefaultColumns())
 	require.False(t, layout.compact)
 	require.Empty(t, layout.hidden)
 }
 
 func TestComputeLayout_WideTerminal(t *testing.T) {
 	// Wide terminal: no compact, no hiding.
-	layout := computeLayout(200, defaultColumns())
+	layout := computeLayout(200, DefaultColumns())
 	require.False(t, layout.compact)
 	require.Empty(t, layout.hidden)
 }
 
 func TestComputeLayout_NarrowTerminal_CompactTime(t *testing.T) {
 	// Narrow terminal with time columns: should trigger compact time.
-	layout := computeLayout(80, defaultColumns())
+	layout := computeLayout(80, DefaultColumns())
 	require.True(t, layout.compact)
 }
 
 func TestComputeLayout_MediumTerminal(t *testing.T) {
 	// At or above compact threshold: no compact.
-	layout := computeLayout(compactTimeThreshold, defaultColumns())
+	layout := computeLayout(compactTimeThreshold, DefaultColumns())
 	require.False(t, layout.compact)
 }
 
 func TestSingleOwner_IgnoresNegatedOwners(t *testing.T) {
-	require.Empty(t, singleOwner([]string{"!excluded"}))
-	require.Equal(t, "included", singleOwner([]string{"included", "!excluded"}))
+	require.Empty(t, SingleOwner([]string{"!excluded"}))
+	require.Equal(t, "included", SingleOwner([]string{"included", "!excluded"}))
 }
 
 func TestComputeLayout_CustomColumns_NoTime(t *testing.T) {
@@ -780,7 +780,7 @@ func TestComputeLayout_CustomColumns_NoTime(t *testing.T) {
 }
 
 func TestColumnNames_MatchDefs(t *testing.T) {
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	names := make([]string, 0, len(defs))
 	for name := range defs {
 		names = append(names, name)
@@ -812,7 +812,7 @@ func TestResolveColumns_ConfigDefaultBeatsAuthorInjection(t *testing.T) {
 
 func TestCompactTimestampsKeepBothDatesAtExactFit(t *testing.T) {
 	cols := []string{constant.ValueUpdated, constant.ColRef, constant.ValueCreated}
-	const width = 7 + columnGap + 20 + columnGap + 7 // two compact dates around the PR ref
+	const width = 7 + ColumnGap + 20 + ColumnGap + 7 // two compact dates around the PR ref
 	require.Empty(t, computeLayout(width, cols).hidden)
 	require.Equal(
 		t,
@@ -824,7 +824,7 @@ func TestCompactTimestampsKeepBothDatesAtExactFit(t *testing.T) {
 func TestRender_NarrowTerminal_CompactTime(t *testing.T) {
 	// Render with a narrow terminal width: time columns should use compact format.
 	models := testModels("owner")[:1]
-	r := testPRL.newTableRenderer(testCLI(), true, 80)
+	r := testPRL.NewTableRendererWidth(testCLI(), true, 80)
 	rt := r.Render(models)
 
 	// Narrow terminal -> created/updated cells use the compact time format.
@@ -833,14 +833,14 @@ func TestRender_NarrowTerminal_CompactTime(t *testing.T) {
 	for _, c := range rt.Rows[0].Cells {
 		cellTexts = append(cellTexts, c.Text)
 	}
-	require.Contains(t, cellTexts, testPRL.theme.RenderTimeAgoCompact(item.CreatedAt, true))
-	require.Contains(t, cellTexts, testPRL.theme.RenderTimeAgoCompact(item.UpdatedAt, true))
+	require.Contains(t, cellTexts, testPRL.Theme.RenderTimeAgoCompact(item.CreatedAt, true))
+	require.Contains(t, cellTexts, testPRL.Theme.RenderTimeAgoCompact(item.UpdatedAt, true))
 }
 
 func TestRender_WideTerminal_LongTime(t *testing.T) {
 	// Render with a wide terminal: time columns should use long format.
 	models := testModels("owner")[:1]
-	r := testPRL.newTableRenderer(testCLI(), true, 200)
+	r := testPRL.NewTableRendererWidth(testCLI(), true, 200)
 	rt := r.Render(models)
 
 	// Wide terminal -> created/updated cells use the long time format.
@@ -849,8 +849,8 @@ func TestRender_WideTerminal_LongTime(t *testing.T) {
 	for _, c := range rt.Rows[0].Cells {
 		cellTexts = append(cellTexts, c.Text)
 	}
-	require.Contains(t, cellTexts, testPRL.theme.RenderTimeAgo(item.CreatedAt, true))
-	require.Contains(t, cellTexts, testPRL.theme.RenderTimeAgo(item.UpdatedAt, true))
+	require.Contains(t, cellTexts, testPRL.Theme.RenderTimeAgo(item.CreatedAt, true))
+	require.Contains(t, cellTexts, testPRL.Theme.RenderTimeAgo(item.UpdatedAt, true))
 }
 
 func TestRender_FlexTruncation(t *testing.T) {
@@ -868,7 +868,7 @@ func TestRender_FlexTruncation(t *testing.T) {
 	}}
 
 	models := testModelsFrom(prs, "owner")
-	r := testPRL.newTableRenderer(testCLI(), true, 80)
+	r := testPRL.NewTableRendererWidth(testCLI(), true, 80)
 	rt := r.Render(models)
 
 	// Every line should fit within 80 columns.
@@ -894,7 +894,7 @@ func TestRender_FlexNoTruncationWhenWide(t *testing.T) {
 	}}
 
 	models := testModelsFrom(prs, "owner")
-	r := testPRL.newTableRenderer(testCLI(), true, 300)
+	r := testPRL.NewTableRendererWidth(testCLI(), true, 300)
 	rt := r.Render(models)
 
 	// Title cell should be truncated to maxTitleLen (the pre-render cap), not beyond.
@@ -907,7 +907,7 @@ func TestRender_FlexNoTruncationWhenWide(t *testing.T) {
 
 func TestComputeLayout_NeverHidesIndex(t *testing.T) {
 	// Index should never be hidden, even at very narrow widths.
-	layout := computeLayout(30, defaultColumns())
+	layout := computeLayout(30, DefaultColumns())
 	require.False(t, layout.hidden["index"], "index should never be hidden")
 	require.False(t, layout.hidden["idx"], "idx should never be hidden")
 	require.False(t, layout.hidden["i"], "i should never be hidden")
@@ -916,7 +916,7 @@ func TestComputeLayout_NeverHidesIndex(t *testing.T) {
 func TestComputeLayout_HidesCreatedBeforeUpdated(t *testing.T) {
 	// Progressively narrowing: created should be hidden before updated.
 	// Find a width where created is hidden but updated is not.
-	cols := defaultColumns()
+	cols := DefaultColumns()
 	var foundWidth int
 	for w := 80; w > 30; w-- {
 		layout := computeLayout(w, cols)
@@ -931,7 +931,7 @@ func TestComputeLayout_HidesCreatedBeforeUpdated(t *testing.T) {
 
 func TestComputeLayout_HidesUpdatedBeforeTitle(t *testing.T) {
 	// Find a width where updated is hidden but title is not.
-	cols := defaultColumns()
+	cols := DefaultColumns()
 	var foundWidth int
 	for w := 80; w > 20; w-- {
 		layout := computeLayout(w, cols)
@@ -946,13 +946,13 @@ func TestComputeLayout_HidesUpdatedBeforeTitle(t *testing.T) {
 
 func TestComputeLayout_NeverHidesRef(t *testing.T) {
 	// Even at extremely narrow widths, ref should never be hidden.
-	layout := computeLayout(10, defaultColumns())
+	layout := computeLayout(10, DefaultColumns())
 	require.False(t, layout.hidden["ref"], "ref should never be hidden")
 }
 
 func TestComputeLayout_HideOrder(t *testing.T) {
 	// Verify the progressive hiding order: created -> updated -> title.
-	cols := defaultColumns()
+	cols := DefaultColumns()
 	var (
 		createdHiddenAt int
 		updatedHiddenAt int
@@ -987,7 +987,7 @@ func TestComputeLayout_HideOrder(t *testing.T) {
 
 func TestComputeLayout_WideDoesNotHide(t *testing.T) {
 	// At a wide terminal, nothing should be hidden.
-	layout := computeLayout(200, defaultColumns())
+	layout := computeLayout(200, DefaultColumns())
 	require.Empty(t, layout.hidden, "nothing should be hidden on a wide terminal")
 }
 
@@ -1006,12 +1006,12 @@ func TestRender_VeryNarrow_HidesColumns(t *testing.T) {
 	})
 
 	// Wide: should have TITLE, PR, CREATED, UPDATED in header.
-	rWide := testPRL.newTableRenderer(cli, true, 200)
+	rWide := testPRL.NewTableRendererWidth(cli, true, 200)
 	rtWide := rWide.Render(models)
 	wideHeader := strings.Fields(ansi.Strip(rtWide.Header))
 
 	// Very narrow: should have fewer columns.
-	rNarrow := testPRL.newTableRenderer(cli, true, 40)
+	rNarrow := testPRL.NewTableRendererWidth(cli, true, 40)
 	rtNarrow := rNarrow.Render(models)
 	narrowHeader := strings.Fields(ansi.Strip(rtNarrow.Header))
 
@@ -1065,7 +1065,7 @@ func TestSortRows_ByStringDescending(t *testing.T) {
 
 func TestSortRows_ByInt(t *testing.T) {
 	models := testModels("owner")
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["number"]})
 	rt := r.Render(models)
 
@@ -1078,7 +1078,7 @@ func TestSortRows_ByInt(t *testing.T) {
 
 func TestSortRows_ByTime(t *testing.T) {
 	models := testModels("owner")
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	r := newTestRenderer([]Column{defs["created"]})
 	rt := r.Render(models)
 
@@ -1207,12 +1207,12 @@ func testPRs() []github.PullRequest {
 
 // testModels builds PRRowModels from testPRs with the given ownerFilter.
 func testModels(ownerFilter string) []PRRowModel {
-	return buildPRRowModels(testPRs(), ownerFilter, nil)
+	return BuildPRRowModels(testPRs(), ownerFilter, nil)
 }
 
 // testModelsFrom builds PRRowModels from the given PRs with the given ownerFilter.
 func testModelsFrom(prs []github.PullRequest, ownerFilter string) []PRRowModel {
-	return buildPRRowModels(prs, ownerFilter, nil)
+	return BuildPRRowModels(prs, ownerFilter, nil)
 }
 
 // newTestRenderer creates a table.Renderer with tty=true and prl's default reverse
@@ -1237,7 +1237,7 @@ func newTestRendererWithTTY(
 
 // simpleColumns returns minimal columns (repo, number) for testing ordering/indexing.
 func simpleColumns() []Column {
-	defs := testPRL.allColumnDefs(tableLayout{})
+	defs := testPRL.AllColumnDefs(TableLayout{})
 	return []Column{defs["repo"], defs["number"]}
 }
 

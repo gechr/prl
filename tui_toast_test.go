@@ -18,6 +18,7 @@ import (
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -154,7 +155,7 @@ func TestActionToastFinishesAfterPRLeavesList(t *testing.T) {
 			done := m.trackActionWithToast(func() tea.Msg {
 				return actionMsg{key: github.MakePRKey(pr), action: tuiActionMerged, err: tc.err}
 			}, toast)
-			m, _ = updateModel(t, m, refreshResultMsg{items: []PRRowModel{{PR: other}}})
+			m, _ = updateModel(t, m, refreshResultMsg{items: []render.PRRowModel{{PR: other}}})
 			require.Equal(t, -1, m.resolveIndex(github.MakePRKey(pr), 0))
 
 			m, expiry := updateModel(t, m, done())
@@ -192,7 +193,7 @@ func TestDiffToastGroupsSelectedPRs(t *testing.T) {
 	require.Equal(t, 1, m.toasts.count)
 	require.Equal(t, id, m.toasts.latest().id)
 	require.Equal(t, keys[1], m.diffAwaitKey)
-	var remaining []PRRowModel
+	var remaining []render.PRRowModel
 	for _, item := range m.items {
 		if github.MakePRKey(item.PR) != keys[1] {
 			remaining = append(remaining, item)

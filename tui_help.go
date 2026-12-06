@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/render"
 )
 
 type helpSheet struct {
@@ -133,7 +134,7 @@ func (m tuiModel) currentHelp() *helpSheet {
 	h.width = min(width, max(size.W, method.StringWidth(hint)))
 	h.footer = bloom.Text(hint).
 		NoWrap().
-		Style(styleDismiss.Bold(true).Align(lg.Center).PaddingTop(gap))
+		Style(render.StyleDismiss.Bold(true).Align(lg.Center).PaddingTop(gap))
 	return h
 }
 

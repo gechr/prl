@@ -10,6 +10,7 @@ import (
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/layout"
 	"github.com/gechr/primer/scrollbar"
+	"github.com/gechr/prl/internal/render"
 )
 
 const (
@@ -145,7 +146,7 @@ func (m tuiModel) shortcutFooter(hints []key.Hint, status string) bloom.Child {
 	// The status owns the right end of the last line. Drop whole shortcuts
 	// that would touch it, keeping the other lines and their hit targets.
 	usable := max(1, m.width-1)
-	status = l.method.Truncate(status, usable, valueEllipsis)
+	status = l.method.Truncate(status, usable, render.ValueEllipsis)
 	start := usable - l.method.StringWidth(status)
 	for i := range slices.Backward(buttons) {
 		rect, ok := l.frame.Rect(bloom.ID(footerKeyPrefix + hints[i].Key))
@@ -165,11 +166,11 @@ func (m tuiModel) filterHints(maxRows int) (bloom.WrapNode, bloom.WrapNode, int)
 	method := m.reviewWidthMethod()
 	gap := len(helpGap)
 	renderer := m.shortcutRenderer()
-	render := func(binding, desc string) string {
+	renderHint := func(binding, desc string) string {
 		return renderer.Render([]key.Hint{{Key: binding, Desc: desc}})
 	}
 	enabled := m.listMouseActive()
-	applyText, exitText := render(key.Enter, "apply"), render(key.Esc, "exit")
+	applyText, exitText := renderHint(key.Enter, "apply"), renderHint(key.Esc, "exit")
 	if m.width < method.StringWidth(applyText) ||
 		(maxRows == 1 && m.width < method.StringWidth(applyText+exitText)+gap) {
 		applyText = renderer.Styles.Key.Render("apply")
@@ -177,11 +178,11 @@ func (m tuiModel) filterHints(maxRows int) (bloom.WrapNode, bloom.WrapNode, int)
 	}
 	apply := footerButton(applyText, filterKeyPrefix+key.Enter, enabled)
 	exit := footerButton(exitText, filterKeyPrefix+key.Esc, enabled)
-	navigate := bloom.Text(render(key.ArrowsVertical, "prev/next")).NoWrap()
-	renderer.Styles = key.Styles{Key: styleHeading.Bold(true), Text: styleFilter}
-	start := bloom.Text(render("^", "start")).NoWrap()
-	end := bloom.Text(render("$", "end")).NoWrap()
-	negate := bloom.Text(render("!", "negate")).NoWrap()
+	navigate := bloom.Text(renderHint(key.ArrowsVertical, "prev/next")).NoWrap()
+	renderer.Styles = key.Styles{Key: render.StyleHeading.Bold(true), Text: render.StyleFilter}
+	start := bloom.Text(renderHint("^", "start")).NoWrap()
+	end := bloom.Text(renderHint("$", "end")).NoWrap()
+	negate := bloom.Text(renderHint("!", "negate")).NoWrap()
 
 	syntax := bloom.Row(bloom.Fixed(1, bloom.Space()), bloom.Wrap(start, end, negate).Gap(gap, 0))
 	pipe := bloom.Text(m.styles.separator.Render("│")).NoWrap()
@@ -217,7 +218,11 @@ func (m tuiModel) filterFooter(lines []tuiListLine) (bloom.Child, int, int) {
 			// The range includes only the PR rows above the final footer.
 			rows = min(rows, maxRows-1)
 			viewport = max(1, room-rows-1)
-			status = method.Truncate(m.listScrollPosition(lines, viewport), usable, valueEllipsis)
+			status = method.Truncate(
+				m.listScrollPosition(lines, viewport),
+				usable,
+				render.ValueEllipsis,
+			)
 			last := bloom.Row(
 				bloom.Space(),
 				bloom.Text(status).NoWrap(),
@@ -230,7 +235,7 @@ func (m tuiModel) filterFooter(lines []tuiListLine) (bloom.Child, int, int) {
 		if free <= 0 {
 			return hints, viewport, junction
 		}
-		status = method.Truncate(status, free, valueEllipsis)
+		status = method.Truncate(status, free, render.ValueEllipsis)
 	}
 	last := bloom.Layer(bloom.Text(status).NoWrap()).Anchor(bloom.End, bloom.End).Offset(-1, 0)
 	return bloom.Overlay(hints, last), viewport, junction
@@ -241,7 +246,7 @@ func footerButton(text string, id bloom.ID, enabled bool) bloom.TextNode {
 	// can paint the control using the preceding frame's hit targets.
 	style := lg.NewStyle().Inline(true)
 	if enabled {
-		style = footerHover(hoverBG)
+		style = footerHover(render.HoverBG)
 	}
 	return bloom.Text(text).NoWrap().ID(id).HoverStyle(style)
 }

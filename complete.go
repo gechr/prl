@@ -10,6 +10,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/plugin"
+	"github.com/gechr/prl/internal/render"
 	xmaps "github.com/gechr/x/maps"
 	xslices "github.com/gechr/x/slices"
 )
@@ -17,7 +18,7 @@ import (
 const tab = "\t"
 
 // handleComplete handles --complete=<kind> --shell=<shell> and prints completions to stdout.
-func (p *prl) handleComplete(shell, kind string, cfg *config.Config) error {
+func handleComplete(p *render.Renderer, shell, kind string, cfg *config.Config) error {
 	if shell != "fish" {
 		return fmt.Errorf("unsupported shell %q (supported: fish)", shell)
 	}
@@ -34,7 +35,7 @@ func (p *prl) handleComplete(shell, kind string, cfg *config.Config) error {
 	case "topic":
 		results = completeTopics(cfg)
 	case "columns":
-		results = p.completeColumns()
+		results = completeColumns(p)
 	case "slack-recipient":
 		results = completeSlackRecipients(cfg)
 	default:
@@ -48,8 +49,8 @@ func (p *prl) handleComplete(shell, kind string, cfg *config.Config) error {
 }
 
 // completeColumns returns column name completions.
-func (p *prl) completeColumns() []string {
-	defs := p.allColumnDefs(tableLayout{})
+func completeColumns(p *render.Renderer) []string {
+	defs := p.AllColumnDefs(render.TableLayout{})
 
 	var results []string
 	for key, col := range defs {
@@ -95,7 +96,7 @@ func completeAuthors(cfg *config.Config) []string {
 	for _, username := range xmaps.KeysNatural(cfg.Authors) {
 		name := cfg.Authors[username]
 		if strings.EqualFold(name, github.BotName) {
-			name += " " + activeIcons.Copilot
+			name += " " + render.ActiveIcons.Copilot
 		}
 		results = append(results, username+tab+name)
 	}

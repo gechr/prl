@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -90,9 +91,9 @@ func TestTimePresetUsesConfiguredFieldAndBoundary(t *testing.T) {
 	require.Equal(t, "Recent", m.timeTagLabel())
 	df := m.displayFilter()
 	pr.CreatedAt = df.cutoff
-	require.True(t, m.shows(df, PRRowModel{PR: pr}), "the cutoff is inclusive")
+	require.True(t, m.shows(df, render.PRRowModel{PR: pr}), "the cutoff is inclusive")
 	pr.CreatedAt = df.cutoff.Add(-time.Nanosecond)
-	require.False(t, m.shows(df, PRRowModel{PR: pr}))
+	require.False(t, m.shows(df, render.PRRowModel{PR: pr}))
 }
 
 func TestTimePresetMenuKeyboardScrollAndResize(t *testing.T) {
@@ -142,13 +143,13 @@ func TestTimePresetColoursFollowTableTheme(t *testing.T) {
 	m := approvalTestModel("", prtest.PR(1))
 	m.cfg = &config.Config{}
 	p := *testPRL
-	p.theme = theme.Dark()
+	p.Theme = theme.Dark()
 	m.p = &p
 	for _, preset := range config.DefaultTimePresets {
 		t.Run(preset.Name, func(t *testing.T) {
 			age, err := config.ParseTimePresetAge(preset.MaxAge)
 			require.NoError(t, err)
-			tableTime := p.theme.RenderTimeAgo(time.Now().Add(-age), true)
+			tableTime := p.Theme.RenderTimeAgo(time.Now().Add(-age), true)
 			expected := strings.Replace(tableTime, ansi.Strip(tableTime), preset.Name, 1)
 			require.Equal(t, expected, m.timePresetStyle(preset).Render(preset.Name))
 			m.cli.TimePreset = preset.Name

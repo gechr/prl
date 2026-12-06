@@ -13,6 +13,7 @@ import (
 	"github.com/gechr/primer/prompt"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/render"
 )
 
 var reviewChevrons = pill.Chevrons{Left: "❮", Right: "❯"}
@@ -114,7 +115,7 @@ func (m *tuiModel) newConfirmFormModel(
 		Fields: fields,
 		Width:  m.confirmInputWidth(),
 		Styles: form.Styles{
-			Title:         styleText,
+			Title:         render.StyleText,
 			Chevrons:      reviewChevrons,
 			Label:         confirmFieldStyle(false),
 			LabelFocused:  confirmFieldStyle(true),
@@ -122,8 +123,8 @@ func (m *tuiModel) newConfirmFormModel(
 			BorderFocused: confirmFieldStyle(true),
 			HintKey:       m.styles.helpKey,
 			HintText:      m.styles.helpText,
-			Question:      styleWarning,
-			Error:         styleDanger,
+			Question:      render.StyleWarning,
+			Error:         render.StyleDanger,
 		},
 	})
 }
@@ -442,7 +443,7 @@ func (d *confirmDialog) submission() confirmSubmission {
 }
 
 func confirmFieldStyle(focused bool) lg.Style {
-	return styleAccent.Bold(true).Faint(!focused)
+	return render.StyleAccent.Bold(true).Faint(!focused)
 }
 
 // Review cycle values render in meaningful colors: providers in their brand
@@ -450,7 +451,7 @@ func confirmFieldStyle(focused bool) lg.Style {
 // call so hex colors track the active background; ANSI indexes 1-4 are
 // terminal-themed and identical in both modes.
 func reviewProviderValueStyles() map[string]lg.Style {
-	ld := lg.LightDark(!paletteIsLight)
+	ld := lg.LightDark(!render.PaletteIsLight)
 	return map[string]lg.Style{
 		string(config.ReviewProviderClaude): lg.NewStyle().
 			Foreground(ld(lg.Color("#c15f3c"), lg.Color("#da7756"))),
@@ -462,7 +463,7 @@ func reviewProviderValueStyles() map[string]lg.Style {
 }
 
 func reviewEffortValueStyles() map[string]lg.Style {
-	ld := lg.LightDark(!paletteIsLight)
+	ld := lg.LightDark(!render.PaletteIsLight)
 	return map[string]lg.Style{
 		config.ClaudeReviewEffortLow:    lg.NewStyle().Foreground(lg.Color("2")),
 		config.ClaudeReviewEffortMedium: lg.NewStyle().Foreground(lg.Color("3")),
@@ -478,7 +479,7 @@ func reviewEffortValueStyles() map[string]lg.Style {
 
 // Yolo reads as danger when on, dim when off.
 func reviewYoloValueStyles() map[string]lg.Style {
-	ld := lg.LightDark(!paletteIsLight)
+	ld := lg.LightDark(!render.PaletteIsLight)
 	return map[string]lg.Style{
 		reviewYoloNo: lg.NewStyle().Faint(true),
 		reviewYoloYes: lg.NewStyle().Bold(true).
@@ -487,7 +488,7 @@ func reviewYoloValueStyles() map[string]lg.Style {
 }
 
 func reviewModelValueStyles() map[string]lg.Style {
-	ld := lg.LightDark(!paletteIsLight)
+	ld := lg.LightDark(!render.PaletteIsLight)
 	return map[string]lg.Style{
 		config.ClaudeReviewModelSonnet: lg.NewStyle().Foreground(lg.Color("2")),
 		config.ClaudeReviewModelOpus:   lg.NewStyle().Foreground(lg.Color("3")),

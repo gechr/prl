@@ -17,6 +17,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -165,7 +166,7 @@ func (m tuiModel) newFilterPicker() *filterPicker {
 			HelpText:  m.styles.helpText,
 			Inactive:  lg.NewStyle().Faint(true),
 			Label:     m.styles.helpKey,
-			Selected:  styleTitle.Bold(true),
+			Selected:  render.StyleTitle.Bold(true),
 		},
 	)
 	return &filterPicker{Model: p, follow: true}
@@ -572,7 +573,7 @@ func (m tuiModel) searchesSelf() bool {
 }
 
 // shows reports whether a row passes the display filters.
-func (m tuiModel) shows(df displayFilter, item PRRowModel) bool {
+func (m tuiModel) shows(df displayFilter, item render.PRRowModel) bool {
 	pr := item.PR
 	if m.cli != nil && !m.matchesLocalFilters(item) {
 		return false
@@ -648,7 +649,7 @@ func (m tuiModel) locallyFilteredKeys() github.PRKeys {
 
 // matchesLocalFilters reports whether a loaded row still satisfies the filters
 // that can be evaluated without hitting the API.
-func (m tuiModel) matchesLocalFilters(item PRRowModel) bool {
+func (m tuiModel) matchesLocalFilters(item render.PRRowModel) bool {
 	pr := item.PR
 	switch m.cli.PRState() {
 	case github.StateOpen:
@@ -719,7 +720,7 @@ func (m tuiModel) filterRows(width int) bloom.Child {
 				style = s.Default
 			}
 			cell := bloom.Text(method.Hardwrap(choice, width, true)).Style(style).
-				HoverStyle(style.Background(colorSelectionBG)).
+				HoverStyle(style.Background(render.ColorSelectionBG)).
 				On(on.Mouse(func(e on.Event) tea.Cmd {
 					if click, ok := e.Msg.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
 						p.Cursor, p.Values[i], p.IsReset[i] = i, j, false
@@ -734,7 +735,8 @@ func (m tuiModel) filterRows(width int) bloom.Child {
 		const choiceGap = 2
 		var line bloom.Child = bloom.Wrap(cells...).Gap(choiceGap, 0)
 		if i == p.Cursor {
-			line = bloom.Box(lg.NewStyle().Background(colorCursorLine), line).ID(activeFilterRowID)
+			line = bloom.Box(lg.NewStyle().Background(render.ColorCursorLine), line).
+				ID(activeFilterRowID)
 		}
 		rows = append(rows, line)
 	}

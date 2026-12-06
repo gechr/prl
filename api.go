@@ -24,6 +24,7 @@ import (
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 )
 
 const (
@@ -140,7 +141,7 @@ func (a *ActionRunner) Execute(cli *cli.CLI, prs []github.PullRequest) error {
 			}
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
+				Str("title", render.TruncateTitle(pr.Title)).
 				Msg("Commented")
 			return nil
 		}); err != nil {
@@ -237,7 +238,7 @@ func (a *ActionRunner) forceMergeAll(prs []github.PullRequest, revisions []*diff
 			Symbol("·").
 			Link("pr", pr.URL, pr.Ref())
 		if pr.Title != "" {
-			b = b.Str("title", truncateTitle(pr.Title))
+			b = b.Str("title", render.TruncateTitle(pr.Title))
 		}
 		result := group.Add(b).Progress(func(ctx context.Context, update *clog.Update) error {
 			return a.forceMerge(ctx, pr, update, checks, revisions[i])
@@ -254,7 +255,7 @@ func (a *ActionRunner) forceMergeAll(prs []github.PullRequest, revisions []*diff
 			clog.Warn().
 				Err(err).
 				Link("pr", task.pr.URL, task.pr.Ref()).
-				Str("title", truncateTitle(task.pr.Title)).
+				Str("title", render.TruncateTitle(task.pr.Title)).
 				Msg("Force-merge failed")
 		}
 	}
@@ -289,12 +290,12 @@ func (a *ActionRunner) executeForPR(
 		case err == nil:
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
+				Str("title", render.TruncateTitle(pr.Title)).
 				Msg("Requested branch update")
 		case isBranchUpToDateErr(err):
 			clog.Warn().
 				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
+				Str("title", render.TruncateTitle(pr.Title)).
 				Msg("Branch already up-to-date")
 		default:
 			errs = append(errs, fmt.Sprintf("update-branch %s: %v", pr.URL, err))
@@ -310,7 +311,7 @@ func (a *ActionRunner) executeForPR(
 		if _, kept := errors.AsType[*BranchKeptError](err); err == nil || kept {
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
+				Str("title", render.TruncateTitle(pr.Title)).
 				Msg("Closed")
 		}
 	}
@@ -321,7 +322,7 @@ func (a *ActionRunner) executeForPR(
 		} else {
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
+				Str("title", render.TruncateTitle(pr.Title)).
 				Msg("Marked as draft")
 		}
 	}
@@ -332,7 +333,7 @@ func (a *ActionRunner) executeForPR(
 		} else {
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
+				Str("title", render.TruncateTitle(pr.Title)).
 				Msg("Marked as ready")
 		}
 	}
@@ -344,7 +345,7 @@ func (a *ActionRunner) executeForPR(
 		} else {
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
+				Str("title", render.TruncateTitle(pr.Title)).
 				Msg(msg)
 		}
 	}
@@ -354,7 +355,7 @@ func (a *ActionRunner) executeForPR(
 		} else {
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
+				Str("title", render.TruncateTitle(pr.Title)).
 				Msg("Disabled automerge")
 		}
 	}
@@ -365,7 +366,7 @@ func (a *ActionRunner) executeForPR(
 		} else {
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
-				Str("title", truncateTitle(pr.Title)).
+				Str("title", render.TruncateTitle(pr.Title)).
 				Msg("Copilot review requested")
 		}
 	}
@@ -405,7 +406,7 @@ func (a *ActionRunner) executeApproval(
 	}
 	clog.Success().
 		Link("pr", pr.URL, pr.Ref()).
-		Str("title", truncateTitle(pr.Title)).
+		Str("title", render.TruncateTitle(pr.Title)).
 		Msg(msg)
 	return nil
 }
@@ -431,7 +432,7 @@ func (a *ActionRunner) unsubscribeAll(
 		}
 		clog.Success().
 			Link("pr", pr.URL, pr.Ref()).
-			Str("title", truncateTitle(pr.Title)).
+			Str("title", render.TruncateTitle(pr.Title)).
 			Msg("Unsubscribed")
 	}
 	return errs
@@ -1560,14 +1561,14 @@ func (a *ActionRunner) waitForChecks(
 		// Check if PR state changed
 		if prState == "MERGED" {
 			if update != nil {
-				update.Msg("PR already merged").SetSymbol(activeIcons.Check).Send()
+				update.Msg("PR already merged").SetSymbol(render.ActiveIcons.Check).Send()
 			}
 			return fmt.Errorf("PR already merged: %s", pr.URL)
 		}
 		if prState == "CLOSED" {
 			if update != nil {
 				update.Msg("PR was closed").
-					SetSymbol(activeIcons.Cross).
+					SetSymbol(render.ActiveIcons.Cross).
 					SetLevel(clog.LevelWarn).
 					Send()
 			}
@@ -1583,7 +1584,7 @@ func (a *ActionRunner) waitForChecks(
 		case checksFailed:
 			if update != nil {
 				update.Msg("Checks failed").
-					SetSymbol(activeIcons.Cross).
+					SetSymbol(render.ActiveIcons.Cross).
 					SetLevel(clog.LevelError).
 					Send()
 			}
@@ -1941,14 +1942,14 @@ func (b *checkStateBatcher) wait(
 			}
 			if snapshot.prState == "MERGED" {
 				if update != nil {
-					update.Msg("PR already merged").SetSymbol(activeIcons.Check).Send()
+					update.Msg("PR already merged").SetSymbol(render.ActiveIcons.Check).Send()
 				}
 				return fmt.Errorf("PR already merged: %s", pr.URL)
 			}
 			if snapshot.prState == "CLOSED" {
 				if update != nil {
 					update.Msg("PR was closed").
-						SetSymbol(activeIcons.Cross).
+						SetSymbol(render.ActiveIcons.Cross).
 						SetLevel(clog.LevelWarn).
 						Send()
 				}
@@ -1964,7 +1965,7 @@ func (b *checkStateBatcher) wait(
 			case checksFailed:
 				if update != nil {
 					update.Msg("Checks failed").
-						SetSymbol(activeIcons.Cross).
+						SetSymbol(render.ActiveIcons.Cross).
 						SetLevel(clog.LevelError).
 						Send()
 				}

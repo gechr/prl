@@ -66,11 +66,11 @@ func (m tuiModel) timePresetStyle(preset config.TUITimePresetConfig) lg.Style {
 	if age, err := config.ParseTimePresetAge(
 		preset.MaxAge,
 	); err == nil && m.p != nil &&
-		m.p.theme != nil {
-		if m.p.theme.Red != nil {
-			style = *m.p.theme.Red
+		m.p.Theme != nil {
+		if m.p.Theme.Red != nil {
+			style = *m.p.Theme.Red
 		}
-		for _, threshold := range m.p.theme.TimeAgoThresholds {
+		for _, threshold := range m.p.Theme.TimeAgoThresholds {
 			if age < threshold.MaxAge {
 				style = threshold.Style
 				break

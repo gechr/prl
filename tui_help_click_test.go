@@ -13,6 +13,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -50,7 +51,7 @@ func TestFilterFooterApplyAndExit(t *testing.T) {
 	base := cellStyle(h, apply)
 	apply.Hover()
 	waitCellStyle(t, h, apply, func(s reel.CellStyle) bool { return s.Bg != base.Bg })
-	requireScreenColor(t, cellStyle(h, apply).Bg, colorSelectionBG)
+	requireScreenColor(t, cellStyle(h, apply).Bg, render.ColorSelectionBG)
 	apply.LeftClick().WaitNot("enter apply").Resize(120, 25).Wait("Cedar").AssertNot("Birch")
 	h.Key("/").Wait("esc exit")
 	h.Locate(reel.Contains("esc exit")).Offset(4, 0).LeftClick().Wait("Birch").AssertNot("esc exit")
@@ -196,7 +197,7 @@ func TestShortcutLayoutTracksWidthModeAndLabels(t *testing.T) {
 	hints := []key.Hint{{Key: "x", Desc: "\u2600\ufe0f"}, {Key: "y", Desc: "go"}}
 	m.width = ansi.WcWidth.StringWidth(" x \u2600\ufe0f" + helpGap + "y go")
 	require.Equal(t, 1, m.helpLines(hints))
-	m.p = m.p.withGraphemeWidth()
+	m.p = m.p.WithGraphemeWidth()
 	require.Equal(t, 2, m.helpLines(hints))
 	m.width++
 	require.Equal(t, 1, m.helpLines(hints))
@@ -246,7 +247,7 @@ func TestHelpHintHoverHighlightsTheHint(t *testing.T) {
 	text := h.View()
 	hint.Hover()
 	waitCellStyle(t, h, hint, func(s reel.CellStyle) bool { return s.Bg != base.Bg })
-	requireScreenColor(t, cellStyle(h, hint).Bg, colorSelectionBG)
+	requireScreenColor(t, cellStyle(h, hint).Bg, render.ColorSelectionBG)
 	require.Equal(t, text, h.View())
 	h.Locate(reel.Contains("TITLE")).Hover()
 	waitCellStyle(t, h, hint, func(s reel.CellStyle) bool { return s == base })
@@ -263,7 +264,7 @@ func TestReviewFooterCommentHoverAndClick(t *testing.T) {
 			base := cellStyle(h, hint)
 			hint.Hover()
 			waitCellStyle(t, h, hint, func(s reel.CellStyle) bool { return s.Bg != base.Bg })
-			requireScreenColor(t, cellStyle(h, hint).Bg, colorSelectionBG)
+			requireScreenColor(t, cellStyle(h, hint).Bg, render.ColorSelectionBG)
 			hint.LeftClick().Wait("Comment on " + pr.Ref() + "?")
 		})
 	}

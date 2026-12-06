@@ -21,6 +21,7 @@ import (
 	"github.com/gechr/primer/titlebox"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/render"
 )
 
 const (
@@ -51,8 +52,8 @@ type tuiScreen struct {
 }
 
 func newTUIScreen(method ansi.Method) *tuiScreen {
-	bg := lg.LightDark(!paletteIsLight)(color.White, color.Black)
-	s := &tuiScreen{fg: colorText, bg: bg}
+	bg := lg.LightDark(!render.PaletteIsLight)(color.White, color.Black)
+	s := &tuiScreen{fg: render.ColorText, bg: bg}
 	s.resetRoot(method)
 	return s
 }
@@ -358,7 +359,7 @@ func (m tuiModel) confirmButtons() (bloom.Child, int) {
 	}
 	const gap = 2
 	if d.info {
-		add(confirmOKID, "OK", formPill(colorBlack, colorTitle))
+		add(confirmOKID, "OK", formPill(render.ColorBlack, render.ColorTitle))
 	} else {
 		no, yes := m.styles.confirmNoDim, m.styles.confirmYesDim
 		if cmp.Or(d.hovered, s.focus.Current()) == confirmYesID {
@@ -414,7 +415,7 @@ func reviewChevronLayers(
 			NoWrap().
 			ID(bloom.ID(chevronPrefix + label + "/" + direction)).
 			Style(style).
-			HoverStyle(style.Foreground(colorTitle))
+			HoverStyle(style.Foreground(render.ColorTitle))
 		layers = append(layers, bloom.Layer(node).Place(image.Rect(x, y+row, x+w, y+row+1)))
 	}
 	for i, row := range rows {
@@ -442,7 +443,7 @@ func formFooterHint(hint form.FooterHint, label string, width int) bloom.Child {
 		var node bloom.Child = bloom.Text(line).NoWrap()
 		if hint.Enabled {
 			id := formHintID(hint) + bloom.ID("/"+strconv.Itoa(n))
-			node = bloom.Text(line).NoWrap().ID(id).HoverStyle(footerHover(cursorLineBG))
+			node = bloom.Text(line).NoWrap().ID(id).HoverStyle(footerHover(render.CursorLineBG))
 		}
 		lines = append(lines, node)
 	}

@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/render"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -36,11 +37,11 @@ type listRowClick struct {
 
 func (m tuiModel) stackHeaderLine(entry tuiListLine, index string) string {
 	folded := m.collapsedStacks[entry.stackKey]
-	arrow := styleStackArrow
+	arrow := render.StyleStackArrow
 	if folded {
-		arrow = styleHeading
+		arrow = render.StyleHeading
 	}
-	header := styleStackHeader.Inherit(arrow).Italic(folded)
+	header := render.StyleStackHeader.Inherit(arrow).Italic(folded)
 	prefix := tuiNonCursorPrefix
 	if entry.row == m.cursor {
 		prefix = m.styles.cursor.Render(tuiCursorPrefix)
@@ -56,12 +57,12 @@ func (m tuiModel) measureStackSuffix() int {
 	if !m.stacksEnabled() {
 		return 0
 	}
-	rows := make([]TableRow, len(m.items))
+	rows := make([]render.TableRow, len(m.items))
 	for i, item := range m.items {
 		rows[i].Item = item
 	}
 	width := 0
-	for _, group := range stackGroups(rows) {
+	for _, group := range render.StackGroups(rows) {
 		if len(group) > 1 {
 			width = max(width, len(stackLetter(len(group)-1)))
 		}
@@ -111,7 +112,7 @@ func (m tuiModel) listLines() []tuiListLine {
 					row:      idx,
 					group:    group,
 					header:   item.StackHeader,
-					tree:     activeIcons.StackCollapsed + "  ",
+					tree:     render.ActiveIcons.StackCollapsed + "  ",
 					stackKey: item.StackKey,
 				},
 			)
@@ -124,7 +125,7 @@ func (m tuiModel) listLines() []tuiListLine {
 				row:      -1,
 				group:    group,
 				header:   item.StackHeader,
-				tree:     activeIcons.StackExpanded + "  ",
+				tree:     render.ActiveIcons.StackExpanded + "  ",
 				stackKey: item.StackKey,
 			},
 		)

@@ -23,6 +23,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -232,26 +233,26 @@ func TestConfirmButtonHover(t *testing.T) {
 	for _, light := range []bool{false, true} {
 		for _, mode := range []config.IconMode{config.IconUnicode, config.IconNerd} {
 			t.Run(fmt.Sprintf("light=%t/%s", light, mode), func(t *testing.T) {
-				oldLight, oldIcons := paletteIsLight, activeIcons
-				initPalette(light)
-				useIcons(iconsFor(mode))
+				oldLight, oldIcons := render.PaletteIsLight, render.ActiveIcons
+				render.InitPalette(light)
+				render.UseIcons(render.IconsFor(mode))
 				t.Cleanup(func() {
-					initPalette(oldLight)
-					useIcons(oldIcons)
+					render.InitPalette(oldLight)
+					render.UseIcons(oldIcons)
 				})
 
 				h := newTUIHarness(t, openPlainConfirm(t, plainConfirmModel()))
 				yes := h.Locate(reel.Contains(" Yes ")).Offset(1, 0)
 				no := h.Locate(reel.Contains(" No ")).Offset(1, 0)
 				defaultYes, defaultNo := cellStyle(h, yes), cellStyle(h, no)
-				requireScreenColor(t, defaultYes.Bg, colorOK)
+				requireScreenColor(t, defaultYes.Bg, render.ColorOK)
 				no.Hover()
 				waitCellStyle(t, h, no, func(s reel.CellStyle) bool { return s != defaultNo })
-				requireScreenColor(t, cellStyle(h, no).Bg, colorDanger)
-				requireScreenColor(t, cellStyle(h, yes).Fg, colorOK)
+				requireScreenColor(t, cellStyle(h, no).Bg, render.ColorDanger)
+				requireScreenColor(t, cellStyle(h, yes).Fg, render.ColorOK)
 				require.NotEqual(t, defaultYes.Bg, cellStyle(h, yes).Bg)
 				if mode == config.IconNerd {
-					requireScreenColor(t, cellStyle(h, no.Offset(-2, 0)).Fg, colorDanger)
+					requireScreenColor(t, cellStyle(h, no.Offset(-2, 0)).Fg, render.ColorDanger)
 				}
 				no.Offset(0, -1).Hover()
 				waitCellStyle(t, h, no, func(s reel.CellStyle) bool { return s == defaultNo })
@@ -283,17 +284,19 @@ func TestPlainConfirmDialogRendersPromptAndButtons(t *testing.T) {
 }
 
 func TestNerdConfirmDialogsRenderPillCapsWithoutShifting(t *testing.T) {
-	previous := activeIcons
-	useIcons(iconsFor(config.IconNerd))
-	t.Cleanup(func() { useIcons(previous) })
+	previous := render.ActiveIcons
+	render.UseIcons(render.IconsFor(config.IconNerd))
+	t.Cleanup(func() { render.UseIcons(previous) })
 	assertCaps := func(t *testing.T, h *steep.Harness, label string) {
 		t.Helper()
 		at := h.Locate(
-			reel.Contains(activeIcons.PillLeft + " " + label + " " + activeIcons.PillRight),
+			reel.Contains(
+				render.ActiveIcons.PillLeft + " " + label + " " + render.ActiveIcons.PillRight,
+			),
 		)
 		line := strings.Split(h.View(), constant.Newline)[at.Y]
-		require.Equal(t, 1, strings.Count(line, activeIcons.PillLeft))
-		require.Equal(t, 1, strings.Count(line, activeIcons.PillRight))
+		require.Equal(t, 1, strings.Count(line, render.ActiveIcons.PillLeft))
+		require.Equal(t, 1, strings.Count(line, render.ActiveIcons.PillRight))
 	}
 	t.Run("confirmation", func(t *testing.T) {
 		h := newTUIHarness(t, openPlainConfirm(t, plainConfirmModel()))
@@ -361,7 +364,7 @@ func TestInputConfirmDialogSeparatesAndAccentsField(t *testing.T) {
 	for _, at := range []steep.Location{border, border.Offset(2, 0)} {
 		style := cellStyle(h, at)
 		require.NotZero(t, style.Attrs&vt.AttrBold)
-		requireScreenColor(t, style.Fg, colorAccent)
+		requireScreenColor(t, style.Fg, render.ColorAccent)
 	}
 }
 
@@ -438,9 +441,9 @@ func TestReviewConfirmDialogUpdatesDependentFields(t *testing.T) {
 func TestReviewConfirmDialogClickChevrons(t *testing.T) {
 	for _, mode := range []config.IconMode{config.IconUnicode, config.IconNerd} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
-			old := activeIcons
-			useIcons(iconsFor(mode))
-			t.Cleanup(func() { useIcons(old) })
+			old := render.ActiveIcons
+			render.UseIcons(render.IconsFor(mode))
+			t.Cleanup(func() { render.UseIcons(old) })
 
 			pr := testReviewPullRequest()
 			m := approvalTestModel("", pr)
@@ -462,7 +465,7 @@ func TestReviewConfirmDialogClickChevrons(t *testing.T) {
 			normalLeft, normalRight := cellStyle(h, start), cellStyle(h, at)
 			at.Hover()
 			waitCellStyle(t, h, at, func(s reel.CellStyle) bool { return s.Fg != normalRight.Fg })
-			requireScreenColor(t, cellStyle(h, at).Fg, colorTitle)
+			requireScreenColor(t, cellStyle(h, at).Fg, render.ColorTitle)
 			require.Equal(t, normalRight.Bg, cellStyle(h, at).Bg)
 			require.Equal(t, normalRight.Attrs, cellStyle(h, at).Attrs)
 			require.Equal(t, normalLeft, cellStyle(h, start))
@@ -555,9 +558,9 @@ func TestModalBackdropTracksTerminalColors(t *testing.T) {
 		{"light", true, lg.Color("#f1efe9")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			previous := paletteIsLight
-			initPalette(tc.light)
-			t.Cleanup(func() { initPalette(previous) })
+			previous := render.PaletteIsLight
+			render.InitPalette(tc.light)
+			t.Cleanup(func() { render.InitPalette(previous) })
 
 			m := numberedListTestModel(3)
 			m.width, m.height = 140, 52
@@ -577,7 +580,7 @@ func TestModalBackdropTracksTerminalColors(t *testing.T) {
 				h.Key(modal.key).Wait(modal.label)
 				requireScreenColor(t, cellStyle(h, cell).Fg, mixer.Mix(fg, tc.bg, 0.5))
 				border := h.Locate(reel.Contains("╭"))
-				requireScreenColor(t, cellStyle(h, border).Fg, colorAccent)
+				requireScreenColor(t, cellStyle(h, border).Fg, render.ColorAccent)
 				requireScreenColor(t, cellStyle(h, border).Bg, tc.bg)
 				cell.Wheel(vt.MouseWheelDown)
 				if modal.key == "?" {

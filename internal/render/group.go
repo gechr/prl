@@ -1,4 +1,4 @@
-package main
+package render
 
 import (
 	"cmp"
@@ -55,9 +55,9 @@ type groupNode struct {
 	url      string
 }
 
-// groupAuthorResolver lazily creates an author resolver only when an author
+// GroupAuthorResolver lazily creates an author resolver only when an author
 // appears in the requested grouping keys.
-func groupAuthorResolver(keys []cli.GroupKey, cfg *config.Config) *author.Resolver {
+func GroupAuthorResolver(keys []cli.GroupKey, cfg *config.Config) *author.Resolver {
 	if slices.Contains(keys, cli.GroupAuthor) {
 		return author.NewResolver(cfg)
 	}
@@ -89,10 +89,10 @@ func commonOwner(prs []github.PullRequest) string {
 	return owner
 }
 
-// shouldStripGroupRepoOwner reports whether repo buckets can safely use bare
+// ShouldStripGroupRepoOwner reports whether repo buckets can safely use bare
 // names. Multiple positive owner scopes stay qualified even when the fetched
 // sample happens to contain results from only one of them.
-func shouldStripGroupRepoOwner(prs []github.PullRequest, owners []string) bool {
+func ShouldStripGroupRepoOwner(prs []github.PullRequest, owners []string) bool {
 	positive, _ := cli.SplitNegated(search.FilterAllValue(owners))
 	return len(positive) <= 1 && commonOwner(prs) != ""
 }
@@ -213,7 +213,7 @@ func buildGroupNodesRecursive(
 
 		nodeURL := ""
 		if nodeLinkable {
-			nodeURL = groupSearchURL(params, nodePath)
+			nodeURL = GroupSearchURL(params, nodePath)
 		}
 		nodes = append(nodes, groupNode{
 			Value: value,
@@ -233,7 +233,7 @@ func buildGroupNodesRecursive(
 	return nodes
 }
 
-func groupSearchURL(params *search.Params, path []search.GroupFilter) string {
+func GroupSearchURL(params *search.Params, path []search.GroupFilter) string {
 	for _, filter := range slices.Backward(path) {
 		if filter.Repo != "" {
 			return search.RepoPullsURL(
@@ -320,7 +320,7 @@ func resolveGroupAuthorNames(
 	for i := range nodes {
 		if key == cli.GroupAuthor && nodes[i].Value != groupNoneValue {
 			login := nodes[i].Value
-			display := buildAuthorModel(login, resolver).Display
+			display := BuildAuthorModel(login, resolver).Display
 			if display != login {
 				nodes[i].Value = display
 				nodes[i].colorKey = login
@@ -359,7 +359,7 @@ func groupStateRank(value string) int {
 	return len(groupStateOrder)
 }
 
-// renderGroup renders a breakdown of prs bucketed by keys. When asJSON is true
+// Group renders a breakdown of prs bucketed by keys. When asJSON is true
 // it emits the nested node tree as JSON. Otherwise each top-level group becomes
 // a block - a header followed by its indented members, one per line - and the
 // blocks stack in a single column when they fit the terminal height, or flow
@@ -370,7 +370,7 @@ func groupStateRank(value string) int {
 // prl's semantic state colours, the rest via entityColor (nil disables entity
 // colour). On a TTY, every exactly representable bucket links to a GitHub
 // search for its complete ancestor path.
-func renderGroup(
+func Group(
 	prs []github.PullRequest,
 	keys []cli.GroupKey,
 	asJSON, tty bool,
@@ -424,7 +424,7 @@ func groupBlock(
 	walk = func(node groupNode, depth int, prefix, childPrefix string) {
 		guide := prefix
 		if tty && guide != "" {
-			guide = styleDim.Render(guide)
+			guide = StyleDim.Render(guide)
 		}
 		lines = append(lines, guide+groupNodeLabel(node, depth, keys, tty, entityColor))
 		for i, c := range node.Children {
@@ -468,7 +468,7 @@ func groupNodeLabel(
 		bucketColor = groupBucketColor(keys[depth], colorKey, entityColor)
 	}
 	if len(n.Children) > 0 {
-		style := styleText.Bold(true)
+		style := StyleText.Bold(true)
 		if depth > 0 && bucketColor != nil { // top-level headers stay plain
 			style = lg.NewStyle().Bold(true).Foreground(bucketColor)
 		}
@@ -476,7 +476,7 @@ func groupNodeLabel(
 	} else {
 		name = styleGroupName(name, bucketColor)
 	}
-	count = styleDim.Render(count)
+	count = StyleDim.Render(count)
 	if n.url != "" {
 		name = xansi.Force().Hyperlink(n.url, name)
 	}
@@ -735,15 +735,15 @@ func groupJoin(cols [][]string, method xansi.Method) []string {
 	return lines
 }
 
-// groupCapNotice returns the warning shown when the match set exceeds GitHub's
+// GroupCapNotice returns the warning shown when the match set exceeds GitHub's
 // 1000-result search cap, so a sampled breakdown is not read as exhaustive.
-func groupCapNotice(shown, total int, tty bool) string {
+func GroupCapNotice(shown, total int, tty bool) string {
 	msg := fmt.Sprintf(
 		"Showing the %d most recent of %d matches (GitHub caps search results at %d)",
 		shown, total, constant.MaxGroupResults,
 	)
 	if tty {
-		return styleWarning.Render(activeIcons.Warning + " " + msg)
+		return StyleWarning.Render(ActiveIcons.Warning + " " + msg)
 	}
 	return msg
 }

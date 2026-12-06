@@ -22,6 +22,7 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin/plugintest"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -70,11 +71,11 @@ func TestInlineGutterAndComposerGeometry(t *testing.T) {
 				body := h.Locate(reel.Contains("Write a comment"))
 				require.Equal(t, title.Y+2, body.Y)
 				require.Equal(t, title.X+1, body.X)
-				requireScreenColor(t, cellStyle(h, title).Fg, colorAccent)
+				requireScreenColor(t, cellStyle(h, title).Fg, render.ColorAccent)
 				cancel := h.Locate(reel.Contains(" Cancel ")).Offset(1, 0)
 				post := h.Locate(reel.Contains(" Comment ")).Offset(1, 0)
 				plain, focused := cellStyle(h, cancel), cellStyle(h, post)
-				requireScreenColor(t, focused.Bg, colorTitle)
+				requireScreenColor(t, focused.Bg, render.ColorTitle)
 				cancel.Hover()
 				waitCellStyle(t, h, cancel, func(s reel.CellStyle) bool { return s == focused })
 				require.Equal(t, plain, cellStyle(h, post))
@@ -689,9 +690,9 @@ func TestInlineThreadPresentation(t *testing.T) {
 		icons config.IconMode
 	}{{config.ThemeDark, 170, config.IconNerd}, {config.ThemeLight, 90, config.IconUnicode}} {
 		t.Run(tc.theme, func(t *testing.T) {
-			previous := activeIcons
-			useIcons(iconsFor(tc.icons))
-			t.Cleanup(func() { useIcons(previous) })
+			previous := render.ActiveIcons
+			render.UseIcons(render.IconsFor(tc.icons))
+			t.Cleanup(func() { render.UseIcons(previous) })
 			m := inlineDiffModel(
 				t,
 				tc.width,
@@ -797,7 +798,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 			require.Equal(t, "╌", screen[name.Y-2][right-2].Content)
 			require.Equal(t, "╌", screen[reply.Y][name.X-1].Content)
 			require.Equal(t, "╌", screen[reply.Y][right-1].Content)
-			rightCap := m.reviewWidthMethod().StringWidth(activeIcons.PillRight)
+			rightCap := m.reviewWidthMethod().StringWidth(render.ActiveIcons.PillRight)
 			gapX := reply.X + len("Reply") + 1 + rightCap
 			require.Equal(t, right-2, gapX)
 			require.Empty(t, strings.TrimSpace(screen[reply.Y][gapX].Content))
@@ -830,7 +831,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 				require.Empty(t, screen[name.Y][x].Link.URL)
 			}
 			requireScreenColor(t, cellStyle(h, body).Bg, palette.ThreadPanel.GetBackground())
-			authorStyle := m.p.authorStyle(buildAuthorModel("reader", resolver))
+			authorStyle := m.p.AuthorStyle(render.BuildAuthorModel("reader", resolver))
 			nameStyle := screen[name.Y][name.X].Style
 			requireScreenColor(t, nameStyle.Fg, authorStyle.GetForeground())
 			requireScreenColor(t, cellStyle(h, login).Fg, authorStyle.GetForeground())
@@ -845,8 +846,8 @@ func TestInlineThreadPresentation(t *testing.T) {
 				stamp  time.Time
 				url    string
 			}{{"River Finch (reader)", name.Y, firstAt, firstURL}, {"@visitor", visitor.Y, secondAt, secondURL}} {
-				compact := compactTimeAtWidth(tc.width - m.listPrefixWidth())
-				stampText := m.p.renderTimeAgo(comment.stamp, compact, false)
+				compact := render.CompactTimeAtWidth(tc.width - m.listPrefixWidth())
+				stampText := m.p.RenderTimeAgo(comment.stamp, compact, false)
 				row := screen[comment.row]
 				h.Assert(comment.author + " · " + stampText)
 				start := name.X + len(comment.author) + 3
@@ -866,7 +867,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 			deletePill := h.Locate(reel.Contains("Delete"))
 			require.Equal(t, name.Y, deletePill.Y)
 			require.Equal(t, reply.X+len("Reply"), deletePill.X+len("Delete"))
-			leftCap := m.reviewWidthMethod().StringWidth(activeIcons.PillLeft)
+			leftCap := m.reviewWidthMethod().StringWidth(render.ActiveIcons.PillLeft)
 			for x := name.X - 1; x < deletePill.X-1-leftCap; x++ {
 				require.Equal(t, nameStyle.Bg, screen[name.Y][x].Style.Bg, "author column %d", x)
 			}
@@ -875,18 +876,18 @@ func TestInlineThreadPresentation(t *testing.T) {
 			require.Empty(t, screen[name.Y][right].Link.URL)
 			require.Empty(t, strings.TrimSpace(screen[reply.Y+1][name.X-2].Content))
 			normal := cellStyle(h, reply)
-			requireScreenColor(t, normal.Fg, colorReplyText)
+			requireScreenColor(t, normal.Fg, render.ColorReplyText)
 			requireScreenColor(t, normal.Bg, railColor)
 			reply.Hover()
 			waitCellStyle(t, h, reply, func(s reel.CellStyle) bool { return s.Bg != normal.Bg })
-			requireScreenColor(t, cellStyle(h, reply).Fg, colorReplyText)
-			requireScreenColor(t, cellStyle(h, reply).Bg, colorAccent)
+			requireScreenColor(t, cellStyle(h, reply).Fg, render.ColorReplyText)
+			requireScreenColor(t, cellStyle(h, reply).Bg, render.ColorAccent)
 			reply.Offset(gapX-reply.X, 0).LeftClick()
 			waitCellStyle(t, h, reply, func(s reel.CellStyle) bool { return s.Bg == normal.Bg })
 			h.AssertNot("Write a reply")
 			edge := reply.Offset(-1, 0)
 			if tc.icons == config.IconNerd {
-				h.Assert(iconsNerd.PillLeft + " Reply " + iconsNerd.PillRight)
+				h.Assert(render.IconsNerd.PillLeft + " Reply " + render.IconsNerd.PillRight)
 				edge = reply.Offset(-2, 0)
 			}
 			edge.LeftClick().Wait("Write a reply")
@@ -1050,7 +1051,7 @@ func TestEditInlineComment(t *testing.T) {
 		updateNormal := cellStyle(h, update)
 		update.Hover()
 		waitCellStyle(t, h, update, func(s reel.CellStyle) bool { return s.Bg != updateNormal.Bg })
-		requireScreenColor(t, cellStyle(h, update).Bg, colorTitle)
+		requireScreenColor(t, cellStyle(h, update).Bg, render.ColorTitle)
 		h.Paste(" discarded").Wait("Second note discarded")
 		h.Locate(reel.Contains("Cancel")).LeftClick().WaitNot(title).AssertNot("discarded")
 		h.Locate(reel.Contains("Edit")).LeftClick().Wait(title)

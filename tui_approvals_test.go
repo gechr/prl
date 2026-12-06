@@ -25,6 +25,7 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -122,7 +123,7 @@ func TestBeginApprovalWithoutFilterKeepsRowAndMarksIt(t *testing.T) {
 	m.beginApproval([]github.PRKey{key})
 
 	require.False(t, m.filterHidden[key])
-	require.Equal(t, activeIcons.Check+" ", ansi.Strip(m.rowGutter(0)))
+	require.Equal(t, render.ActiveIcons.Check+" ", ansi.Strip(m.rowGutter(0)))
 	require.Equal(t, m.styles.statusOK.Bold(true).Render(tuiCursorPrefix), m.rowCursor(0))
 }
 
@@ -213,7 +214,7 @@ func TestApprovalSuccessInvalidatesInFlightRefresh(t *testing.T) {
 	stale.ViewerApproved = false
 	m, _ = updateModel(t, m, refreshResultMsg{
 		queryGen: 5,
-		items:    []PRRowModel{{PR: stale}},
+		items:    []render.PRRowModel{{PR: stale}},
 	})
 	require.Len(t, m.rows, 2)
 	require.True(t, github.IsViewerApproved(m.rows[0].Item.PR))
@@ -224,7 +225,7 @@ func TestRefreshDuringPendingApprovalKeepsRowHidden(t *testing.T) {
 	key := github.MakePRKey(m.rows[0].Item.PR)
 	m.beginApproval([]github.PRKey{key})
 
-	fresh := []PRRowModel{{PR: prtest.PR(1)}, {PR: prtest.PR(2)}}
+	fresh := []render.PRRowModel{{PR: prtest.PR(1)}, {PR: prtest.PR(2)}}
 	m, _ = updateModel(t, m, refreshResultMsg{queryGen: m.queryGen, items: fresh})
 
 	require.True(t, m.filterHidden[key])
@@ -694,7 +695,7 @@ func TestRenderPRStatusLine(t *testing.T) {
 
 	require.Equal(
 		t,
-		"CI failed · Review required · "+activeIcons.Check+" Approved by you",
+		"CI failed · Review required · "+render.ActiveIcons.Check+" Approved by you",
 		ansi.Strip(m.renderPRStatusLine(pr)),
 	)
 
@@ -714,7 +715,7 @@ func TestRenderPRStatusLine(t *testing.T) {
 	pr.ViewerApproved = true
 	require.Equal(
 		t,
-		"Needs review · "+activeIcons.Check+" Approved by you",
+		"Needs review · "+render.ActiveIcons.Check+" Approved by you",
 		ansi.Strip(m.renderPRStatusLine(pr)),
 	)
 
@@ -781,7 +782,7 @@ func TestRenderPRStatusLineReviewStates(t *testing.T) {
 				pr.ReviewDecision = constant.ReviewChanges
 				pr.ViewerApproved = true
 			},
-			want: "Changes requested · " + activeIcons.Check + " Approved by you",
+			want: "Changes requested · " + render.ActiveIcons.Check + " Approved by you",
 		},
 		{
 			name: "changes requested with failing CI",
@@ -803,15 +804,15 @@ func TestRenderPRStatusLineReviewStates(t *testing.T) {
 }
 
 func TestRenderPRStatusLineSpacesPills(t *testing.T) {
-	useIcons(iconsNerd)
-	t.Cleanup(func() { useIcons(iconsUnicode) })
+	render.UseIcons(render.IconsNerd)
+	t.Cleanup(func() { render.UseIcons(render.IconsUnicode) })
 	pr := prtest.PR(1)
 	pr.MergeStatus = github.MergeStatusCIFailed
 	m := approvalTestModel("", pr)
 
 	want := m.renderDetailStatus(pr) + " " +
-		statusBadge("Needs your review", "", colorGitHubAccent,
-			lg.NewStyle().Foreground(colorGitHubAccent))
+		statusBadge("Needs your review", "", render.ColorGitHubAccent,
+			lg.NewStyle().Foreground(render.ColorGitHubAccent))
 	require.Equal(t, want, m.renderPRStatusLine(pr))
 }
 
@@ -865,7 +866,7 @@ func TestDiffHeaderPreservesLinksAndTerminalCellWidths(t *testing.T) {
 		line := root.Render(width, 1, header)
 		require.Equal(
 			t,
-			method.Truncate(title, diffHeaderMinTitle, valueEllipsis)+helpGap+status,
+			method.Truncate(title, diffHeaderMinTitle, render.ValueEllipsis)+helpGap+status,
 			ansi.Strip(line),
 		)
 		screen := canvas.Parse(line, method)
@@ -873,7 +874,7 @@ func TestDiffHeaderPreservesLinksAndTerminalCellWidths(t *testing.T) {
 		require.Empty(t, screen.CellAt(width-1, 0).Link.URL)
 		require.Equal(
 			t,
-			method.Truncate(title, width-1, valueEllipsis),
+			method.Truncate(title, width-1, render.ValueEllipsis),
 			ansi.Strip(root.Render(width-1, 1, header)),
 		)
 	}
@@ -911,7 +912,7 @@ func TestLocalFiltersSurviveRefresh(t *testing.T) {
 	m := approvalTestModel("", prtest.PR(2))
 	m.cli.CI = github.CIFilterNotFailing
 
-	fresh := []PRRowModel{{PR: failing}, {PR: prtest.PR(2)}}
+	fresh := []render.PRRowModel{{PR: failing}, {PR: prtest.PR(2)}}
 	m, _ = updateModel(t, m, refreshResultMsg{queryGen: m.queryGen, items: fresh})
 
 	require.Len(t, m.rows, 2, "rows outside the CI filter are kept, hidden")
@@ -1193,7 +1194,7 @@ func TestFailedApprovalProjectsLatestConfirmedRead(t *testing.T) {
 	m, _ = updateModel(
 		t,
 		m,
-		refreshResultMsg{items: buildPRRowModels([]github.PullRequest{pr}, "", nil)},
+		refreshResultMsg{items: render.BuildPRRowModels([]github.PullRequest{pr}, "", nil)},
 	)
 	m.settleApprovals([]approvalResult{{key: key, err: errApproveTest}})
 	require.True(t, m.confirmed.get(key).ViewerApproved)
@@ -1203,11 +1204,11 @@ func TestFailedApprovalProjectsLatestConfirmedRead(t *testing.T) {
 func approvalTestModel(review string, prs ...github.PullRequest) tuiModel {
 	cli := testCLI()
 	cli.Review = review
-	items := make([]PRRowModel, len(prs))
-	rows := make([]TableRow, len(prs))
+	items := make([]render.PRRowModel, len(prs))
+	rows := make([]render.TableRow, len(prs))
 	for i, pr := range prs {
-		items[i] = PRRowModel{PR: pr, MergeStatus: pr.MergeStatus}
-		rows[i] = TableRow{Item: items[i]}
+		items[i] = render.PRRowModel{PR: pr, MergeStatus: pr.MergeStatus}
+		rows[i] = render.TableRow{Item: items[i]}
 	}
 	return tuiModel{
 		cli:           cli,

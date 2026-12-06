@@ -1,4 +1,4 @@
-package main
+package render
 
 import (
 	"encoding/json"
@@ -10,8 +10,8 @@ import (
 	xslices "github.com/gechr/x/slices"
 )
 
-// renderURLs outputs one URL per line.
-func renderURLs(prs []github.PullRequest) string {
+// URLs outputs one URL per line.
+func URLs(prs []github.PullRequest) string {
 	lines := make([]string, 0, len(prs))
 	for _, pr := range prs {
 		lines = append(lines, pr.URL)
@@ -19,8 +19,8 @@ func renderURLs(prs []github.PullRequest) string {
 	return strings.Join(lines, constant.Newline)
 }
 
-// renderBullets outputs "* <url>" per line.
-func renderBullets(prs []github.PullRequest) string {
+// Bullets outputs "* <url>" per line.
+func Bullets(prs []github.PullRequest) string {
 	lines := make([]string, 0, len(prs))
 	for _, pr := range prs {
 		lines = append(lines, "* "+pr.URL)
@@ -28,8 +28,8 @@ func renderBullets(prs []github.PullRequest) string {
 	return strings.Join(lines, constant.Newline)
 }
 
-// renderRepos outputs unique repo names in alphabetical order.
-func renderRepos(prs []github.PullRequest) string {
+// Repos outputs unique repo names in alphabetical order.
+func Repos(prs []github.PullRequest) string {
 	names := make([]string, 0, len(prs))
 	for _, pr := range prs {
 		names = append(names, pr.Repository.Name)
@@ -39,8 +39,8 @@ func renderRepos(prs []github.PullRequest) string {
 	return strings.Join(names, constant.Newline)
 }
 
-// renderJSON outputs pretty-printed sorted JSON.
-func renderJSON(prs []github.PullRequest) (string, error) {
+// JSON outputs pretty-printed sorted JSON.
+func JSON(prs []github.PullRequest) (string, error) {
 	data, err := json.MarshalIndent(prs, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("marshaling JSON: %w", err)

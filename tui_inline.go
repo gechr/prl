@@ -19,6 +19,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/render"
 )
 
 const (
@@ -95,7 +96,7 @@ func newInlineComposer(
 		Selection:   palette.Selected,
 	}
 	styles.Cursor.Blink = false
-	styles.Cursor.Color = colorAccent
+	styles.Cursor.Color = render.ColorAccent
 	input.SetStyles(styles)
 	input.SetValue(draft)
 	input.Focus()
@@ -105,8 +106,8 @@ func newInlineComposer(
 func (e *inlineComposer) button(label string, post bool) bloom.Child {
 	id := bloom.ID("inline-" + label)
 	style := pillButtonStyle(
-		styleAccent.Bold(!post && e.target.thread != "").Padding(0, 1),
-		colorAccent,
+		render.StyleAccent.Bold(!post && e.target.thread != "").Padding(0, 1),
+		render.ColorAccent,
 		true,
 	)
 	if e.hovered == id || (post && e.hovered == "") {
@@ -116,7 +117,7 @@ func (e *inlineComposer) button(label string, post bool) bloom.Child {
 		case post && e.target.thread != "" && e.target.commentID == 0:
 			style = e.palette.ReplyButton
 		default:
-			style = formPill(colorBlack, colorTitle)
+			style = formPill(render.ColorBlack, render.ColorTitle)
 		}
 	}
 	button := bloom.Text(label).NoWrap().Style(style).ID(id)
@@ -169,7 +170,7 @@ func (e *inlineComposer) render(width, height int, replyTo *diff.LineRange) bloo
 	body := e.scrollableInput.render(inputWidth, bodyHeight, e.palette.Base, e.sending)
 	var rows []bloom.Child
 	if e.err != "" && h > inlineContextRows {
-		rows = append(rows, bloom.Fixed(1, bloom.Text(e.err).Truncate().Style(styleDanger)))
+		rows = append(rows, bloom.Fixed(1, bloom.Text(e.err).Truncate().Style(render.StyleDanger)))
 	}
 	rows = append(rows, bloom.Fill(bloom.Box(field, body)))
 	if h > 1 {
@@ -185,7 +186,7 @@ func (e *inlineComposer) render(width, height int, replyTo *diff.LineRange) bloo
 	)
 	var child bloom.Child = box
 	if framed {
-		top := e.titleRow(width, replyTo, styleAccent.Bold(true).Background(background))
+		top := e.titleRow(width, replyTo, render.StyleAccent.Bold(true).Background(background))
 		child = bloom.Overlay(
 			box,
 			bloom.Layer(bloom.Text(top).NoWrap()).Place(image.Rect(0, 0, width, 1)),

@@ -14,6 +14,7 @@ import (
 	"github.com/gechr/prl/internal/desktop/desktoptest"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/render"
 	xos "github.com/gechr/x/os"
 	"github.com/stretchr/testify/require"
 )
@@ -108,7 +109,7 @@ func TestRefreshAppliesStateFiltersImmediately(t *testing.T) {
 	merged.State = constant.ValueMerged
 	key := github.MakePRKey(merged)
 	m, _ = updateModel(t, m, refreshResultMsg{
-		items: []PRRowModel{{PR: merged}, {PR: prtest.PR(2)}},
+		items: []render.PRRowModel{{PR: merged}, {PR: prtest.PR(2)}},
 	})
 	require.False(t, isShown(m, key))
 	require.Len(t, m.visibleIndices(), 1)
@@ -137,7 +138,7 @@ func TestConfirmedActionSurvivesStaleRefresh(t *testing.T) {
 			m, _ = updateModel(t, m, actionMsg{key: key, action: action})
 			require.False(t, isShown(m, key))
 			m, _ = updateModel(t, m, refreshResultMsg{
-				items: []PRRowModel{{PR: prtest.PR(1)}},
+				items: []render.PRRowModel{{PR: prtest.PR(1)}},
 			})
 			require.False(t, isShown(m, key))
 			require.Contains(t, m.pendingActions, key)
@@ -145,7 +146,7 @@ func TestConfirmedActionSurvivesStaleRefresh(t *testing.T) {
 			m.filterHidden = m.locallyFilteredKeys()
 			require.True(t, isShown(m, key))
 			fresh := *m.prForKey(key)
-			m, _ = updateModel(t, m, refreshResultMsg{items: []PRRowModel{{PR: fresh}}})
+			m, _ = updateModel(t, m, refreshResultMsg{items: []render.PRRowModel{{PR: fresh}}})
 			require.Empty(t, m.pendingActions)
 		})
 	}
@@ -157,7 +158,7 @@ func TestConfirmedActionExpiresOrLeavesResults(t *testing.T) {
 			m := approvalTestModel("", prtest.PR(1))
 			key := m.rowKeyAt(0)
 			m, _ = updateModel(t, m, actionMsg{key: key, action: tuiActionClosed})
-			fresh := []PRRowModel{{PR: prtest.PR(1)}}
+			fresh := []render.PRRowModel{{PR: prtest.PR(1)}}
 			if missing {
 				fresh = nil
 			} else {

@@ -38,6 +38,7 @@ import (
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/markdown"
+	"github.com/gechr/prl/internal/render"
 	"github.com/gechr/prl/internal/timefmt"
 	xansi "github.com/gechr/x/ansi"
 	"github.com/gechr/x/human"
@@ -120,37 +121,37 @@ type tuiStyles struct {
 
 func newTuiStyles() tuiStyles {
 	return tuiStyles{
-		cursor:        styleAccent.Bold(true),
-		defaultChoice: styleDefault.Faint(true),
-		selectedIndex: styleHighlight.Bold(true),
-		statusOK:      styleOK,
-		statusErr:     styleDanger,
-		statusAction:  styleGreen.Bold(true),
-		statusPending: styleAccent.Bold(true),
-		helpText:      styleHelp,
-		helpKey:       styleAccent.Bold(true),
-		separator:     styleAccent.Faint(true),
-		diffHead:      styleHeading.Bold(true),
+		cursor:        render.StyleAccent.Bold(true),
+		defaultChoice: render.StyleDefault.Faint(true),
+		selectedIndex: render.StyleHighlight.Bold(true),
+		statusOK:      render.StyleOK,
+		statusErr:     render.StyleDanger,
+		statusAction:  render.StyleGreen.Bold(true),
+		statusPending: render.StyleAccent.Bold(true),
+		helpText:      render.StyleHelp,
+		helpKey:       render.StyleAccent.Bold(true),
+		separator:     render.StyleAccent.Faint(true),
+		diffHead:      render.StyleHeading.Bold(true),
 		overlayBox: lg.NewStyle().
 			Border(lg.RoundedBorder()).
-			BorderForeground(colorAccent).
+			BorderForeground(render.ColorAccent).
 			Padding(tuiConfirmPadY, tuiConfirmPadX),
 		confirmYes: pillButtonStyle(lg.NewStyle().
-			Background(colorOK).
-			Foreground(colorBlack).
+			Background(render.ColorOK).
+			Foreground(render.ColorBlack).
 			Bold(true).
-			Padding(0, 1), colorOK, false),
+			Padding(0, 1), render.ColorOK, false),
 		confirmYesDim: pillButtonStyle(lg.NewStyle().
-			Foreground(colorOK).
-			Padding(0, 1), colorOK, true),
+			Foreground(render.ColorOK).
+			Padding(0, 1), render.ColorOK, true),
 		confirmNo: pillButtonStyle(lg.NewStyle().
-			Background(colorDanger).
-			Foreground(colorBlack).
+			Background(render.ColorDanger).
+			Foreground(render.ColorBlack).
 			Bold(true).
-			Padding(0, 1), colorDanger, false),
+			Padding(0, 1), render.ColorDanger, false),
 		confirmNoDim: pillButtonStyle(lg.NewStyle().
-			Foreground(colorDanger).
-			Padding(0, 1), colorDanger, true),
+			Foreground(render.ColorDanger).
+			Padding(0, 1), render.ColorDanger, true),
 	}
 }
 
@@ -342,8 +343,8 @@ type screenCheckMsg struct{}
 // refreshResultMsg carries the result of a background data refresh.
 type refreshResultMsg struct {
 	params   *search.Params
-	rows     []TableRow
-	items    []PRRowModel
+	rows     []render.TableRow
+	items    []render.PRRowModel
 	err      error
 	queryGen int // refresh request generation; stale completions are discarded
 }
@@ -365,8 +366,8 @@ type tuiModel struct {
 	contentRevision      int
 	resumeTimeCutoff     *time.Time
 	resumeRefreshPending bool
-	items                []PRRowModel // canonical data for rerender on resize/refresh
-	rows                 []TableRow   // current rendered order; row.Item is the action target
+	items                []render.PRRowModel // canonical data for rerender on resize/refresh
+	rows                 []render.TableRow   // current rendered order; row.Item is the action target
 	header               string
 	colWidths            []int // widths and names of the rendered table columns
 	sortColumns          []string
@@ -523,7 +524,7 @@ type tuiModel struct {
 	login string
 
 	// Retained for re-rendering the table on resize and background refresh.
-	p             *prl
+	p             *render.Renderer
 	cli           *cli.CLI
 	cfg           *config.Config
 	tty           bool
@@ -720,10 +721,10 @@ func (m tuiModel) renderTuiIndexWidth(label string, selected bool, width int) st
 	if selected {
 		return m.styles.selectedIndex.Render(text)
 	}
-	if m.p != nil && m.p.theme != nil {
+	if m.p != nil && m.p.Theme != nil {
 		return m.p.RenderDim(text)
 	}
-	return styleDim.Render(text)
+	return render.StyleDim.Render(text)
 }
 
 // isCurrentUserPR reports whether the given PR was authored by the authenticated user.
@@ -853,7 +854,7 @@ func (m *tuiModel) startRefreshWithPolicy(showStatus bool, policy *search.Refres
 	)
 }
 
-func (m *tuiModel) startHeadValidation(items []PRRowModel) tea.Cmd {
+func (m *tuiModel) startHeadValidation(items []render.PRRowModel) tea.Cmd {
 	if m.gql == nil || m.metadataCache == nil || len(items) == 0 {
 		return nil
 	}
@@ -1479,7 +1480,7 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 		flashCmd = flashResult(&m, msg.action.String(), msg.ref+", "+kept.Detail(), "", true)
 	}
 	if hint != nil {
-		cmd := styleAccent.Bold(true).Render(hint.Hint)
+		cmd := render.StyleAccent.Bold(true).Render(hint.Hint)
 		m.showInfo("To also mute notifications, run:\n\n" + cmd)
 	}
 	if idx < 0 {
@@ -1895,7 +1896,7 @@ func (m tuiModel) viewList() tea.View {
 		padding := strings.Repeat(" ", max(0, rowWidth-method.StringWidth(line)))
 		return layout.PreserveBackground(line+padding, bg)
 	}
-	rowHover := lg.NewStyle().Background(colorSelectionBG)
+	rowHover := lg.NewStyle().Background(render.ColorSelectionBG)
 	listHeight := viewport + m.listHeaderAndFilterRows()
 	hoverEnabled := m.canOpenPresetMenu(listHeight) && !m.presetMenu.open
 	treeX := m.listPrefixWidth() - stackTreeWidth
@@ -1911,8 +1912,8 @@ func (m tuiModel) viewList() tea.View {
 			line = m.stackHeaderLine(entry, index+indexGap)
 		} else {
 			tree := entry.tree
-			if m.p != nil && m.p.theme != nil && m.p.theme.MarkdownText != nil {
-				tree = m.p.theme.MarkdownText.Render(tree)
+			if m.p != nil && m.p.Theme != nil && m.p.Theme.MarkdownText != nil {
+				tree = m.p.Theme.MarkdownText.Render(tree)
 			}
 			prefix := m.rowGutter(idx)
 			if idx == m.cursor {
@@ -1922,9 +1923,9 @@ func (m tuiModel) viewList() tea.View {
 		}
 		line = rowText(line, stackHeader)
 		if idx == m.cursor && (stackHeader || len(visible) > 1) {
-			bg := cursorLineBG
+			bg := render.CursorLineBG
 			if selected && !stackHeader {
-				bg = cursorLineSelectedBG
+				bg = render.CursorLineSelectedBG
 			}
 			line = rowBackground(line, bg)
 		}
@@ -1968,9 +1969,9 @@ func (m tuiModel) viewList() tea.View {
 			}
 			cells = append(cells, cell)
 			if i < count-1 {
-				cells = append(cells, bloom.Fixed(columnGap, bloom.Space()))
+				cells = append(cells, bloom.Fixed(render.ColumnGap, bloom.Space()))
 			}
-			start += size + columnGap
+			start += size + render.ColumnGap
 		}
 		label := bloom.Layer(node).Place(image.Rect(0, 0, rowWidth, 1))
 		content := bloom.Overlay(bloom.Row(cells...), label)
@@ -2034,7 +2035,7 @@ func (m tuiModel) rowGutter(idx int) string {
 	if !github.IsViewerApproved(m.rows[idx].Item.PR) {
 		return tuiNonCursorPrefix
 	}
-	mark := activeIcons.Check
+	mark := render.ActiveIcons.Check
 	pad := max(0, lg.Width(tuiNonCursorPrefix)-lg.Width(mark))
 	return m.styles.statusOK.Render(mark) + strings.Repeat(" ", pad)
 }
@@ -2045,7 +2046,7 @@ func (m tuiModel) viewDiff() tea.View {
 		return m.pointerView(screen.root, m.withStatusToast(bloom.Space(), m.height))
 	}
 	var header bloom.Child
-	headerStyle := styleLabel.Bold(true)
+	headerStyle := render.StyleLabel.Bold(true)
 	if idx := m.resolveIndex(m.diffKey, -1); idx >= 0 && idx < len(m.rows) {
 		pr := m.rows[idx].Item.PR
 		var headerLine string
@@ -2057,12 +2058,15 @@ func (m tuiModel) viewDiff() tea.View {
 		}
 		ref := fmt.Sprintf("%s#%d", pr.Repository.NameWithOwner, pr.Number)
 		headerLine += xansi.Force().Hyperlink(pr.URL,
-			headerStyle.Render(ref)+styleText.Render(" » ")+
-				styleTitle.Render(m.p.displayText(pr.Title)))
+			headerStyle.Render(ref)+render.StyleText.Render(" » ")+
+				render.StyleTitle.Render(m.p.DisplayText(pr.Title)))
 		author := m.rows[idx].Item.Author
 		if author.Display != "" {
-			headerLine += styleDim.Render(dotSeparator) + xansi.Force().Hyperlink(author.URL,
-				m.p.authorStyle(author).Render(author.Display))
+			headerLine += render.StyleDim.Render(
+				render.DotSeparator,
+			) + xansi.Force().
+				Hyperlink(author.URL,
+					m.p.AuthorStyle(author).Render(author.Display))
 		}
 		status := m.renderPRStatusLine(pr)
 		if m.reviewOutdated() {
@@ -2097,23 +2101,29 @@ func (m tuiModel) renderPRStatusLine(pr github.PullRequest) string {
 		}
 		switch {
 		case m.isCurrentUserPR(pr):
-			parts = append(parts, statusBadge("Your PR", "", colorGitHubDraft, styleDim))
+			parts = append(
+				parts,
+				statusBadge("Your PR", "", render.ColorGitHubDraft, render.StyleDim),
+			)
 		case github.IsViewerApproved(pr):
 			parts = append(parts, statusBadge(
-				"Approved by you", activeIcons.Check, colorGitHubOpen, styleGreen,
+				"Approved by you",
+				render.ActiveIcons.Check,
+				render.ColorGitHubOpen,
+				render.StyleGreen,
 			))
 		case needsViewer:
 			// Blue rather than amber, so it stands apart from the status pills.
 			parts = append(parts, statusBadge(
-				"Needs your review", "", colorGitHubAccent,
-				lg.NewStyle().Foreground(colorGitHubAccent),
+				"Needs your review", "", render.ColorGitHubAccent,
+				lg.NewStyle().Foreground(render.ColorGitHubAccent),
 			))
 		}
 	}
 	// Pills are self-delimiting; plain-text badges need a separator.
 	sep := " "
-	if activeIcons.PillLeft == "" {
-		sep = styleDim.Render(dotSeparator)
+	if render.ActiveIcons.PillLeft == "" {
+		sep = render.StyleDim.Render(render.DotSeparator)
 	}
 	return strings.Join(parts, sep)
 }
@@ -2160,7 +2170,7 @@ func (m tuiModel) listSeparator(junction int, presets presetControls, hover bool
 }
 
 func (m tuiModel) filterTagText(width int) string {
-	style := styleFilterTag.Faint(false)
+	style := render.StyleFilterTag.Faint(false)
 	var labels []string
 	for _, tag := range m.activeFilterTags() {
 		if key, value, ok := strings.Cut(tag, ":"); ok {
@@ -2174,9 +2184,9 @@ func (m tuiModel) filterTagText(width int) string {
 	}
 	method := m.reviewWidthMethod()
 	return method.Truncate(
-		strings.Join(labels, style.Faint(true).Render(dotSeparator)),
+		strings.Join(labels, style.Faint(true).Render(render.DotSeparator)),
 		width,
-		valueEllipsis,
+		render.ValueEllipsis,
 	)
 }
 
@@ -2267,7 +2277,7 @@ func (m *tuiModel) refreshTerminalSize() {
 // prl has to pad rows the same way or every VS16 emoji shifts its row by a
 // cell. The values accepted here mirror bubbletea's.
 func (m tuiModel) applyModeReport(msg tea.ModeReportMsg) tuiModel {
-	if msg.Mode != cansi.ModeUnicodeCore || m.p.grapheme {
+	if msg.Mode != cansi.ModeUnicodeCore || m.p.Grapheme {
 		return m
 	}
 	if msg.Value != cansi.ModeReset &&
@@ -2275,7 +2285,7 @@ func (m tuiModel) applyModeReport(msg tea.ModeReportMsg) tuiModel {
 		msg.Value != cansi.ModePermanentlySet {
 		return m
 	}
-	m.p = m.p.withGraphemeWidth()
+	m.p = m.p.WithGraphemeWidth()
 	if m.screen != nil {
 		m.screen.resetRoot(m.reviewWidthMethod())
 	}
@@ -2305,14 +2315,14 @@ func (m tuiModel) renderDetailContent() []string {
 	idx := m.resolveIndex(m.detailKey, -1)
 	if idx < 0 {
 		return []string{
-			styleDim.Render("Pull request no longer available."),
+			render.StyleDim.Render("Pull request no longer available."),
 		}
 	}
 	pr := m.rows[idx].Item.PR
 
-	headerStyle := styleHelp.Bold(true)
-	labelStyle := styleOK.Bold(true)
-	styleText := styleText
+	headerStyle := render.StyleHelp.Bold(true)
+	labelStyle := render.StyleOK.Bold(true)
+	styleText := render.StyleText
 
 	authorName := m.resolver.Resolve(pr.Author.Login)
 	var lines []string
@@ -2329,7 +2339,7 @@ func (m tuiModel) renderDetailContent() []string {
 		detailIndent+labelStyle.Render(
 			"  Title: ",
 		)+xansi.Force().Hyperlink(pr.URL, styleText.Render(
-			m.p.displayText(pr.Title),
+			m.p.DisplayText(pr.Title),
 		)),
 	)
 	lines = append(lines, detailIndent+labelStyle.Render(" Author: ")+styledAuthor)
@@ -2352,14 +2362,14 @@ func (m tuiModel) renderDetailContent() []string {
 			parts = append(parts, renderReviewIcon(r)+" "+styled)
 		}
 		lines = append(lines, detailIndent+labelStyle.Render("Reviews: ")+
-			strings.Join(parts, dotSeparator))
+			strings.Join(parts, render.DotSeparator))
 	}
 	lines = append(lines, detailIndent+labelStyle.Render(" Status: ")+m.renderDetailStatus(pr))
 	// The Outdated badge already says so.
 	if m.detail.MergeableState == constant.ValueBehind &&
 		github.ResolveStatus(pr) != github.ResolvedBehind {
 		lines = append(lines, detailIndent+labelStyle.Render(" State: ")+
-			styleWarning.Render("Branch out-of-date"))
+			render.StyleWarning.Render("Branch out-of-date"))
 	}
 	lines = append(lines, "")
 
@@ -2372,44 +2382,44 @@ func (m tuiModel) renderDetailContent() []string {
 			var iconStyle lg.Style
 			switch {
 			case c.Status != ciStatusCompleted:
-				icon = activeIcons.CIInProgress
-				iconStyle = styleWarning
+				icon = render.ActiveIcons.CIInProgress
+				iconStyle = render.StyleWarning
 			case c.Conclusion == github.CIStatusSuccess:
-				icon = activeIcons.Approved
-				iconStyle = styleOK
+				icon = render.ActiveIcons.Approved
+				iconStyle = render.StyleOK
 			case c.Conclusion == github.CIStatusFailure:
-				icon = activeIcons.Rejected
-				iconStyle = styleDanger
+				icon = render.ActiveIcons.Rejected
+				iconStyle = render.StyleDanger
 			case c.Conclusion == github.CIConclusionCancelled:
-				icon = activeIcons.Dismissed
-				iconStyle = styleDismiss
+				icon = render.ActiveIcons.Dismissed
+				iconStyle = render.StyleDismiss
 			case c.Conclusion == github.CIConclusionSkipped:
-				icon = activeIcons.CISkipped
-				iconStyle = styleDim
+				icon = render.ActiveIcons.CISkipped
+				iconStyle = render.StyleDim
 			case c.Conclusion == github.CIConclusionTimedOut:
-				icon = activeIcons.CITimedOut
-				iconStyle = styleDanger
+				icon = render.ActiveIcons.CITimedOut
+				iconStyle = render.StyleDanger
 			case c.Conclusion == github.CIConclusionActionRequired:
-				icon = activeIcons.CIActionRequired
-				iconStyle = styleWarning
+				icon = render.ActiveIcons.CIActionRequired
+				iconStyle = render.StyleWarning
 			case c.Conclusion == github.CIConclusionNeutral:
-				icon = activeIcons.CINeutral
-				iconStyle = styleDim
+				icon = render.ActiveIcons.CINeutral
+				iconStyle = render.StyleDim
 			case c.Conclusion == github.CIConclusionStale:
-				icon = activeIcons.CIStale
-				iconStyle = styleDim
+				icon = render.ActiveIcons.CIStale
+				iconStyle = render.StyleDim
 			default:
-				icon = activeIcons.CIUnknown
-				iconStyle = styleDim
+				icon = render.ActiveIcons.CIUnknown
+				iconStyle = render.StyleDim
 			}
 			icon = iconStyle.Render(icon)
 			line := fmt.Sprintf("%s%s %s", detailIndent, icon, c.Name)
 			if c.Duration > 0 {
-				line += " " + styleCheckDur.Render(
+				line += " " + render.StyleCheckDur.Render(
 					fmt.Sprintf("[%s]", c.Duration.Round(time.Second)),
 				)
 			}
-			lines = append(lines, m.p.displayText(line))
+			lines = append(lines, m.p.DisplayText(line))
 		}
 		lines = append(lines, "")
 	}
@@ -2424,10 +2434,10 @@ func (m tuiModel) renderDetailContent() []string {
 				m.detail.Body,
 				m.width-tuiScrollbarWidth,
 				m.reviewWidthMethod(),
-				paletteIsLight,
+				render.PaletteIsLight,
 			)...)
 	} else {
-		lines = append(lines, styleDim.Render("No description provided."))
+		lines = append(lines, render.StyleDim.Render("No description provided."))
 	}
 
 	// Changed files.
@@ -2439,20 +2449,20 @@ func (m tuiModel) renderDetailContent() []string {
 			var prefix string
 			switch f.Status {
 			case valueAdded:
-				prefix = styleGreen.Bold(true).Render("A")
+				prefix = render.StyleGreen.Bold(true).Render("A")
 			case valueRemoved:
-				prefix = styleRed.Bold(true).Render("D")
+				prefix = render.StyleRed.Bold(true).Render("D")
 			case valueRenamed:
-				prefix = styleMagenta.Bold(true).Render("R")
+				prefix = render.StyleMagenta.Bold(true).Render("R")
 			default:
-				prefix = styleYellow.Bold(true).Render("M")
+				prefix = render.StyleYellow.Bold(true).Render("M")
 			}
 			line := detailIndent + prefix + " " + f.Filename
 			if stat := diff.LineStats(
 				int64(f.Additions),
 				int64(f.Deletions),
-				styleAdd,
-				styleDelete,
+				render.StyleAdd,
+				render.StyleDelete,
 			); stat != "" {
 				line += "  " + stat
 			}
@@ -2467,50 +2477,90 @@ func (m tuiModel) renderDetailContent() []string {
 func (m tuiModel) renderDetailStatus(pr github.PullRequest) string {
 	switch github.ResolveStatus(pr) {
 	case github.ResolvedDraft, github.ResolvedDraftCIFail:
-		return statusBadge("Draft", activeIcons.StatusDraft, colorGitHubDraft, styleDraftLbl)
+		return statusBadge(
+			"Draft",
+			render.ActiveIcons.StatusDraft,
+			render.ColorGitHubDraft,
+			render.StyleDraftLbl,
+		)
 	case github.ResolvedMerged:
-		return statusBadge("Merged", activeIcons.StatusMerged, colorGitHubDone, styleMerged)
+		return statusBadge(
+			"Merged",
+			render.ActiveIcons.StatusMerged,
+			render.ColorGitHubDone,
+			render.StyleMerged,
+		)
 	case github.ResolvedClosed:
-		return statusBadge("Closed", activeIcons.StatusClosed, colorGitHubClosed, styleClosed)
+		return statusBadge(
+			"Closed",
+			render.ActiveIcons.StatusClosed,
+			render.ColorGitHubClosed,
+			render.StyleClosed,
+		)
 	case github.ResolvedReady:
-		return statusBadge("Ready to merge", activeIcons.StatusReady, colorGitHubOpen, styleGreen)
+		return statusBadge(
+			"Ready to merge",
+			render.ActiveIcons.StatusReady,
+			render.ColorGitHubOpen,
+			render.StyleGreen,
+		)
 	case github.ResolvedCIPending:
 		return statusBadge(
 			"CI pending",
-			activeIcons.StatusCIPending,
-			colorGitHubAttention,
-			styleWarning,
+			render.ActiveIcons.StatusCIPending,
+			render.ColorGitHubAttention,
+			render.StyleWarning,
 		)
 	case github.ResolvedCIFailed:
-		return statusBadge("CI failed", activeIcons.StatusCIFailed, colorGitHubClosed, styleClosed)
+		return statusBadge(
+			"CI failed",
+			render.ActiveIcons.StatusCIFailed,
+			render.ColorGitHubClosed,
+			render.StyleClosed,
+		)
 	case github.ResolvedCIError:
-		return statusBadge("CI error", activeIcons.StatusCIFailed, colorGitHubClosed, styleClosed)
+		return statusBadge(
+			"CI error",
+			render.ActiveIcons.StatusCIFailed,
+			render.ColorGitHubClosed,
+			render.StyleClosed,
+		)
 	case github.ResolvedBlocked:
 		if pr.ReviewDecisionLoaded && pr.ReviewDecision == constant.ReviewChanges {
-			return statusBadge("Changes requested", "", colorGitHubClosed, styleClosed)
+			return statusBadge(
+				"Changes requested",
+				"",
+				render.ColorGitHubClosed,
+				render.StyleClosed,
+			)
 		}
 		return statusBadge(
 			"Needs review",
-			activeIcons.StatusNeedsReview,
-			colorGitHubAttention,
-			styleWarning,
+			render.ActiveIcons.StatusNeedsReview,
+			render.ColorGitHubAttention,
+			render.StyleWarning,
 		)
 	case github.ResolvedConflict:
 		return statusBadge(
 			"Merge conflicts",
-			activeIcons.StatusConflict,
-			colorGitHubClosed,
-			styleHeading,
+			render.ActiveIcons.StatusConflict,
+			render.ColorGitHubClosed,
+			render.StyleHeading,
 		)
 	case github.ResolvedBehind:
 		return statusBadge(
 			"Outdated",
-			activeIcons.StatusConflict,
-			colorGitHubAttention,
-			styleWarning,
+			render.ActiveIcons.StatusConflict,
+			render.ColorGitHubAttention,
+			render.StyleWarning,
 		)
 	case github.ResolvedUnknown:
-		return statusBadge("Unknown", activeIcons.StatusUnknown, colorGitHubDraft, styleDim)
+		return statusBadge(
+			"Unknown",
+			render.ActiveIcons.StatusUnknown,
+			render.ColorGitHubDraft,
+			render.StyleDim,
+		)
 	}
 	return ""
 }
@@ -2607,7 +2657,7 @@ func (m tuiModel) scrolledOffset() int {
 	return offset
 }
 
-func (m tuiModel) tableRendererFor(totalRows int) *table.Renderer[PRRowModel] {
+func (m tuiModel) tableRendererFor(totalRows int) *table.Renderer[render.PRRowModel] {
 	opts := make([]table.Option, 0, 1)
 	opts = append(opts, table.WithShowIndex(false))
 	if m.sortColumn != "" {
@@ -2619,31 +2669,34 @@ func (m tuiModel) tableRendererFor(totalRows int) *table.Renderer[PRRowModel] {
 				if name != sortColumn || header == "" {
 					return rendered
 				}
-				indicator := " " + activeIcons.SortDescending
+				indicator := " " + render.ActiveIcons.SortDescending
 				if sortAsc {
-					indicator = " " + activeIcons.SortAscending
+					indicator = " " + render.ActiveIcons.SortAscending
 				}
-				if activeIcons == iconsNerd {
-					return rendered + styleStackArrow.Render(indicator)
+				if render.ActiveIcons == render.IconsNerd {
+					return rendered + render.StyleStackArrow.Render(indicator)
 				}
 				return rendered + ctx.Theme.RenderDim(indicator)
 			},
 		))
 	}
 	width := max(0, m.width-m.tablePrefixWidth(totalRows))
-	return m.p.newTableRenderer(m.cli, m.tty, width, opts...)
+	return m.p.NewTableRendererWidth(m.cli, m.tty, width, opts...)
 }
 
-func (m *tuiModel) rerender() (string, []TableRow, []int) {
+func (m *tuiModel) rerender() (string, []render.TableRow, []int) {
 	m.stackSuffixWidth = m.measureStackSuffix()
 	termWidth := max(0, m.width-m.tablePrefixWidth(len(m.items)))
 	renderer := m.tableRendererFor(len(m.items))
-	m.sortColumns = xslices.Map(renderer.Columns(), func(col Column) string { return col.Name })
+	m.sortColumns = xslices.Map(
+		renderer.Columns(),
+		func(col render.Column) string { return col.Name },
+	)
 	if !m.stacksEnabled() {
 		return renderTUITable(renderer, m.items, m.sortColumn, m.sortAsc, termWidth)
 	}
 	header, rows, widths := renderTUITable(renderer, m.items, "", false, termWidth)
-	rows = groupStackRows(rows, renderer.Columns(), m.sortColumn, m.sortAsc)
+	rows = render.GroupStackRows(rows, renderer.Columns(), m.sortColumn, m.sortAsc)
 	if m.stackExtraWidth() > 0 {
 		header = strings.Repeat(" ", stackTreeWidth) + header
 	}
@@ -2738,12 +2791,12 @@ func (m tuiModel) listHelpPairs() []key.Hint {
 	if m.autoRefresh {
 		pairs = append(
 			pairs,
-			key.Hint{Key: tuiKeybindToggleRefresh, Desc: "refresh " + styledOn},
+			key.Hint{Key: tuiKeybindToggleRefresh, Desc: "refresh " + render.StyledOn},
 		)
 	} else {
 		pairs = append(
 			pairs,
-			key.Hint{Key: tuiKeybindToggleRefresh, Desc: "refresh " + styledOff},
+			key.Hint{Key: tuiKeybindToggleRefresh, Desc: "refresh " + render.StyledOff},
 		)
 	}
 	pairs = append(pairs,
@@ -2968,7 +3021,7 @@ func (m tuiModel) rowKeyAt(idx int) github.PRKey {
 
 // mergeRefresh replaces the model's data with fresh results while preserving
 // cursor position and selections by matching on PR identity.
-func (m tuiModel) mergeRefresh(newRows []TableRow) tuiModel {
+func (m tuiModel) mergeRefresh(newRows []render.TableRow) tuiModel {
 	oldRows := m.rows
 
 	// Try to keep cursor on the same PR.
@@ -2997,7 +3050,7 @@ func (m tuiModel) mergeRefresh(newRows []TableRow) tuiModel {
 }
 
 // reindexRows remaps the cursor from oldRows order to newRows order using PR identity.
-func (m tuiModel) reindexRows(oldRows, newRows []TableRow) tuiModel {
+func (m tuiModel) reindexRows(oldRows, newRows []render.TableRow) tuiModel {
 	screenLine := m.cursorLinePosition(m.listLines()) - m.offset
 	if m.cursor >= 0 && m.cursor < len(oldRows) {
 		key := github.MakePRKey(oldRows[m.cursor].Item.PR)
@@ -3028,7 +3081,7 @@ func (m tuiModel) sortHeader(line string, start, width int) bloom.Child {
 		id := sortHeaderID(i, m.sortColumns[i])
 		size := m.colWidths[i]
 		if i < count-1 {
-			size += columnGap
+			size += render.ColumnGap
 		}
 		cells = append(cells, bloom.Fixed(size, bloom.Space()).ID(id))
 	}
@@ -3110,7 +3163,7 @@ func (m tuiModel) toggleSort(col string) (tea.Model, tea.Cmd) {
 type refreshSnapshot struct {
 	cli      *cli.CLI
 	cfg      *config.Config
-	p        *prl
+	p        *render.Renderer
 	tty      bool
 	gql      *api.GraphQLClient
 	resolver *author.Resolver
@@ -3138,7 +3191,7 @@ func newRefreshSnapshot(m tuiModel) refreshSnapshot {
 
 // fetchAndBuild runs the search, filter, enrich, and build pipeline.
 // It returns the built row models, or an error.
-func (r refreshSnapshot) fetchAndBuild() ([]PRRowModel, error) {
+func (r refreshSnapshot) fetchAndBuild() ([]render.PRRowModel, error) {
 	loader := search.Loader{REST: r.rest, GraphQL: func() (*api.GraphQLClient, error) {
 		if r.gql == nil {
 			return nil, fmt.Errorf("GraphQL client unavailable")
@@ -3149,7 +3202,11 @@ func (r refreshSnapshot) fetchAndBuild() ([]PRRowModel, error) {
 	if err != nil {
 		return nil, err
 	}
-	return buildPRRowModels(result.PRs, singleOwner(r.cli.Owner.Values), r.resolver), nil
+	return render.BuildPRRowModels(
+		result.PRs,
+		render.SingleOwner(r.cli.Owner.Values),
+		r.resolver,
+	), nil
 }
 
 // run fetches and renders fresh results. The list-result disk cache is saved
@@ -3169,7 +3226,7 @@ func (r refreshSnapshot) run() refreshResultMsg {
 		return refreshResultMsg{err: err}
 	}
 	termWidth := max(0, r.width-tuiListPrefixWidth(len(items)))
-	renderer := r.p.newTableRenderer(r.cli, r.tty, termWidth, table.WithShowIndex(false))
+	renderer := r.p.NewTableRendererWidth(r.cli, r.tty, termWidth, table.WithShowIndex(false))
 	_, rows, _ := renderTUITable(renderer, items, "", false, termWidth)
 	return refreshResultMsg{rows: rows, items: items, params: r.params}
 }
@@ -3349,7 +3406,7 @@ func scheduleTick(d time.Duration, msg tea.Msg) tea.Cmd {
 	return tea.Tick(d, func(time.Time) tea.Msg { return msg })
 }
 
-func prItems(items []PRRowModel) []github.PullRequest {
+func prItems(items []render.PRRowModel) []github.PullRequest {
 	prs := make([]github.PullRequest, len(items))
 	for i, item := range items {
 		prs[i] = item.PR
@@ -3359,16 +3416,16 @@ func prItems(items []PRRowModel) []github.PullRequest {
 
 func truncateTableLine(line string, width int, method cansi.Method) string {
 	if width <= 0 || method == cansi.GraphemeWidth {
-		return method.Truncate(line, width, valueEllipsis)
+		return method.Truncate(line, width, render.ValueEllipsis)
 	}
 	if len(line) <= width || method.StringWidth(line) <= width {
 		return line
 	}
-	clipped := method.Truncate(line, width, valueEllipsis)
+	clipped := method.Truncate(line, width, render.ValueEllipsis)
 	if clipped == line {
 		// x/ansi v0.12.0 checks grapheme width even in WC-width mode. Force
 		// its ANSI-aware cutter past that check. The original already overflows.
-		clipped = method.Truncate(line+strings.Repeat(" ", width+1), width, valueEllipsis)
+		clipped = method.Truncate(line+strings.Repeat(" ", width+1), width, render.ValueEllipsis)
 	}
 	return clipped
 }
@@ -3397,17 +3454,17 @@ func renderReviewBadge(pr github.PullRequest, needsViewer bool) string {
 		if needsViewer || status == github.ResolvedBlocked {
 			return ""
 		}
-		return statusBadge("Review required", "", colorGitHubAttention, styleWarning)
+		return statusBadge("Review required", "", render.ColorGitHubAttention, render.StyleWarning)
 	case constant.ReviewApproved:
 		if status == github.ResolvedReady {
 			return ""
 		}
-		return statusBadge("Approved", "", colorGitHubOpen, styleGreen)
+		return statusBadge("Approved", "", render.ColorGitHubOpen, render.StyleGreen)
 	case constant.ReviewChanges:
 		if status == github.ResolvedBlocked {
 			return ""
 		}
-		return statusBadge("Changes requested", "", colorGitHubClosed, styleClosed)
+		return statusBadge("Changes requested", "", render.ColorGitHubClosed, render.StyleClosed)
 	}
 	return ""
 }
@@ -3417,7 +3474,7 @@ func requestWindowSizeCmd() tea.Cmd {
 }
 
 func renderHeadBranch(pr github.PullRequest) string {
-	label := styleText.Render(pr.HeadRefName)
+	label := render.StyleText.Render(pr.HeadRefName)
 	if pr.HeadRepoNWO == "" {
 		return label
 	}
@@ -3428,31 +3485,31 @@ func renderHeadBranch(pr github.PullRequest) string {
 }
 
 func renderReviewIcon(review PRReview) string {
-	icon := activeIcons.Commented
+	icon := render.ActiveIcons.Commented
 	switch review.State {
 	case constant.ReviewApproved:
-		if activeIcons == iconsNerd {
-			return styleOK.Render(activeIcons.Approved)
+		if render.ActiveIcons == render.IconsNerd {
+			return render.StyleOK.Render(render.ActiveIcons.Approved)
 		}
-		return activeIcons.Approved
+		return render.ActiveIcons.Approved
 	case constant.ReviewChanges:
-		icon = activeIcons.Rejected
+		icon = render.ActiveIcons.Rejected
 	case constant.ReviewDismissed:
-		icon = activeIcons.Dismissed
+		icon = render.ActiveIcons.Dismissed
 	}
-	if author.IsBot(review.User) && icon == activeIcons.Commented {
-		return activeIcons.Copilot
+	if author.IsBot(review.User) && icon == render.ActiveIcons.Commented {
+		return render.ActiveIcons.Copilot
 	}
 	return icon
 }
 
 func statusBadge(label, glyph string, background color.Color, fallback lg.Style) string {
 	text := statusPrefix(glyph) + label
-	if activeIcons.PillLeft == "" {
+	if render.ActiveIcons.PillLeft == "" {
 		return fallback.Render(text)
 	}
 	body := lg.NewStyle().
-		Foreground(colorGitHubOnEmphasis).
+		Foreground(render.ColorGitHubOnEmphasis).
 		Background(background).
 		Bold(true).
 		Render(text)
@@ -3467,7 +3524,7 @@ func statusPrefix(glyph string) string {
 }
 
 func renderEstimatedHeader(
-	renderer *table.Renderer[PRRowModel],
+	renderer *table.Renderer[render.PRRowModel],
 	termWidth int,
 ) (string, []int) {
 	cols := renderer.Columns()
@@ -3478,21 +3535,21 @@ func renderEstimatedHeader(
 	for i, col := range cols {
 		colNames[i] = col.Name
 	}
-	compact := compactTimeAtWidth(termWidth) && hasTimeColumns(colNames)
+	compact := render.CompactTimeAtWidth(termWidth) && render.HasTimeColumns(colNames)
 	sampleWidths := make([]int, len(cols))
 	for i, col := range cols {
-		sampleWidths[i] = estimatedColumnWidth(col.Name, compact)
+		sampleWidths[i] = render.EstimatedColumnWidth(col.Name, compact)
 	}
 	return renderer.RenderHeaderOnly(sampleWidths)
 }
 
 func renderTUITable(
-	renderer *table.Renderer[PRRowModel],
-	items []PRRowModel,
+	renderer *table.Renderer[render.PRRowModel],
+	items []render.PRRowModel,
 	sortColumn string,
 	sortAsc bool,
 	termWidth int,
-) (string, []TableRow, []int) {
+) (string, []render.TableRow, []int) {
 	if len(items) == 0 {
 		header, colWidths := renderEstimatedHeader(renderer, termWidth)
 		return header, nil, colWidths
@@ -3508,12 +3565,12 @@ func renderTUITable(
 
 // styledRef returns a bold, hyperlinked PR ref for use in confirm prompts.
 func styledRef(pr *github.PullRequest) string {
-	ref := styleRef.Bold(true).Render(pr.Ref())
+	ref := render.StyleRef.Bold(true).Render(pr.Ref())
 	return xansi.Force().Hyperlink(pr.URL, ref)
 }
 
 // rowFilterText returns the semantic text for a row, used for filtering.
-func rowFilterText(row TableRow) string {
+func rowFilterText(row render.TableRow) string {
 	parts := make([]string, 0, len(row.Cells))
 	for _, cell := range row.Cells {
 		if cell.Plain != "" {
@@ -3560,7 +3617,7 @@ func initialTUISnapshot(
 
 // runTui launches the interactive TUI.
 func runTui(
-	p *prl,
+	p *render.Renderer,
 	clients *github.Clients,
 	cli *cli.CLI,
 	cfg *config.Config,
@@ -3601,8 +3658,8 @@ func runTui(
 	}
 
 	type fetchResult struct {
-		rows      []TableRow
-		items     []PRRowModel
+		rows      []render.TableRow
+		items     []render.PRRowModel
 		header    string
 		colWidths []int
 		cache     *search.MetadataCache
@@ -3610,9 +3667,9 @@ func runTui(
 	}
 
 	buildInitialResult := func(prs []github.PullRequest, cache *search.MetadataCache) fetchResult {
-		items := buildPRRowModels(prs, singleOwner(cli.Owner.Values), resolver)
+		items := render.BuildPRRowModels(prs, render.SingleOwner(cli.Owner.Values), resolver)
 		initWidth := max(0, xterminal.Width(os.Stdout)-tuiListPrefixWidth(len(items)))
-		renderer := p.newTableRenderer(cli, tty, initWidth, table.WithShowIndex(false))
+		renderer := p.NewTableRendererWidth(cli, tty, initWidth, table.WithShowIndex(false))
 		header, rows, colWidths := renderTUITable(renderer, items, "", false, initWidth)
 		return fetchResult{
 			rows: rows, items: items, header: header, colWidths: colWidths, cache: cache,
@@ -3648,7 +3705,7 @@ func runTui(
 				clog.Debug().Err(saveErr).Msg("list cache save failed")
 			}
 			initWidth := max(0, snapshot.width-tuiListPrefixWidth(len(items)))
-			renderer := p.newTableRenderer(cli, tty, initWidth, table.WithShowIndex(false))
+			renderer := p.NewTableRendererWidth(cli, tty, initWidth, table.WithShowIndex(false))
 			header, rows, colWidths := renderTUITable(renderer, items, "", false, initWidth)
 			return fetchResult{
 				rows: rows, items: items, header: header, colWidths: colWidths, cache: cache,
@@ -3665,9 +3722,9 @@ func runTui(
 	fi := textinput.New()
 	fi.Prompt = ""
 	fiStyles := fi.Styles()
-	fiStyles.Focused.Text = styleFilter
-	fiStyles.Blurred.Text = styleFilter
-	fiStyles.Cursor.Color = colorFilter
+	fiStyles.Focused.Text = render.StyleFilter
+	fiStyles.Blurred.Text = render.StyleFilter
+	fiStyles.Cursor.Color = render.ColorFilter
 	fi.SetStyles(fiStyles)
 
 	// Resolve current user login eagerly so it's cached for View calls.
@@ -3679,7 +3736,7 @@ func runTui(
 	}
 
 	model := tuiModel{
-		screen:          newTUIScreen(p.widthMethod()),
+		screen:          newTUIScreen(p.WidthMethod()),
 		rows:            r.rows,
 		header:          r.header,
 		colWidths:       r.colWidths,

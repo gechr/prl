@@ -1,4 +1,4 @@
-package main
+package render
 
 import (
 	"fmt"
@@ -9,10 +9,10 @@ import (
 	"github.com/gechr/prl/internal/github"
 )
 
-// groupStackRows sorts representatives only, then expands each stack top-first.
+// GroupStackRows sorts representatives only, then expands each stack top-first.
 // Child sort values never contribute to a stack's position in the list.
-func groupStackRows(rows []TableRow, columns []Column, sortColumn string, asc bool) []TableRow {
-	groups := stackGroups(rows)
+func GroupStackRows(rows []TableRow, columns []Column, sortColumn string, asc bool) []TableRow {
+	groups := StackGroups(rows)
 	representatives := make([]TableRow, len(groups))
 	byKey := make(map[github.PRKey][]TableRow, len(groups))
 	for i, group := range groups {
@@ -31,8 +31,8 @@ func groupStackRows(rows []TableRow, columns []Column, sortColumn string, asc bo
 			if stack := group[0].Item.PR.Stack; stack != nil {
 				base = stack.BaseRefName
 			}
-			header := fmt.Sprintf("%s"+dotSeparator+"%s"+dotSeparator+"%d PRs onto %s",
-				group[0].Item.Repo, stackLabel(group), len(group), base)
+			header := fmt.Sprintf("%s"+DotSeparator+"%s"+DotSeparator+"%d PRs onto %s",
+				group[0].Item.Repo, StackLabel(group), len(group), base)
 			for i := range group {
 				group[i].Item.StackKey = key
 				group[i].Item.StackHeader = header
@@ -43,7 +43,7 @@ func groupStackRows(rows []TableRow, columns []Column, sortColumn string, asc bo
 	return result
 }
 
-func stackGroups(rows []TableRow) [][]TableRow {
+func StackGroups(rows []TableRow) [][]TableRow {
 	// Native stacks survive rebasing, retargeting, and missing intermediate PRs.
 	native := make(map[string][]int)
 	for i, row := range rows {
@@ -134,7 +134,7 @@ func stackGroups(rows []TableRow) [][]TableRow {
 	return groups
 }
 
-func stackLabel(rows []TableRow) string {
+func StackLabel(rows []TableRow) string {
 	// Use a shared descriptive prefix, avoiding a bare author/namespace prefix.
 	prefix := []rune(rows[0].Item.PR.HeadRefName)
 	for _, row := range rows[1:] {
@@ -152,7 +152,7 @@ func stackLabel(rows []TableRow) string {
 	}
 	for _, row := range rows {
 		if row.Item.PR.HeadRefName != label {
-			return label + valueEllipsis
+			return label + ValueEllipsis
 		}
 	}
 	return label

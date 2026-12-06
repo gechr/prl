@@ -6,6 +6,7 @@ import (
 	"bloomfx.dev/bloom"
 	"charm.land/bubbles/v2/textinput"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/render"
 )
 
 type filterWindow struct {
@@ -26,7 +27,7 @@ func (w *filterWindow) fit(value string, pos, width int, method ansi.Method) {
 		w.left, w.visiblePos = 0, 0
 		w.visible = filterPrefix(value, width, method)
 		if len(w.visible) < len(value) && width > 0 {
-			w.visible = filterPrefix(w.visible, width-1, method) + valueEllipsis
+			w.visible = filterPrefix(w.visible, width-1, method) + render.ValueEllipsis
 		}
 		return
 	}
@@ -82,7 +83,7 @@ func (w *filterWindow) line(
 		input = &display
 	}
 	return bloom.Row(
-		bloom.Text(styleHeading.Bold(true).Render("/")),
+		bloom.Text(render.StyleHeading.Bold(true).Render("/")),
 		bloom.Fill(bloom.View(input)),
 	)
 }

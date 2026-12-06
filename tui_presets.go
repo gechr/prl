@@ -9,6 +9,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/render"
 )
 
 const (
@@ -65,7 +66,7 @@ func (m tuiModel) renderPresetControl(name string, style lg.Style, width int) st
 		caret = m.styles.separator.Render(presetControlSuffix)
 	}
 	if method.StringWidth(name) > labelWidth {
-		name = method.Truncate(name, labelWidth, valueEllipsis)
+		name = method.Truncate(name, labelWidth, render.ValueEllipsis)
 	}
 	return style.Bold(true).Render(name) + caret
 }
@@ -123,7 +124,7 @@ func (m tuiModel) presetControls() presetControls {
 	}
 	name, style := config.NoPresetLabel, m.styles.separator.Faint(false)
 	if preset, _, ok := m.activePreset(m.searchesSelf()); ok {
-		name, style = preset.Name, styleFilterTag.Faint(false)
+		name, style = preset.Name, render.StyleFilterTag.Faint(false)
 		if c, err := config.ParsePresetColor(preset.Color); err == nil && c != nil {
 			style = lg.NewStyle().Foreground(c)
 		}
@@ -155,7 +156,7 @@ func (m tuiModel) presetControlWidths(prLabel string) (int, int) {
 		return prWidth, 0
 	}
 	room := available - timeWidth - gapWidth
-	if room >= method.StringWidth(valueEllipsis+presetControlSuffix) {
+	if room >= method.StringWidth(render.ValueEllipsis+presetControlSuffix) {
 		return min(prWidth, room), timeWidth
 	}
 	return 0, min(timeWidth, available)
@@ -311,7 +312,7 @@ func (m tuiModel) presetMenuLayer(controls presetControls) bloom.LayerNode {
 		// Style at natural width so Bloom alone truncates using the terminal's width method.
 		var label bloom.Child = bloom.Text(style.Bold(active).Render(prefix + name)).Truncate()
 		if idx == m.presetMenu.cursor {
-			label = bloom.Box(lg.NewStyle().Background(colorSelectionBG), label)
+			label = bloom.Box(lg.NewStyle().Background(render.ColorSelectionBG), label)
 		}
 		return bloom.Box(lg.NewStyle().Padding(0, 1), label).ID(id)
 	}).Offset(m.presetMenu.offset).ID(presetRowsID)

@@ -12,6 +12,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/render"
 )
 
 func (m tuiModel) diffConfig() config.TUIDiffConfig {
@@ -26,13 +27,13 @@ func (m tuiModel) diffConfig() config.TUIDiffConfig {
 	case cfg.Theme == "" && m.cli != nil:
 		cfg.Theme = m.cli.Theme
 	case cfg.Theme == constant.ValueAuto && m.p != nil:
-		cfg.Theme = m.p.terminalTheme
+		cfg.Theme = m.p.TerminalTheme
 	}
 	return cfg
 }
 
 func diffPalette(c config.TUIDiffConfig) (config.TUIDiffPalette, bool) {
-	light := c.Theme == config.ThemeLight || (c.Theme != config.ThemeDark && paletteIsLight)
+	light := c.Theme == config.ThemeLight || (c.Theme != config.ThemeDark && render.PaletteIsLight)
 	p := c.Dark
 	defaults := config.TUIDiffPalette{
 		SyntaxTheme: "github-dark",
@@ -105,8 +106,8 @@ func diffOptions(c config.TUIDiffConfig) diff.Options {
 		FileTitle:     lg.NewStyle().Foreground(pick(lg.Color("#486683"), lg.Color("#9fb9d4"))),
 		ThreadTitle:   threadPanel.Bold(true).Foreground(threadAccent),
 		ThreadRail:    lg.NewStyle().Foreground(threadAccent),
-		ReplyButton:   formPill(colorReplyText, threadAccent),
-		ReplyHover:    formPill(colorReplyText, colorAccent),
+		ReplyButton:   formPill(render.ColorReplyText, threadAccent),
+		ReplyHover:    formPill(render.ColorReplyText, render.ColorAccent),
 		EditButton:    formPill(editText, pick(lg.Color("#b8d7f5"), lg.Color("#395f8a"))),
 		EditHover:     formPill(editText, pick(lg.Color("#9ec8f0"), lg.Color("#426fa2"))),
 		DeleteButton:  formPill(deleteText, pick(lg.Color("#f0bfc3"), lg.Color("#81424b"))),

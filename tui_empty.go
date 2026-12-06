@@ -6,6 +6,7 @@ import (
 	"bloomfx.dev/bloom"
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/render"
 )
 
 func (m tuiModel) emptyLayer(height int) bloom.LayerNode {
@@ -36,10 +37,10 @@ func (m tuiModel) emptyLayer(height int) bloom.LayerNode {
 		" dismiss",
 	)
 	if query := m.filterInput.Value(); query != "" {
-		query = method.Truncate(query, width*room, valueEllipsis)
+		query = method.Truncate(query, width*room, render.ValueEllipsis)
 		message = dim.Render(
 			"No pull requests match \"",
-		) + styleFilter.Render(
+		) + render.StyleFilter.Render(
 			query,
 		) + dim.Render(
 			"\"",
@@ -76,7 +77,11 @@ func (m tuiModel) emptyLayer(height int) bloom.LayerNode {
 		lines := strings.SplitN(method.Hardwrap(message, width, true), constant.Newline, msgRows+1)
 		if len(lines) > msgRows {
 			lines = lines[:msgRows]
-			lines[msgRows-1] = method.Truncate(lines[msgRows-1]+valueEllipsis, width, valueEllipsis)
+			lines[msgRows-1] = method.Truncate(
+				lines[msgRows-1]+render.ValueEllipsis,
+				width,
+				render.ValueEllipsis,
+			)
 		}
 		msg = bloom.Text(strings.Join(lines, constant.Newline)).NoWrap()
 		size = bloom.Measure(width, 0, msg)

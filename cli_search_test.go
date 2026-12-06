@@ -7,6 +7,7 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,7 +29,7 @@ func TestThemeFlag(t *testing.T) {
 		require.NoError(t, err)
 		m := tuiModel{
 			cli: &c,
-			p:   &prl{terminalTheme: config.ThemeLight},
+			p:   &render.Renderer{TerminalTheme: config.ThemeLight},
 			cfg: &config.Config{
 				TUI: config.TUIConfig{Diff: config.TUIDiffConfig{Theme: tc.diffTheme}},
 			},

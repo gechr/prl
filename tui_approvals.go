@@ -11,6 +11,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 )
 
 // A diff opened without inline reviews has no verified head. Compare its displayed
@@ -111,7 +112,7 @@ func (m tuiModel) reviewedRevision() *reviewedRevision {
 	return &reviewedRevision{head: m.detail.headSHA, base: diffBase{Ref: m.detail.baseRef}}
 }
 
-func (m *tuiModel) itemForKey(key github.PRKey) *PRRowModel {
+func (m *tuiModel) itemForKey(key github.PRKey) *render.PRRowModel {
 	for i := range m.items {
 		if github.MakePRKey(m.items[i].PR) == key {
 			return &m.items[i]

@@ -21,6 +21,7 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,7 +39,7 @@ func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 				constant.ColStatus,
 				constant.ColReview,
 			}
-			m.items = buildPRRowModels(prs, "", nil)
+			m.items = render.BuildPRRowModels(prs, "", nil)
 			m.rerenderList()
 			unchanged := m.items[0]
 			m.view = view
@@ -194,7 +195,7 @@ func TestChangedPRRefreshRejectsOlderActionState(t *testing.T) {
 	m.markPRChanged(key)
 	m.applyActionState(key, tuiActionClosed)
 	m, _ = updateModel(t, m, changedPRsMsg{
-		gens: gens, items: []PRRowModel{{PR: prtest.PR(1)}},
+		gens: gens, items: []render.PRRowModel{{PR: prtest.PR(1)}},
 	})
 	require.Equal(t, constant.ValueClosed, m.prForKey(key).State)
 	require.True(t, m.changedPRs[key])
@@ -243,7 +244,7 @@ func TestChangedPRRefreshPreservesPendingApproval(t *testing.T) {
 	m.beginApproval([]github.PRKey{key})
 	m, _ = updateModel(t, m, changedPRsMsg{
 		gens:  map[github.PRKey]int{key: m.prChangeGen[key]},
-		items: buildPRRowModels([]github.PullRequest{prtest.PR(1)}, "", nil),
+		items: render.BuildPRRowModels([]github.PullRequest{prtest.PR(1)}, "", nil),
 	})
 	require.True(t, github.IsViewerApproved(*m.prForKey(key)))
 	require.False(t, isShown(m, key))
@@ -283,7 +284,7 @@ func TestMutationPreservesInitialLoadWithAutoRefreshDisabled(t *testing.T) {
 	loaded.Title = "Loaded from server"
 	m, _ = updateModel(t, m, refreshResultMsg{
 		queryGen: queryGen,
-		items:    buildPRRowModels([]github.PullRequest{prtest.PR(1), loaded}, "", nil),
+		items:    render.BuildPRRowModels([]github.PullRequest{prtest.PR(1), loaded}, "", nil),
 	})
 	require.False(t, m.refreshing)
 	require.Equal(t, "Loaded from server", m.itemForKey(github.MakePRKey(loaded)).Title)
@@ -327,7 +328,7 @@ func TestStatusReplyBeforeMutationCannotOverwriteChangedPR(t *testing.T) {
 	fresh.ReviewDecision = constant.ReviewApproved
 	m, _ = updateModel(t, m, changedPRsMsg{
 		gens:  map[github.PRKey]int{key: m.prChangeGen[key]},
-		items: buildPRRowModels([]github.PullRequest{fresh}, "", nil),
+		items: render.BuildPRRowModels([]github.PullRequest{fresh}, "", nil),
 	})
 	m, _ = updateModel(t, m, prStatusMsg{
 		key: key, changeGen: staleGen, pr: prtest.PR(1),
@@ -373,7 +374,7 @@ func TestStatusEventKeepsConfirmedApprovalAndHiddenRows(t *testing.T) {
 	m.applyActionState(other, tuiActionClosed)
 	m.applyChangedPRs(
 		changedPRsMsg{
-			items:  buildPRRowModels([]github.PullRequest{first}, "", nil),
+			items:  render.BuildPRRowModels([]github.PullRequest{first}, "", nil),
 			events: event.Changes{key: event.ScopeStatus},
 		},
 	)
@@ -418,7 +419,10 @@ func TestEventPreservesInFlightMutationRead(t *testing.T) {
 	m.queueReviewEvents()
 	pr.Title = "Updated title"
 	m.applyChangedPRs(
-		changedPRsMsg{gens: gens, items: buildPRRowModels([]github.PullRequest{pr}, "", nil)},
+		changedPRsMsg{
+			gens:  gens,
+			items: render.BuildPRRowModels([]github.PullRequest{pr}, "", nil),
+		},
 	)
 	require.Equal(t, pr.Title, m.prForKey(key).Title)
 	require.Empty(t, m.changedPRs)
@@ -458,21 +462,21 @@ func TestTargetedReadKeepsActionUntilSearchCatchesUp(t *testing.T) {
 	m, _ = updateModel(
 		t,
 		m,
-		changedPRsMsg{items: buildPRRowModels([]github.PullRequest{closed}, "", nil)},
+		changedPRsMsg{items: render.BuildPRRowModels([]github.PullRequest{closed}, "", nil)},
 	)
 	require.Equal(t, constant.ValueClosed, m.items[0].PR.State)
 	require.Len(t, m.pendingActions, 1)
 	m, _ = updateModel(
 		t,
 		m,
-		refreshResultMsg{items: buildPRRowModels([]github.PullRequest{pr}, "", nil)},
+		refreshResultMsg{items: render.BuildPRRowModels([]github.PullRequest{pr}, "", nil)},
 	)
 	require.Equal(t, constant.ValueClosed, m.items[0].PR.State)
 	require.Len(t, m.pendingActions, 1)
 	m, _ = updateModel(
 		t,
 		m,
-		refreshResultMsg{items: buildPRRowModels([]github.PullRequest{closed}, "", nil)},
+		refreshResultMsg{items: render.BuildPRRowModels([]github.PullRequest{closed}, "", nil)},
 	)
 	require.Empty(t, m.pendingActions)
 }
@@ -493,7 +497,7 @@ func TestTargetedSnapshotPreservesAgesAndConfirmedRows(t *testing.T) {
 	m.beginApproval([]github.PRKey{github.MakePRKey(prs[1])})
 	prs[0].StatusFetchedAt = time.Now().UTC()
 	prs[0].ViewerApproved = true
-	m.applyChangedPRs(changedPRsMsg{items: buildPRRowModels(prs[:1], "", nil)})
+	m.applyChangedPRs(changedPRsMsg{items: render.BuildPRRowModels(prs[:1], "", nil)})
 	loaded, checkedAt, err := search.LoadResultSnapshot(
 		m.cli,
 		m.params,

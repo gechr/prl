@@ -14,6 +14,7 @@ import (
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,7 +27,7 @@ func TestBuildSearchQuery_NegatedRepo(t *testing.T) {
 	require.Equal(
 		t,
 		search.RepoPullsURL("acme/foo", "is:pr archived:false state:open author:alice"),
-		groupSearchURL(params, []search.GroupFilter{{
+		render.GroupSearchURL(params, []search.GroupFilter{{
 			Key:   cli.GroupAuthor,
 			Query: "author:alice",
 		}}),

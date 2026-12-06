@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/render"
 )
 
 const (
@@ -233,12 +234,12 @@ func resolveWheelTarget(model tea.Model) (wheelTarget, bool) {
 // Caps are fg-coloured on the surrounding default background -- no content
 // background or padding is applied to them.
 func pillWrap(rendered string, capColor color.Color, dim bool) string {
-	if activeIcons.PillLeft == "" {
+	if render.ActiveIcons.PillLeft == "" {
 		return rendered
 	}
 	capStyle := lg.NewStyle().Foreground(capColor).Faint(dim)
-	return capStyle.Render(activeIcons.PillLeft) + rendered +
-		capStyle.Render(activeIcons.PillRight)
+	return capStyle.Render(render.ActiveIcons.PillLeft) + rendered +
+		capStyle.Render(render.ActiveIcons.PillRight)
 }
 
 // pillButtonStyle adapts a Primer button style so its label is rendered first,
@@ -246,13 +247,13 @@ func pillWrap(rendered string, capColor color.Color, dim bool) string {
 // transform prevents the button background and padding from reaching the caps.
 // Blurred buttons reserve the cap width with spaces so focus changes don't shift them.
 func pillButtonStyle(body lg.Style, capColor color.Color, dim bool) lg.Style {
-	if activeIcons.PillLeft == "" {
+	if render.ActiveIcons.PillLeft == "" {
 		return body
 	}
 	return lg.NewStyle().Transform(func(label string) string {
 		if dim {
-			return strings.Repeat(" ", lg.Width(activeIcons.PillLeft)) + body.Render(label) +
-				strings.Repeat(" ", lg.Width(activeIcons.PillRight))
+			return strings.Repeat(" ", lg.Width(render.ActiveIcons.PillLeft)) + body.Render(label) +
+				strings.Repeat(" ", lg.Width(render.ActiveIcons.PillRight))
 		}
 		return pillWrap(body.Render(label), capColor, dim)
 	})
