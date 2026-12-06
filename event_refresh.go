@@ -1,12 +1,7 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"strings"
 	"time"
 
@@ -14,44 +9,11 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 )
 
-// Event notifications have no replay. Retain transiently failed reads until the
-// API can reconcile them, respecting both the read interval and server cooldown.
-func eventReadRetryDelay(err error) time.Duration {
-	if err == nil || errors.Is(err, context.Canceled) {
-		return 0
-	}
-	if e, ok := errors.AsType[*api.HTTPError](err); ok {
-		retryAfter, _ := github.ParseRetryAfter(e.Headers.Get(constant.HeaderRetryAfter))
-		reset, _ := github.ParseRateLimitReset(e.Headers)
-		switch {
-		case e.StatusCode >= http.StatusInternalServerError,
-			e.StatusCode == http.StatusRequestTimeout, e.StatusCode == http.StatusTooManyRequests,
-			e.StatusCode == http.StatusForbidden && (retryAfter > 0 || reset > 0 || strings.Contains(strings.ToLower(e.Message), "rate limit")):
-			return max(watchMinInterval, retryAfter, reset)
-		}
-		return 0
-	}
-	if e, ok := errors.AsType[*api.GraphQLError](err); ok {
-		for _, item := range e.Errors {
-			switch item.Type {
-			case "INTERNAL", "RATE_LIMITED", "SERVICE_UNAVAILABLE":
-				return github.RefreshCooldownDelay(watchMinInterval)
-			}
-		}
-	}
-	if _, ok := errors.AsType[net.Error](
-		err,
-	); ok || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, io.EOF) {
-		return watchMinInterval
-	}
-	return 0
-}
-
 // eventPRs copies just the rows that can be updated by this batch.
-func eventPRs(previous []github.PullRequest, changed prEvents) []github.PullRequest {
+func eventPRs(previous []github.PullRequest, changed event.Changes) []github.PullRequest {
 	var prs []github.PullRequest
 	for _, pr := range previous {
 		if _, ok := changed[github.MakePRKey(pr)]; ok && pr.NodeID != "" {
@@ -64,7 +26,7 @@ func eventPRs(previous []github.PullRequest, changed prEvents) []github.PullRequ
 func refreshEventFields(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
-	events prEvents,
+	events event.Changes,
 	req listMetadataRequest,
 ) error {
 	_, err := hydrateListMetadataChunk(gql, prs, req, events)
@@ -112,7 +74,7 @@ func refreshWatchEvents(
 	cli *cli.CLI,
 	params *SearchParams,
 	previous []github.PullRequest,
-	changed prEvents,
+	changed event.Changes,
 	cache *listMetadataCache,
 ) ([]github.PullRequest, error) {
 	updates := eventPRs(previous, changed)
@@ -133,7 +95,7 @@ func refreshWatchEvents(
 		byKey[key] = pr
 		cache.store(pr, listMetadataRequest{
 			automerge: true, mergeStatus: req.mergeStatus,
-			viewerApproval: req.viewerApproval && changed[key]&eventReviews != 0,
+			viewerApproval: req.viewerApproval && changed[key]&event.ScopeReviews != 0,
 		}, newTimelineActors())
 	}
 

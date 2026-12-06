@@ -32,6 +32,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/x/ansi"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
@@ -75,7 +76,7 @@ func TestUpdateListViewAltRBypassesConfirm(t *testing.T) {
 func TestCopilotReviewShortcut(t *testing.T) {
 	for _, view := range []tuiView{tuiViewList, tuiViewDetail} {
 		t.Run(fmt.Sprint(view), func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			m := actionViewTestModel(view, pr)
 			pending, release := holdTUIRequest()
 			defer release()
@@ -109,7 +110,7 @@ func TestCopilotReviewShortcut(t *testing.T) {
 }
 
 func TestUpdateListViewCtrlRMultiplePRsRequiresConfirm(t *testing.T) {
-	h := newTUIHarness(t, listTUIModel(approvalTestPR(1), approvalTestPR(2)))
+	h := newTUIHarness(t, listTUIModel(prtest.PR(1), prtest.PR(2)))
 	h.Key("shift+down").
 		Wait("❯ 2 ").
 		Key("ctrl+r").
@@ -209,7 +210,7 @@ func TestDoPasteRoutesToFocusedReviewPrompt(t *testing.T) {
 }
 
 func TestDoPasteRoutesToFocusedFilter(t *testing.T) {
-	alpha, beta := approvalTestPR(1), approvalTestPR(2)
+	alpha, beta := prtest.PR(1), prtest.PR(2)
 	alpha.Title, beta.Title = "alpha", "beta"
 	h := newTUIHarness(t, listTUIModel(alpha, beta))
 	h.Wait([]string{"alpha", "beta"}).Key("/").Paste("beta")
@@ -361,7 +362,7 @@ func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 
 func TestRowClickUsesDisplayedPR(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	first, middle, last := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
+	first, middle, last := prtest.PR(1), prtest.PR(2), prtest.PR(3)
 	first.Title, middle.Title, last.Title = "First", "Middle", "Last"
 	m := listTUIModel(first, middle, last)
 	m.applyWindowSize(100, 20)
@@ -403,7 +404,7 @@ func TestClosedDialogClickDoesNotSelectUnderlyingRow(t *testing.T) {
 func TestDoubleClickOpensOnlyTheClickedPR(t *testing.T) {
 	for _, row := range []int{0, 2} {
 		t.Run(fmt.Sprintf("row %d", row), func(t *testing.T) {
-			m := listTUIModel(approvalTestPR(1), approvalTestPR(2), approvalTestPR(3))
+			m := listTUIModel(prtest.PR(1), prtest.PR(2), prtest.PR(3))
 			m.applyWindowSize(100, 20)
 			m.ensureScreen().root = bloom.New(
 				bloom.WithClock(func() time.Time { return time.Unix(1, 0) }),
@@ -448,7 +449,7 @@ func TestDoubleClickOpensOnlyTheClickedPR(t *testing.T) {
 }
 
 func TestDoubleClickBlursFilter(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1), approvalTestPR(2))
+	m := listTUIModel(prtest.PR(1), prtest.PR(2))
 	m.applyWindowSize(100, 20)
 	m.ensureScreen().root = bloom.New(bloom.WithClock(func() time.Time { return time.Unix(1, 0) }))
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: '/', Text: "/"})
@@ -475,7 +476,7 @@ func TestDoubleClickBlursFilter(t *testing.T) {
 }
 
 func TestDoubleClickDoesNotFollowAReplacedRow(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	m := listTUIModel(first, second)
 	m.applyWindowSize(100, 20)
 	m.ensureScreen().root = bloom.New(bloom.WithClock(func() time.Time { return time.Unix(1, 0) }))
@@ -563,7 +564,7 @@ func TestViewListShowsRefreshingHeaderWithoutRows(t *testing.T) {
 }
 
 func TestViewListNumbersVisibleRows(t *testing.T) {
-	first, second, third := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
+	first, second, third := prtest.PR(1), prtest.PR(2), prtest.PR(3)
 	first.Title, second.Title, third.Title = "alpha", "beta", "gamma"
 	m := listTUIModel(first, second, third)
 	m.sortColumn, m.sortAsc = constant.ColTitle, true
@@ -1087,7 +1088,7 @@ func TestRenderDetailContentStylesCheckIcons(t *testing.T) {
 }
 
 func TestViewDiffHandlesTinyViewport(t *testing.T) {
-	m := diffTestModel(approvalTestPR(1))
+	m := diffTestModel(prtest.PR(1))
 	m.width, m.height = 20, 2
 	m.diff = "+small"
 	h := newTUIHarness(t, m)
@@ -1095,7 +1096,7 @@ func TestViewDiffHandlesTinyViewport(t *testing.T) {
 }
 
 func TestUpdateDiffViewBottomUsesContentViewport(t *testing.T) {
-	m := diffTestModel(approvalTestPR(1))
+	m := diffTestModel(prtest.PR(1))
 	m.width, m.height = 250, 12
 	lines := make([]string, 20)
 	for i := range lines {
@@ -1130,7 +1131,7 @@ func TestWrapDiffLinesCreatesStandaloneANSIWrappedRows(t *testing.T) {
 }
 
 func TestWindowSizeMsgRewrapsDiffAndClampsScroll(t *testing.T) {
-	m := diffTestModel(approvalTestPR(1))
+	m := diffTestModel(prtest.PR(1))
 	m.width, m.height = 80, 8
 	line := "+start " + strings.Repeat("0123456789", 28) + " end"
 	m.diff = styleDanger.Render(line)
@@ -1319,7 +1320,7 @@ func testViewportScrollbar(t *testing.T, m tuiModel, first, last string) {
 }
 
 func TestScrollbarTrackClickJumpsConfirmViewport(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.confirmAction = tuiActionInfo
 	m.confirmPrompt = "First message\n" + strings.Repeat("Message\n", 50) + "Last message"
 	m.syncConfirmDialog()
@@ -1377,7 +1378,7 @@ func assertRenderedFullScreen(t *testing.T, content string, width, height int) {
 func TestClosingLastVisibleRowKeepsCursorOnScreen(t *testing.T) {
 	prs := make([]github.PullRequest, 5)
 	for i := range prs {
-		prs[i] = approvalTestPR(i + 1)
+		prs[i] = prtest.PR(i + 1)
 		prs[i].Title = fmt.Sprintf("Change %d", i+1)
 	}
 	m := listTUIModel(prs...)
@@ -1389,7 +1390,7 @@ func TestClosingLastVisibleRowKeepsCursorOnScreen(t *testing.T) {
 }
 
 func TestBatchActionFailuresSurfaceDetails(t *testing.T) {
-	pr := approvalTestPR(42)
+	pr := prtest.PR(42)
 	h := newTUIHarness(t, listTUIModel(pr))
 	h.SendProgram(batchActionMsg{
 		action: tuiActionApproved,

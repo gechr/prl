@@ -7,6 +7,7 @@ import (
 
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,7 +29,7 @@ func TestTUIAnimationsConfig(t *testing.T) {
 			cfg, err := config.Load()
 			require.NoError(t, err)
 
-			first, second := approvalTestPR(1), approvalTestPR(2)
+			first, second := prtest.PR(1), prtest.PR(2)
 			m := diffTestModel(first, second)
 			m.cfg = cfg
 			m.syncDiffView()

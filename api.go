@@ -22,6 +22,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 )
 
 var errReviewChanged = errors.New("the pull request changed, review its current revision")
@@ -519,8 +520,12 @@ func fetchPRStatus(gql *api.GraphQLClient, pr github.PullRequest) (github.PullRe
 		return pr, fmt.Errorf("GraphQL client unavailable")
 	}
 	snapshot := []github.PullRequest{pr}
-	err := refreshEventFields(gql, snapshot, prEvents{github.MakePRKey(pr): eventStatusAndReviews},
-		listMetadataRequest{automerge: true, mergeStatus: true, viewerApproval: true})
+	err := refreshEventFields(
+		gql,
+		snapshot,
+		event.Changes{github.MakePRKey(pr): event.ScopeStatusAndReviews},
+		listMetadataRequest{automerge: true, mergeStatus: true, viewerApproval: true},
+	)
 	return snapshot[0], err
 }
 

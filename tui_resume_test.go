@@ -17,6 +17,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,7 +35,7 @@ func resumeTestModel(prs []github.PullRequest) tuiModel {
 func TestResumeCachedBrowser(t *testing.T) {
 	prs := make([]github.PullRequest, 28)
 	for i := range prs {
-		prs[i] = approvalTestPR(i + 1)
+		prs[i] = prtest.PR(i + 1)
 		prs[i].Title = "Example change"
 	}
 	for _, tc := range []struct {
@@ -146,9 +147,9 @@ func TestResumeRequiresCompleteSnapshot(t *testing.T) {
 }
 
 func TestResumeKeepsTimeFilteredRowsUntilRefresh(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.UpdatedAt = time.Now().Add(-time.Minute)
-	older := approvalTestPR(2)
+	older := prtest.PR(2)
 	older.UpdatedAt = pr.UpdatedAt.Add(-24 * time.Hour)
 	m := resumeTestModel([]github.PullRequest{pr, older})
 	m.cli.TimePreset = "10 minutes"
@@ -193,7 +194,7 @@ func TestResumeUsesTerminalEnvironment(t *testing.T) {
 
 func TestResumeApprovalUsesConfirmedVisibility(t *testing.T) {
 	root := t.TempDir()
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	m := resumeTestModel([]github.PullRequest{pr})
 	m.session = newTUISession(root, []string{"-i"}, "")
 	require.NotNil(t, m.session)
@@ -232,7 +233,7 @@ func TestResumedReviewWaitsForLiveContent(t *testing.T) {
 		{"diff", tuiViewDiff}, {"detail", tuiViewDetail},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			pr.NodeID = ""
 			key := github.MakePRKey(pr)
 			m := resumeTestModel([]github.PullRequest{pr})
@@ -284,7 +285,7 @@ func TestResumedReviewWaitsForLiveContent(t *testing.T) {
 }
 
 func TestFailedResumeReadRetriesBeforeApproval(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	key := github.MakePRKey(pr)
 	m := resumeTestModel([]github.PullRequest{pr})
 	saved := savedSession{View: tuiViewDiff, Active: key, Diff: "+saved"}
@@ -298,7 +299,7 @@ func TestFailedResumeReadRetriesBeforeApproval(t *testing.T) {
 }
 
 func TestFailedNavigationPreservesLiveResumedDetail(t *testing.T) {
-	pr, next := approvalTestPR(1), approvalTestPR(2)
+	pr, next := prtest.PR(1), prtest.PR(2)
 	key := github.MakePRKey(pr)
 	m := resumeTestModel([]github.PullRequest{pr, next})
 	saved := savedSession{

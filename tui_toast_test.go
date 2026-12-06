@@ -17,12 +17,13 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestStatusToastSlidesFromRight(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		m := listTUIModel(approvalTestPR(1))
+		m := listTUIModel(prtest.PR(1))
 		m.cfg.TUI.Animations.Enabled = true
 		id := m.setPendingToast("Saving draft", "", "")
 		layerID := m.toasts.latest().layerID()
@@ -67,7 +68,7 @@ func TestStatusToastSlidesFromRight(t *testing.T) {
 }
 
 func TestPRCloseToastsStackAndCompleteIndependently(t *testing.T) {
-	prs := []github.PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)}
+	prs := []github.PullRequest{prtest.PR(1), prtest.PR(2), prtest.PR(3)}
 	m := listTUIModel(prs...)
 	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, http.MethodPatch, req.Method)
@@ -111,7 +112,7 @@ func TestPRCloseToastsStackAndCompleteIndependently(t *testing.T) {
 }
 
 func TestStatusToastStackFitsViewport(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	for i := 1; i <= 6; i++ {
 		tuiFlashMessage(&m, fmt.Sprintf("Operation %d complete", i), false)
 	}
@@ -138,7 +139,7 @@ func TestStatusToastStackFitsViewport(t *testing.T) {
 }
 
 func TestActionToastFinishesAfterPRLeavesList(t *testing.T) {
-	pr, other := approvalTestPR(1), approvalTestPR(2)
+	pr, other := prtest.PR(1), prtest.PR(2)
 	for _, tc := range []struct {
 		name string
 		err  error
@@ -215,7 +216,7 @@ func TestDiffToastGroupsSelectedPRs(t *testing.T) {
 }
 
 func TestSingleDiffDismissesLoadingToast(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	key := github.MakePRKey(pr)
 	m := listTUIModel(pr)
 	m.diffInFlight = github.PRKeys{key: true}
@@ -295,7 +296,7 @@ func TestStatusToastEllipsisMarksTruncation(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := listTUIModel(approvalTestPR(1))
+			m := listTUIModel(prtest.PR(1))
 			m.width = 24
 			m.toasts.push(tc.msg, false, false)
 			toast := m.withStatusToast(bloom.Space(), tc.height)

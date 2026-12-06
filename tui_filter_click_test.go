@@ -15,11 +15,12 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
 func filterClickTestModel() tuiModel {
-	m := approvalTestModel("", approvalTestPR(1), approvalTestPR(2), approvalTestPR(3))
+	m := approvalTestModel("", prtest.PR(1), prtest.PR(2), prtest.PR(3))
 	m.cfg = &config.Config{}
 	m.width, m.height = 120, 30
 	m.openOptions()

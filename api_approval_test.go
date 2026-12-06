@@ -14,6 +14,7 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -32,7 +33,7 @@ func TestApprovalPinsLiveHead(t *testing.T) {
 		{"failed lookup", "one", "", http.StatusNotFound, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			pr.HeadSHA = tc.selected
 			var sent []string
 			actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
@@ -69,7 +70,7 @@ func TestApprovalPinsLiveHead(t *testing.T) {
 func TestBatchApprovalPinsEachParticipatingPR(t *testing.T) {
 	for _, mode := range []string{"list", "cli"} {
 		t.Run(mode, func(t *testing.T) {
-			first, second := approvalTestPR(1), approvalTestPR(2)
+			first, second := prtest.PR(1), prtest.PR(2)
 			first.HeadSHA = "one"
 			heads := map[string]string{
 				"/repos/owner/repo/pulls/1": "one",
@@ -134,7 +135,7 @@ func TestApproveMergeKeepsSelectedRevision(t *testing.T) {
 			{"approval refused", "one", "one", http.StatusForbidden, false},
 		} {
 			t.Run(mode+"/"+tc.name, func(t *testing.T) {
-				pr := approvalTestPR(1)
+				pr := prtest.PR(1)
 				pr.HeadSHA = tc.selected
 				var approvals, merges []string
 				actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
@@ -202,7 +203,7 @@ func TestApproveForceMergePinsRevisionAcrossChecks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				pr := approvalTestPR(1)
+				pr := prtest.PR(1)
 				pr.ViewerApproved = tc.viewerApproved
 				var approvals, merges, reads []string
 				checks := 0

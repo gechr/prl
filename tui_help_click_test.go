@@ -11,6 +11,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github/event"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,7 +41,7 @@ func TestHelpHintClickPressesItsKey(t *testing.T) {
 }
 
 func TestFilterFooterApplyAndExit(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	first.Title, second.Title = "Cedar", "Birch"
 	m := listTUIModel(first, second)
 	h := newTUIHarness(t, m)
@@ -200,7 +202,7 @@ func helpHintText(m tuiModel, hint key.Hint) string {
 }
 
 func TestShortcutLayoutTracksWidthModeAndLabels(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.ensureScreen()
 	hints := []key.Hint{{Key: "x", Desc: "\u2600\ufe0f"}, {Key: "y", Desc: "go"}}
 	m.width = ansi.WcWidth.StringWidth(" x \u2600\ufe0f" + helpGap + "y go")
@@ -220,9 +222,9 @@ func TestShortcutLayoutTracksWidthModeAndLabels(t *testing.T) {
 
 func TestReviewFooterSurvivesListSubscriptionUpdates(t *testing.T) {
 	for _, view := range []tuiView{tuiViewDiff, tuiViewDetail} {
-		m := actionViewTestModel(view, approvalTestPR(1))
+		m := actionViewTestModel(view, prtest.PR(1))
 		m.ensureScreen()
-		m.eventStreams = newEventStreams(true, pullRequestEvents, nil)
+		m.eventStreams = event.NewStreams(true, event.PullRequestEvents, nil)
 		hints := m.diffHelpPairs()
 		if view == tuiViewDetail {
 			hints = m.detailHelpPairs()
@@ -262,7 +264,7 @@ func TestHelpHintHoverHighlightsTheHint(t *testing.T) {
 }
 
 func TestReviewFooterCommentHoverAndClick(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	for name, view := range map[string]tuiView{"diff": tuiViewDiff, "detail": tuiViewDetail} {
 		t.Run(name, func(t *testing.T) {
 			m := actionViewTestModel(view, pr)
@@ -289,7 +291,7 @@ func TestReviewFooterDuringNavigation(t *testing.T) {
 		{"opening diff from detail", tuiViewDetail, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := actionViewTestModel(tc.view, approvalTestPR(1))
+			m := actionViewTestModel(tc.view, prtest.PR(1))
 			m.applyWindowSize(100, 30)
 			m.diffLoading, m.detailLoading = tc.loadingDiff, !tc.loadingDiff
 			m.View()
@@ -318,7 +320,7 @@ func TestReviewFooterDuringNavigation(t *testing.T) {
 }
 
 func TestDiffOnlyQuitHint(t *testing.T) {
-	m := actionViewTestModel(tuiViewDiff, approvalTestPR(1))
+	m := actionViewTestModel(tuiViewDiff, prtest.PR(1))
 	m.cli.Diff = true
 	m.applyWindowSize(100, 30)
 	m.diffLoading = true
@@ -336,7 +338,7 @@ func TestDiffOnlyQuitHint(t *testing.T) {
 func TestReviewToastShowsErrorsAboveFooter(t *testing.T) {
 	for name, view := range map[string]tuiView{"diff": tuiViewDiff, "detail": tuiViewDetail} {
 		t.Run(name, func(t *testing.T) {
-			m := actionViewTestModel(view, approvalTestPR(1))
+			m := actionViewTestModel(view, prtest.PR(1))
 			m.applyWindowSize(80, 20)
 			before := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 			m.toasts.push("Read failed\r\nretry\nwhen ready\ror cancel", true, false)

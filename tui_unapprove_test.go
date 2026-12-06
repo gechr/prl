@@ -12,6 +12,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -46,7 +47,7 @@ func TestUnapproveFormSubmitsReasonAndSettles(t *testing.T) {
 	for _, view := range []tuiView{tuiViewList, tuiViewDetail, tuiViewDiff} {
 		for _, fail := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%v/fail=%v", view, fail), func(t *testing.T) {
-				pr := approvalTestPR(1)
+				pr := prtest.PR(1)
 				pr.ViewerApproved = true
 				m := actionViewTestModel(view, pr)
 				const reason = "Checking the revised change."
@@ -79,7 +80,7 @@ func TestUnapproveFormSubmitsReasonAndSettles(t *testing.T) {
 }
 
 func TestUnapproveFormRequiresReasonAndCanCancel(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.ViewerApproved = true
 	h := newTUIHarness(t, listTUIModel(pr))
 	h.Key(tuiKeybindApprove).Wait(defaultUnapproveMessage).Key("ctrl+a").Key("ctrl+k").
@@ -93,7 +94,7 @@ func TestUnapproveFormRequiresReasonAndCanCancel(t *testing.T) {
 }
 
 func TestUnapproveHelpAndMixedSelection(t *testing.T) {
-	approved, unapproved := approvalTestPR(1), approvalTestPR(2)
+	approved, unapproved := prtest.PR(1), prtest.PR(2)
 	approved.ViewerApproved = true
 	m := approvalTestModel("", approved, unapproved)
 	m.diffKey, m.detailKey = github.MakePRKey(approved), github.MakePRKey(approved)
@@ -109,7 +110,7 @@ func TestUnapproveHelpAndMixedSelection(t *testing.T) {
 }
 
 func TestPendingUnapprovalSurvivesRefreshAndRejectsStaleStatus(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.ViewerApproved = true
 	m := approvalTestModel("", pr)
 	key := github.MakePRKey(pr)
@@ -125,7 +126,7 @@ func TestPendingUnapprovalSurvivesRefreshAndRejectsStaleStatus(t *testing.T) {
 }
 
 func TestUnapproveBatchSettlesFailuresIndividually(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	first.Title, second.Title = "First change", "Second change"
 	first.ViewerApproved, second.ViewerApproved = true, true
 	m := listTUIModel(first, second)
@@ -160,7 +161,7 @@ func TestUnapproveBatchSettlesFailuresIndividually(t *testing.T) {
 }
 
 func TestUnapproveWithoutConfirmationUsesDefaultReason(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.ViewerApproved = true
 	m := listTUIModel(pr)
 	m.actions = dismissalTestRunner(t, func(_, message string) int {

@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,7 +36,7 @@ func TestApprovalCompletionKeepsReplacementHeadState(t *testing.T) {
 		{name: "review", review: &reviewedRevision{head: "original", base: diffBase{Ref: "main"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			first, second := approvalTestPR(1), approvalTestPR(2)
+			first, second := prtest.PR(1), prtest.PR(2)
 			first.HeadSHA = tc.input
 			second.HeadSHA = "original"
 			key := github.MakePRKey(first)
@@ -60,7 +62,7 @@ func TestApprovalCompletionKeepsReplacementHeadState(t *testing.T) {
 			first.HeadSHA = "replacement"
 			m.applyChangedPRs(changedPRsMsg{
 				items:  buildPRRowModels([]github.PullRequest{first}, "", nil),
-				events: prEvents{key: eventStatusAndReviews},
+				events: event.Changes{key: event.ScopeStatusAndReviews},
 			})
 			m.confirmOnAccept(&m)
 			require.False(t, github.IsViewerApproved(*m.prForKey(key)))
@@ -79,7 +81,7 @@ func TestApprovalCompletionKeepsReplacementHeadState(t *testing.T) {
 func TestUnapproveReconcilesReplacementHead(t *testing.T) {
 	for _, approved := range []bool{false, true} {
 		t.Run(fmt.Sprintf("approvedAgain=%t", approved), func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			pr.HeadSHA, pr.ViewerApproved = "original", true
 			key := github.MakePRKey(pr)
 			m := approvalTestModel("", pr)
@@ -91,7 +93,7 @@ func TestUnapproveReconcilesReplacementHead(t *testing.T) {
 			pr.HeadSHA = "replacement"
 			m.applyChangedPRs(changedPRsMsg{
 				items:  buildPRRowModels([]github.PullRequest{pr}, "", nil),
-				events: prEvents{key: eventStatusAndReviews},
+				events: event.Changes{key: event.ScopeStatusAndReviews},
 			})
 			require.True(t, github.IsViewerApproved(*m.prForKey(key)))
 			m, _ = updateModel(t, m, result)
@@ -111,7 +113,7 @@ func TestUnapproveReconcilesReplacementHead(t *testing.T) {
 }
 
 func TestApprovalStatusReadsReplacementHeadWhilePending(t *testing.T) {
-	first := approvalTestPR(1)
+	first := prtest.PR(1)
 	first.HeadSHA, first.ViewerApproved = "original", true
 	key := github.MakePRKey(first)
 	m := approvalTestModel("", first)
@@ -125,15 +127,15 @@ func TestApprovalStatusReadsReplacementHeadWhilePending(t *testing.T) {
 }
 
 func TestStatusOnlyHeadChangeRefetchesViewerApproval(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.HeadSHA, pr.ViewerApproved = "original", true
 	key := github.MakePRKey(pr)
 	m := approvalTestModel("", pr)
 	pr.HeadSHA = "replacement"
 	m.applyChangedPRs(changedPRsMsg{
 		items:  buildPRRowModels([]github.PullRequest{pr}, "", nil),
-		events: prEvents{key: eventStatus},
+		events: event.Changes{key: event.ScopeStatus},
 	})
 	require.False(t, m.prForKey(key).ViewerApprovalLoaded)
-	require.Equal(t, eventReviews, m.pendingEvents[key])
+	require.Equal(t, event.ScopeReviews, m.pendingEvents[key])
 }

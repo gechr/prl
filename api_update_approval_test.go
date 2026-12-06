@@ -11,6 +11,7 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -38,7 +39,7 @@ func TestApproveUpdatePinsBranchRequest(t *testing.T) {
 		{name: "standalone update", selected: "previous", updateOnly: true, wantWrites: []write{{"update", ""}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			pr.HeadSHA, pr.ViewerApproved = tc.selected, tc.already
 			var writes []write
 			live := "selected"
@@ -112,7 +113,7 @@ func TestApproveUpdateRequiresSeparateMerge(t *testing.T) {
 		})
 		require.EqualError(
 			t,
-			actions.Execute(&cli, []github.PullRequest{approvalTestPR(1)}),
+			actions.Execute(&cli, []github.PullRequest{prtest.PR(1)}),
 			message,
 		)
 	}

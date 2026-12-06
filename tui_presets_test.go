@@ -19,6 +19,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -42,7 +43,7 @@ func assertPresetRows(t *testing.T, h *steep.Harness, labels []string) {
 }
 
 func TestPresetMenuClickSelectsAndPersists(t *testing.T) {
-	failing, other := approvalTestPR(1), approvalTestPR(2)
+	failing, other := prtest.PR(1), prtest.PR(2)
 	failing.Title, other.Title = "Failing build", "Passing build"
 	failing.MergeStatus = github.MergeStatusCIFailed
 	m := listTUIModel(failing, other)
@@ -83,7 +84,7 @@ func TestPresetMenuClickSelectsAndPersists(t *testing.T) {
 }
 
 func TestPresetMenuDismissesWithoutChangingSelection(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	first.MergeStatus, second.MergeStatus = github.MergeStatusCIFailed, github.MergeStatusCIFailed
 	m := listTUIModel(first, second)
 	m.cli.Preset = "Blocked"
@@ -97,7 +98,7 @@ func TestPresetMouseFollowsDisplayedOption(t *testing.T) {
 	for _, move := range []bool{false, true} {
 		t.Run(fmt.Sprintf("hover=%t", move), func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
-			m := listTUIModel(approvalTestPR(1))
+			m := listTUIModel(prtest.PR(1))
 			m.cli.Author = &cli.CSVFlag{Values: []string{"viewer"}}
 			m.login = ""
 			m.cfg.TUI.Presets.Filters = []config.TUIPresetConfig{
@@ -128,7 +129,7 @@ func TestPresetMouseFollowsDisplayedOption(t *testing.T) {
 }
 
 func TestPresetMenuRespectsConfiguredAvailability(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	const available = "\u5f85\u6a5f\u4e2d"
 	m.cfg.TUI.Presets.Filters = []config.TUIPresetConfig{
 		{Name: "Other authors", Filter: "!mine", When: config.PresetNotSelf},
@@ -145,7 +146,7 @@ func TestPresetMenuRespectsConfiguredAvailability(t *testing.T) {
 }
 
 func TestPresetMenuScrollsInShortTerminal(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.IsDraft = true
 	m := listTUIModel(pr)
 	for i := range 20 {
@@ -180,7 +181,7 @@ func TestPresetMenuScrollsInShortTerminal(t *testing.T) {
 }
 
 func TestPresetMenuKeyboardAndResize(t *testing.T) {
-	h := newTUIHarness(t, listTUIModel(approvalTestPR(1)))
+	h := newTUIHarness(t, listTUIModel(prtest.PR(1)))
 	h.Locate(reel.Contains("All PRs ▾")).LeftClick().Wait("✓ All PRs").
 		Key("home").KeyDown(reel.Repeat(2)).Key("enter").Wait("Waiting for CI ▾")
 	h.Locate(reel.Contains("Waiting for CI ▾")).LeftClick().Wait("✓ Waiting for CI").
@@ -192,7 +193,7 @@ func TestPresetMenuKeyboardAndResize(t *testing.T) {
 func TestPresetMenuClosesWhenFilterMovesAnchorOffscreen(t *testing.T) {
 	for _, label := range []string{"All PRs", "All Time"} {
 		t.Run(label, func(t *testing.T) {
-			m := listTUIModel(approvalTestPR(1))
+			m := listTUIModel(prtest.PR(1))
 			m.filterInput.SetValue("pr")
 			h := newTUIHarness(t, m)
 			h.Locate(reel.Contains(label + " ▾")).LeftClick().Wait("✓ " + label)
@@ -210,7 +211,7 @@ func TestPresetMenuDoesNotOpenOverModal(t *testing.T) {
 		{"?", "Press any key to dismiss"}, {"O", "enter apply"}, {"a", "Approve owner/repo#1?"},
 	} {
 		t.Run(tc.key, func(t *testing.T) {
-			m := listTUIModel(approvalTestPR(1))
+			m := listTUIModel(prtest.PR(1))
 			m.width, m.height = 120, 35
 			h := newTUIHarness(t, m)
 			control := h.Locate(reel.Contains("All PRs ▾"))
@@ -223,7 +224,7 @@ func TestPresetMenuDoesNotOpenOverModal(t *testing.T) {
 func TestPresetControlsHoverAndCaretClicks(t *testing.T) {
 	for _, label := range []string{"All PRs", "All Time"} {
 		t.Run(label, func(t *testing.T) {
-			h := newTUIHarness(t, listTUIModel(approvalTestPR(1)))
+			h := newTUIHarness(t, listTUIModel(prtest.PR(1)))
 			control := h.Locate(reel.Contains(label + " ▾"))
 			caret := control.Offset(ansi.StringWidth(label)+1, 0)
 			base := cellStyle(h, caret)
@@ -243,7 +244,7 @@ func TestPresetControlsHoverAndCaretClicks(t *testing.T) {
 }
 
 func TestPresetMenuUnknownTimePresetChecksAllTime(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.cli.TimePreset = "Removed"
 	h := newTUIHarness(t, m)
 	h.Locate(reel.Contains("All Time ▾")).LeftClick()
@@ -255,7 +256,7 @@ func TestPresetMenuUnknownTimePresetChecksAllTime(t *testing.T) {
 }
 
 func TestPresetHoverPreservesIdleRefreshTimer(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	m.cfg = &config.Config{}
 	idleSince := time.Now().Add(-time.Hour)
 	m.lastInteraction = idleSince
@@ -278,7 +279,7 @@ func TestPresetHoverPreservesIdleRefreshTimer(t *testing.T) {
 func TestPresetHitsFollowWideLabels(t *testing.T) {
 	const name = "\u2600\ufe0f \u754c\u9762"
 	for _, grapheme := range []bool{false, true} {
-		m := listTUIModel(approvalTestPR(1))
+		m := listTUIModel(prtest.PR(1))
 		if grapheme {
 			m.p = m.p.withGraphemeWidth()
 		}
@@ -319,7 +320,7 @@ func TestPresetHitsFollowWideLabels(t *testing.T) {
 
 func TestPresetMenusCenterOverTheirControls(t *testing.T) {
 	for _, timeFilter := range []bool{false, true} {
-		m := approvalTestModel("", approvalTestPR(1))
+		m := approvalTestModel("", prtest.PR(1))
 		m.cfg = &config.Config{}
 		if timeFilter {
 			m.cli.TimePreset = "10 minutes"
@@ -344,7 +345,7 @@ func TestPresetMenusCenterOverTheirControls(t *testing.T) {
 
 func TestPresetMenuRowFitsAndKeepsClickablePadding(t *testing.T) {
 	for _, grapheme := range []bool{false, true} {
-		m := listTUIModel(approvalTestPR(1))
+		m := listTUIModel(prtest.PR(1))
 		if grapheme {
 			m.p = m.p.withGraphemeWidth()
 		}
@@ -377,7 +378,7 @@ func TestPresetMenuRowFitsAndKeepsClickablePadding(t *testing.T) {
 }
 
 func TestPresetMenuCenteringClampsToTerminal(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	m.cfg = &config.Config{}
 	// A long time control places its menu against the left edge.
 	name := strings.Repeat("t", 61)
@@ -402,7 +403,7 @@ func TestPresetMenuCenteringClampsToTerminal(t *testing.T) {
 func TestPresetMenuHoverHighlightsWithoutSelecting(t *testing.T) {
 	for _, tc := range []struct{ control, option string }{{"All PRs", "Needs your review"}, {"All Time", "10 minutes"}} {
 		t.Run(tc.control, func(t *testing.T) {
-			h := newTUIHarness(t, listTUIModel(approvalTestPR(1)))
+			h := newTUIHarness(t, listTUIModel(prtest.PR(1)))
 			h.Locate(reel.Contains(tc.control + " ▾")).LeftClick().Wait("✓ " + tc.control)
 			option := h.Locate(reel.Contains(tc.option))
 			before := cellStyle(h, option)
@@ -426,7 +427,7 @@ func TestPresetKeysKeepTheirMeaningInEitherMenu(t *testing.T) {
 			{"T", "All PRs", "1 year"},
 		} {
 			t.Run(menu+"/"+tc.key, func(t *testing.T) {
-				h := newTUIHarness(t, listTUIModel(approvalTestPR(1)))
+				h := newTUIHarness(t, listTUIModel(prtest.PR(1)))
 				h.Locate(reel.Contains(menu + " ▾")).LeftClick().Wait("✓ " + menu).
 					Key(tc.key).Wait(tc.time + " ▾ │ " + tc.pr + " ▾").AssertNot("✓ " + menu)
 			})
@@ -437,7 +438,7 @@ func TestPresetKeysKeepTheirMeaningInEitherMenu(t *testing.T) {
 func TestPresetHoverClearsOnKeysAndResize(t *testing.T) {
 	for _, label := range []string{"All PRs ▾", "All Time ▾"} {
 		t.Run(label, func(t *testing.T) {
-			h := newTUIHarness(t, listTUIModel(approvalTestPR(1)))
+			h := newTUIHarness(t, listTUIModel(prtest.PR(1)))
 			control := h.Locate(reel.Contains(label))
 			base := cellStyle(h, control)
 			for _, resize := range []bool{false, true} {
@@ -461,13 +462,13 @@ func TestPresetHoverClearsOnKeysAndResize(t *testing.T) {
 }
 
 func TestTimeMenuClosesWhenItsControlDisappears(t *testing.T) {
-	h := newTUIHarness(t, listTUIModel(approvalTestPR(1)))
+	h := newTUIHarness(t, listTUIModel(prtest.PR(1)))
 	h.Locate(reel.Contains("All Time ▾")).LeftClick().Wait("✓ All Time")
 	h.Resize(21, 20).WaitNot("All Time ▾").Resize(80, 20).Wait("All Time ▾").AssertNot("✓ All Time")
 }
 
 func TestFilterTagsHoverAndClickOpenOptions(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.cli.NoBot = false
 	testListSeparator(&m)
 	start, end := testControlBounds(m, filterTagsID)
@@ -625,7 +626,7 @@ func TestListRowTruncatesAfterExpandingTabs(t *testing.T) {
 func TestClicksBelowTheListLeaveTheCursor(t *testing.T) {
 	prs := make([]github.PullRequest, 30)
 	for i := range prs {
-		prs[i] = approvalTestPR(i + 1)
+		prs[i] = prtest.PR(i + 1)
 	}
 	m := approvalTestModel("", prs...)
 	m.cfg = &config.Config{}

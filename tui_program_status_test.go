@@ -8,6 +8,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -91,7 +92,7 @@ func TestBackgroundReadDispatchReportsWorking(t *testing.T) {
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			m := approvalTestModel("", pr)
 			m.actions = NewActionRunner(nil, &api.GraphQLClient{})
 			m.gql = m.actions.gql

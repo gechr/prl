@@ -9,6 +9,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
@@ -91,7 +92,7 @@ func TestPaginatedCheckSuites(t *testing.T) {
 						err = refreshEventFields(
 							gql,
 							prs,
-							prEvents{github.MakePRKey(prs[0]): eventStatus},
+							event.Changes{github.MakePRKey(prs[0]): event.ScopeStatus},
 							req,
 						)
 					} else {

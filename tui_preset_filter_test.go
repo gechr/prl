@@ -6,11 +6,12 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestPresetFilterMatches(t *testing.T) {
-	open := approvalTestPR(1)
+	open := prtest.PR(1)
 	open.MergeStatus = github.MergeStatusBlocked
 
 	approved := open
@@ -144,7 +145,7 @@ func TestWaitingForCIPresetFollowsSearchScope(t *testing.T) {
 	filter, ok := config.PresetFilterByName(nil, "Waiting for CI")
 	require.True(t, ok)
 
-	pending := approvalTestPR(1)
+	pending := prtest.PR(1)
 	pending.MergeStatus = github.MergeStatusCIPending
 
 	approved := pending
@@ -156,7 +157,7 @@ func TestWaitingForCIPresetFollowsSearchScope(t *testing.T) {
 	draft := pending
 	draft.IsDraft = true
 
-	passing := approvalTestPR(1)
+	passing := prtest.PR(1)
 
 	tests := []struct {
 		name string

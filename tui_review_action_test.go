@@ -11,7 +11,10 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
+	"github.com/gechr/prl/internal/github/event/eventtest"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,24 +25,24 @@ func reviewTestBase() diffBase {
 }
 
 func TestDetailReviewWaitsForCurrentContent(t *testing.T) {
-	old := approvalTestPR(1)
+	old := prtest.PR(1)
 	old.HeadSHA = "before"
 	key := github.MakePRKey(old)
 	m := listTUIModel(old)
-	m.eventStreams = testEventStreams(http.StatusCreated)
-	t.Cleanup(m.eventStreams.close)
+	m.eventStreams = eventtest.Streams(http.StatusCreated)
+	t.Cleanup(m.eventStreams.Close)
 	m.openDetail(0, 0)
 	m, _ = updateModel(t, m, detailFetchedMsg{
 		key: key, reviewVersion: m.reviewVersion(old), fetchedAt: time.Now(),
 		detail: PRDetail{Body: "Earlier description", headSHA: old.HeadSHA},
 	})
-	m.eventStreams.pending[key] = eventNewHead
+	m.eventStreams.Pending[key] = event.ScopeNewHead
 	m, _ = pressKey(t, m, tuiKeybindApproveNoConfirm)
 	require.Zero(t, m.actionsInFlight)
 	require.Equal(t, tuiViewDetail, m.view)
-	delete(m.eventStreams.pending, key)
+	delete(m.eventStreams.Pending, key)
 	m.prEventGen = map[github.PRKey]int{key: 1}
-	m.readingEvents = prEvents{key: eventNewHead | eventReviews}
+	m.readingEvents = event.Changes{key: event.ScopeNewHead | event.ScopeReviews}
 	next := old
 	next.HeadSHA = "after"
 	m, _ = updateModel(t, m, changedPRsMsg{
@@ -61,7 +64,7 @@ func TestDetailReviewWaitsForCurrentContent(t *testing.T) {
 func TestReviewConfirmationRejectsChanges(t *testing.T) {
 	for _, binding := range []string{tuiKeybindApprove, tuiKeybindMerge} {
 		for _, buffered := range []bool{true, false} {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			m := listTUIModel(pr)
 			key := github.MakePRKey(pr)
 			m.view, m.detailKey = tuiViewDetail, key
@@ -69,7 +72,7 @@ func TestReviewConfirmationRejectsChanges(t *testing.T) {
 			require.NotNil(t, m.confirmReview)
 			require.Equal(t, tuiViewList, m.view)
 			if buffered {
-				m.pendingEvents = prEvents{key: eventNewHead}
+				m.pendingEvents = event.Changes{key: event.ScopeNewHead}
 			} else {
 				m.prEventGen = map[github.PRKey]int{key: 1}
 			}
@@ -82,7 +85,7 @@ func TestReviewConfirmationRejectsChanges(t *testing.T) {
 }
 
 func TestReviewedApprovalAndMergePinEveryWrite(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	const head = "reviewed"
 	const queue = "mutation EnqueuePR($id: ID!, $head: GitObjectID) { " +
 		"enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) { clientMutationId } }"
@@ -141,7 +144,7 @@ func TestReviewedApprovalAndMergePinEveryWrite(t *testing.T) {
 func TestReviewWaitsForMissingComparisonMetadata(t *testing.T) {
 	for _, field := range []string{"head", "base"} {
 		t.Run(field, func(t *testing.T) {
-			fresh := approvalTestPR(1)
+			fresh := prtest.PR(1)
 			fresh.HeadSHA, fresh.BaseRefName = "reviewed", "main"
 			legacy := fresh
 			if field == "head" {
@@ -152,7 +155,7 @@ func TestReviewWaitsForMissingComparisonMetadata(t *testing.T) {
 			m := diffTestModel(legacy)
 			m.cfg = &config.Config{}
 			m.cfg.TUI.Diff.ReviewComments = new(false)
-			m.gql = eventTestClient(t, "", eventStatusAndReviews)
+			m.gql = eventTestClient(t, "", event.ScopeStatusAndReviews)
 			key := m.diffKey
 			m.diffCache = map[github.PRKey]diffFetchedMsg{key: {
 				key:              key,
@@ -182,7 +185,7 @@ func TestReviewWaitsForMissingComparisonMetadata(t *testing.T) {
 }
 
 func TestReviewWithoutCommentMetadataVerifiesDiff(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	const raw = "+displayed"
 	revision := &reviewedRevision{
 		head:        "revision",
@@ -233,7 +236,7 @@ func TestRetargetBetweenReviewWrites(t *testing.T) {
 		{"before enabling auto-merge", 3, []string{"approve", "merge", "queue"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			var writes []string
 			transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				switch {
@@ -293,7 +296,7 @@ func TestDiffReviewRechecksPatchOnBaseAdvance(t *testing.T) {
 		{"changed patch", "+different"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			m := diffTestModel(pr)
 			cached := diffFetchedMsg{
 				key: m.diffKey, headSHA: "reviewed", base: reviewTestBase(), diff: displayed,
@@ -345,7 +348,7 @@ func TestDetailReviewChecksBaseRef(t *testing.T) {
 		{"different target", `{"head":{"sha":"reviewed"},"base":{"sha":"parent","ref":"release"}}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			m := listTUIModel(pr)
 			m.view, m.detailKey = tuiViewDetail, github.MakePRKey(pr)
 			m.detail = PRDetail{headSHA: "reviewed", baseRef: "main"}
@@ -369,7 +372,7 @@ func TestDetailReviewChecksBaseRef(t *testing.T) {
 }
 
 func TestDirectReopenSupersedesPendingClose(t *testing.T) {
-	old := approvalTestPR(1)
+	old := prtest.PR(1)
 	m := approvalTestModel("", old)
 	key := github.MakePRKey(old)
 	m.applyActionState(key, tuiActionClosed)
@@ -378,7 +381,10 @@ func TestDirectReopenSupersedesPendingClose(t *testing.T) {
 	m, _ = updateModel(
 		t,
 		m,
-		changedPRsMsg{events: prEvents{key: eventStatus}, items: []PRRowModel{{PR: old}}},
+		changedPRsMsg{
+			events: event.Changes{key: event.ScopeStatus},
+			items:  []PRRowModel{{PR: old}},
+		},
 	)
 	require.Equal(t, constant.ValueOpen, m.prForKey(key).State)
 	stale := old

@@ -7,11 +7,12 @@ import (
 	"bloomfx.dev/bloom/canvas"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestNativeDiffBanner(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	m := listTUIModel(pr)
 	m.cli.Diff, m.nativeDiffText, m.tty = true, true, true
 	key := github.MakePRKey(pr)

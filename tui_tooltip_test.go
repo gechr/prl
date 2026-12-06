@@ -7,13 +7,14 @@ import (
 
 	"getsteep.dev/steep/reel"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github/prtest"
 )
 
 func TestListTimeTooltips(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.CreatedAt = time.Now().Add(-23*time.Hour - 15*time.Minute)
 	pr.UpdatedAt = time.Now().Add(-48 * time.Hour)
-	other := approvalTestPR(2)
+	other := prtest.PR(2)
 	other.CreatedAt = time.Now().Add(-6 * 24 * time.Hour)
 	other.UpdatedAt = time.Now().Add(-72 * time.Hour)
 	m := listTUIModel(pr, other)
@@ -40,9 +41,9 @@ func TestTruncatedTitleTooltip(t *testing.T) {
 		{"title length limit", 160, 21},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			pr.Title = "Update " + strings.Repeat("notes ", tc.words) + "appendix"
-			m := listTUIModel(pr, approvalTestPR(2))
+			m := listTUIModel(pr, prtest.PR(2))
 			m.width, m.height, m.tty = tc.width, 25, true
 			m.cli.Columns.Values = []string{constant.ColRef, constant.ColTitle}
 			m.header, m.rows, m.colWidths = m.rerender()

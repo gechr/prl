@@ -15,12 +15,13 @@ import (
 	"github.com/gechr/clib/theme"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestTimePresetMenuFiltersUpdatedAndPersists(t *testing.T) {
 	now := time.Now()
-	recent, stale := approvalTestPR(1), approvalTestPR(2)
+	recent, stale := prtest.PR(1), prtest.PR(2)
 	recent.Title, stale.Title = "Active change", "Older change"
 	recent.CreatedAt, recent.UpdatedAt = now.Add(-365*24*time.Hour), now
 	stale.CreatedAt, stale.UpdatedAt = now, now.Add(-time.Hour)
@@ -62,7 +63,7 @@ func TestTimePresetMenuFiltersUpdatedAndPersists(t *testing.T) {
 
 func TestTimePresetCombinesWithStatusPreset(t *testing.T) {
 	now := time.Now()
-	recent, stale, failing := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
+	recent, stale, failing := prtest.PR(1), prtest.PR(2), prtest.PR(3)
 	recent.Title, stale.Title, failing.Title = "Recent review", "Older review", "Failing check"
 	recent.UpdatedAt, stale.UpdatedAt, failing.UpdatedAt = now, now.Add(-2*time.Hour), now
 	failing.MergeStatus = github.MergeStatusCIFailed
@@ -78,7 +79,7 @@ func TestTimePresetCombinesWithStatusPreset(t *testing.T) {
 
 func TestTimePresetUsesConfiguredFieldAndBoundary(t *testing.T) {
 	now := time.Now()
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.CreatedAt, pr.UpdatedAt = now.Add(-2*time.Hour), now
 	m := approvalTestModel("", pr)
 	m.cfg = &config.Config{}
@@ -95,7 +96,7 @@ func TestTimePresetUsesConfiguredFieldAndBoundary(t *testing.T) {
 }
 
 func TestTimePresetMenuKeyboardScrollAndResize(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.height = 10
 	h := newTUIHarness(t, m)
 	h.Locate(reel.Contains("All Time ▾")).LeftClick().Wait("✓ All Time")
@@ -138,7 +139,7 @@ func TestLoadConfigTimePresets(t *testing.T) {
 }
 
 func TestTimePresetColoursFollowTableTheme(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	m.cfg = &config.Config{}
 	p := *testPRL
 	p.theme = theme.Dark()
@@ -168,7 +169,7 @@ func TestTimePresetColoursFollowTableTheme(t *testing.T) {
 }
 
 func TestTimePresetHitboxesFollowLabels(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	m.cfg = &config.Config{}
 	for _, width := range []int{24, 40, 80} {
 		m.width = width
@@ -198,7 +199,7 @@ func TestTimePresetHitboxesFollowLabels(t *testing.T) {
 }
 
 func TestCycleTimePresets(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.cli.Preset = "Needs your review"
 	h := newTUIHarness(t, m)
 	for _, preset := range config.DefaultTimePresets {
@@ -210,7 +211,7 @@ func TestCycleTimePresets(t *testing.T) {
 	require.Equal(t, "1 year", st.Filters.Time)
 	h.Close()
 
-	custom := listTUIModel(approvalTestPR(1))
+	custom := listTUIModel(prtest.PR(1))
 	custom.cli.TimePreset = "1 year"
 	custom.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{
 		{Name: "Fortnight", MaxAge: "2w"},
@@ -222,7 +223,7 @@ func TestCycleTimePresets(t *testing.T) {
 func TestClearFilterPresets(t *testing.T) {
 	for _, open := range []bool{false, true} {
 		t.Run(strconv.FormatBool(open), func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			pr.Title, pr.UpdatedAt = "Earlier change", time.Now().Add(-2*time.Hour)
 			m := listTUIModel(pr)
 			m.cli.Preset, m.cli.TimePreset = "Needs your review", "10 minutes"
@@ -246,7 +247,7 @@ func TestClearFilterPresets(t *testing.T) {
 
 func TestActiveTimePresetStaysVisibleInNarrowTerminal(t *testing.T) {
 	now := time.Now()
-	recent, stale := approvalTestPR(1), approvalTestPR(2)
+	recent, stale := prtest.PR(1), prtest.PR(2)
 	recent.UpdatedAt, stale.UpdatedAt = now, now.Add(-time.Hour)
 	recent.Title, stale.Title = "Newer change", "Older change"
 	for _, tc := range []struct {
@@ -300,7 +301,7 @@ func TestTimePresetLabelsCompressBeforePRLabel(t *testing.T) {
 		{"1 year", "1y"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := approvalTestModel("", approvalTestPR(1))
+			m := approvalTestModel("", prtest.PR(1))
 			m.cfg = &config.Config{}
 			m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{
 				{Name: tc.name, MaxAge: "1h"},
@@ -330,7 +331,7 @@ func TestTimePresetLabelsCompressBeforePRLabel(t *testing.T) {
 }
 
 func TestCustomTimePresetLabelKeepsItsName(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	m.cfg = &config.Config{}
 	m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{
 		{Name: "Last 10 minutes", MaxAge: "10m"},

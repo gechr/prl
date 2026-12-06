@@ -1,4 +1,4 @@
-package main
+package event
 
 import (
 	"context"
@@ -40,10 +40,10 @@ func (sub eventSubscription) release(ctx context.Context, c client.EventClient) 
 	}
 }
 
-func (s *eventStreams) listenPREvents(
+func (s *Streams) listenPREvents(
 	ctx context.Context,
 	resource string,
-	notify func(prEventScope),
+	notify func(Scope),
 ) error {
 	c, err := s.client()
 	if err != nil {
@@ -93,7 +93,7 @@ func (s *eventStreams) listenPREvents(
 	return ctx.Err()
 }
 
-func (s *eventStreams) subscribePREvents(
+func (s *Streams) subscribePREvents(
 	ctx context.Context,
 	c client.EventClient,
 	resource string,
@@ -168,7 +168,7 @@ func followSubscription(
 	ctx context.Context,
 	c client.EventClient,
 	id string,
-	notify func(prEventScope),
+	notify func(Scope),
 ) (bool, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -177,7 +177,7 @@ func followSubscription(
 		return false, err
 	}
 	defer body.Close()
-	notify(eventStatusAndReviews) // Events missed before each attachment are never replayed.
+	notify(ScopeStatusAndReviews) // Events missed before each attachment are never replayed.
 
 	const idleTimeout = 45 * time.Second
 	idle := time.AfterFunc(idleTimeout, cancel)
@@ -200,12 +200,12 @@ func followSubscription(
 		}
 		delivered = true
 		switch frame.Event {
-		case eventCheckSuite, eventConflict:
-			notify(eventStatus)
+		case EventCheckSuite, eventConflict:
+			notify(ScopeStatus)
 		case eventHead:
-			notify(eventStatusAndReviews | eventNewHead)
+			notify(ScopeStatusAndReviews | ScopeNewHead)
 		case eventReview, eventState:
-			notify(eventStatusAndReviews)
+			notify(ScopeStatusAndReviews)
 		}
 	}
 }

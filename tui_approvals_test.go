@@ -23,24 +23,11 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
 var errApproveTest = errors.New("approve failed")
-
-func approvalTestPR(number int) github.PullRequest {
-	return github.PullRequest{
-		Number:               number,
-		NodeID:               "PR_node",
-		State:                constant.ValueOpen,
-		MergeStatus:          github.MergeStatusBlocked,
-		ReviewDecision:       constant.ReviewRequired,
-		ReviewDecisionLoaded: true,
-		ViewerApprovalLoaded: true,
-		Repository:           github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		URL:                  "https://github.com/owner/repo/pull/1",
-	}
-}
 
 func approvalTestModel(review string, prs ...github.PullRequest) tuiModel {
 	cli := testCLI()
@@ -107,7 +94,7 @@ func TestApprovalHelpMatchesViewerState(t *testing.T) {
 		{name: "merged", prepare: func(pr *github.PullRequest) { pr.State = constant.ValueMerged }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			if tt.prepare != nil {
 				tt.prepare(&pr)
 			}
@@ -135,7 +122,7 @@ func TestApprovalHelpMatchesViewerState(t *testing.T) {
 }
 
 func TestListApprovalHelpUsesSelectedTargets(t *testing.T) {
-	approved, unapproved := approvalTestPR(1), approvalTestPR(2)
+	approved, unapproved := prtest.PR(1), prtest.PR(2)
 	approved.ViewerApproved = true
 	approved.Title, unapproved.Title = "First change", "Second change"
 	m := listTUIModel(approved, unapproved)
@@ -147,7 +134,7 @@ func TestListApprovalHelpUsesSelectedTargets(t *testing.T) {
 }
 
 func TestBeginApprovalHidesSelfRequiredRowImmediately(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1), prtest.PR(2))
 	k1, k2 := github.MakePRKey(m.rows[0].Item.PR), github.MakePRKey(m.rows[1].Item.PR)
 	m.selected[k1], m.selected[k2] = true, true
 
@@ -163,7 +150,7 @@ func TestBeginApprovalHidesSelfRequiredRowImmediately(t *testing.T) {
 }
 
 func TestBeginApprovalWithoutFilterKeepsRowAndMarksIt(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	key := github.MakePRKey(m.rows[0].Item.PR)
 	require.Equal(t, tuiNonCursorPrefix, m.rowGutter(0))
 	require.Equal(t, m.styles.cursor.Render(tuiCursorPrefix), m.rowCursor(0))
@@ -176,7 +163,7 @@ func TestBeginApprovalWithoutFilterKeepsRowAndMarksIt(t *testing.T) {
 }
 
 func TestApprovalFailureRestoresRow(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1), prtest.PR(2))
 	key := github.MakePRKey(m.rows[0].Item.PR)
 	m.beginApproval([]github.PRKey{key})
 
@@ -194,7 +181,7 @@ func TestApprovalFailureRestoresRow(t *testing.T) {
 }
 
 func TestApprovalFailureKeepsRowHiddenWhenNewFilterExcludesIt(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1), prtest.PR(2))
 	key := github.MakePRKey(m.rows[0].Item.PR)
 	m.beginApproval([]github.PRKey{key})
 	m.cli.CI = github.CIStatusFailure // applied while the approval was in flight
@@ -206,7 +193,7 @@ func TestApprovalFailureKeepsRowHiddenWhenNewFilterExcludesIt(t *testing.T) {
 }
 
 func TestApprovalFailureAfterRowLeftListRefreshes(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1), prtest.PR(2))
 	key := github.MakePRKey(m.rows[0].Item.PR)
 	m.beginApproval([]github.PRKey{key})
 	m.replaceListItems(m.items[1:])
@@ -225,7 +212,7 @@ func TestApprovalFailureAfterRowLeftListRefreshes(t *testing.T) {
 }
 
 func TestApprovalSuccessAfterRowLeftListSettles(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1), prtest.PR(2))
 	key := github.MakePRKey(m.rows[0].Item.PR)
 	m.beginApproval([]github.PRKey{key})
 	m.replaceListItems(m.items[1:])
@@ -241,7 +228,7 @@ func TestApprovalSuccessAfterRowLeftListSettles(t *testing.T) {
 }
 
 func TestApprovalSuccessInvalidatesInFlightRefresh(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1), prtest.PR(2))
 	key := github.MakePRKey(m.rows[0].Item.PR)
 	oldCache := m.metadataCache
 	m.refreshing = true
@@ -258,7 +245,7 @@ func TestApprovalSuccessInvalidatesInFlightRefresh(t *testing.T) {
 	require.True(t, m.filterHidden[key])
 
 	// The superseded refresh still carries the PR as unapproved; it's dropped.
-	stale := approvalTestPR(1)
+	stale := prtest.PR(1)
 	stale.ViewerApproved = false
 	m, _ = updateModel(t, m, refreshResultMsg{
 		queryGen: 5,
@@ -269,21 +256,21 @@ func TestApprovalSuccessInvalidatesInFlightRefresh(t *testing.T) {
 }
 
 func TestRefreshDuringPendingApprovalKeepsRowHidden(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1), prtest.PR(2))
 	key := github.MakePRKey(m.rows[0].Item.PR)
 	m.beginApproval([]github.PRKey{key})
 
-	fresh := []PRRowModel{{PR: approvalTestPR(1)}, {PR: approvalTestPR(2)}}
+	fresh := []PRRowModel{{PR: prtest.PR(1)}, {PR: prtest.PR(2)}}
 	m, _ = updateModel(t, m, refreshResultMsg{queryGen: m.queryGen, items: fresh})
 
 	require.True(t, m.filterHidden[key])
 	require.True(t, github.IsViewerApproved(*m.prForKey(key)))
-	require.Equal(t, github.MakePRKey(approvalTestPR(2)), m.rowKeyAt(m.cursor))
+	require.Equal(t, github.MakePRKey(prtest.PR(2)), m.rowKeyAt(m.cursor))
 }
 
 func TestBatchApprovalRestoresOnlyFailedKeys(t *testing.T) {
 	m := approvalTestModel(constant.ReviewFilterSelfRequired,
-		approvalTestPR(1), approvalTestPR(2), approvalTestPR(3))
+		prtest.PR(1), prtest.PR(2), prtest.PR(3))
 	k1, k2 := github.MakePRKey(m.rows[0].Item.PR), github.MakePRKey(m.rows[1].Item.PR)
 	m.beginApproval([]github.PRKey{k1, k2})
 
@@ -306,7 +293,7 @@ func TestBatchApprovalRestoresOnlyFailedKeys(t *testing.T) {
 }
 
 func TestAggregateSkipRollsBackViewerFlag(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1), prtest.PR(2))
 	key := github.MakePRKey(m.rows[0].Item.PR)
 	m.beginApproval([]github.PRKey{key})
 
@@ -319,9 +306,9 @@ func TestAggregateSkipRollsBackViewerFlag(t *testing.T) {
 }
 
 func TestPRStatusRespectsApprovalGeneration(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	key := github.MakePRKey(m.rows[0].Item.PR)
-	unapproved := approvalTestPR(1)
+	unapproved := prtest.PR(1)
 	unapproved.MergeStatus = github.MergeStatusCIFailed
 
 	beforeBegin := m.approvalGen[key]
@@ -355,7 +342,7 @@ func TestPRStatusRespectsApprovalGeneration(t *testing.T) {
 }
 
 func TestListApprovePromptsToUnapprove(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.ViewerApproved = true
 	h := newTUIHarness(t, listTUIModel(pr))
 	h.Key("a").
@@ -365,7 +352,7 @@ func TestListApprovePromptsToUnapprove(t *testing.T) {
 }
 
 func TestListApproveSkipsPending(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	m := listTUIModel(pr)
 	m.beginApproval([]github.PRKey{github.MakePRKey(pr)})
 	h := newTUIHarness(t, m)
@@ -373,14 +360,14 @@ func TestListApproveSkipsPending(t *testing.T) {
 }
 
 func TestListApproveWithUnloadedViewerStateStillApproves(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.ViewerApprovalLoaded = false
 	h := newTUIHarness(t, listTUIModel(pr))
 	h.Key("a").Wait("Approve " + pr.Ref() + "?").Assert([]string{"Yes", "No"})
 }
 
 func TestListApproveConfirmBeginsOnAccept(t *testing.T) {
-	pr, other := approvalTestPR(1), approvalTestPR(2)
+	pr, other := prtest.PR(1), prtest.PR(2)
 	pr.Title, other.Title = "First change", "Other change"
 	m := listTUIModel(pr, other)
 	m.sortColumn, m.sortAsc = constant.ColTitle, true
@@ -405,7 +392,7 @@ func TestBackgroundApprovalCompletionPreservesNewDiffQueue(t *testing.T) {
 	for _, view := range []tuiView{tuiViewList, tuiViewDetail} {
 		t.Run(fmt.Sprint(view), func(t *testing.T) {
 			var posts atomic.Int32
-			m := approvalTestModel("", approvalTestPR(42), approvalTestPR(2), approvalTestPR(3))
+			m := approvalTestModel("", prtest.PR(42), prtest.PR(2), prtest.PR(3))
 			m.actions = approveTestRunner(t, false, &posts)
 			k1, k2, k3 := m.rowKeyAt(0), m.rowKeyAt(1), m.rowKeyAt(2)
 			m.view, m.detailKey = view, k1
@@ -433,7 +420,7 @@ func TestBackgroundApprovalCompletionPreservesNewDiffQueue(t *testing.T) {
 }
 
 func TestAlreadyApprovedResultSwapsStaleCache(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1))
 	key := m.rowKeyAt(0)
 	oldCache := m.metadataCache
 	m.refreshing, m.queryGen = true, 5
@@ -452,13 +439,13 @@ func TestAlreadyApprovedResultSwapsStaleCache(t *testing.T) {
 
 func TestApproveMergeKeepsApprovedButSkipsPending(t *testing.T) {
 	t.Run("already approved", func(t *testing.T) {
-		pr := approvalTestPR(1)
+		pr := prtest.PR(1)
 		pr.ViewerApproved = true
 		h := newTUIHarness(t, listTUIModel(pr))
 		h.Key("A").Wait("Approve & merge " + pr.Ref() + "?").Assert([]string{"No", "Yes"})
 	})
 	t.Run("pending", func(t *testing.T) {
-		pr := approvalTestPR(1)
+		pr := prtest.PR(1)
 		m := listTUIModel(pr)
 		m.beginApproval([]github.PRKey{github.MakePRKey(pr)})
 		h := newTUIHarness(t, m)
@@ -469,7 +456,7 @@ func TestApproveMergeKeepsApprovedButSkipsPending(t *testing.T) {
 func TestApproveMergeBlocksAnotherApprovalUntilCompletion(t *testing.T) {
 	for _, view := range []tuiView{tuiViewList, tuiViewDiff} {
 		t.Run(fmt.Sprint(view), func(t *testing.T) {
-			m := diffTestModel(approvalTestPR(1))
+			m := diffTestModel(prtest.PR(1))
 			m.view = view
 			key := m.rowKeyAt(0)
 			m, _ = pressKey(t, m, tuiKeybindApproveMerge)
@@ -493,7 +480,7 @@ func TestApproveMergeFailureKeepsSuccessfulApproval(t *testing.T) {
 	actions := approveTestRunner(t, false, &posts)
 	actions.gql = nil
 	// The runner accepts approval, but has no merge endpoint.
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(42))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(42))
 	m.actions = actions
 	key := m.rowKeyAt(0)
 	m, _ = pressKey(t, m, tuiKeybindApproveMerge)
@@ -516,8 +503,8 @@ func TestApproveMergeBatchSettlesApprovalAndMergeFailures(t *testing.T) {
 	var posts atomic.Int32
 	m := approvalTestModel(
 		constant.ReviewFilterSelfRequired,
-		approvalTestPR(42),
-		approvalTestPR(43),
+		prtest.PR(42),
+		prtest.PR(43),
 	)
 	m.actions = approveTestRunner(t, false, &posts)
 	m.actions.gql = nil
@@ -565,7 +552,7 @@ func (m *tuiModel) cacheDiffForTest(key github.PRKey, headSHA string) {
 }
 
 func TestDiffApproveAdvancesInstantlyToPrefetchedDiff(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	m := diffTestModel(first, second)
 	key := github.MakePRKey(second)
 	m.diffCache = map[github.PRKey]diffFetchedMsg{
@@ -591,17 +578,17 @@ func TestDiffApproveAdvancesInstantlyToPrefetchedDiff(t *testing.T) {
 }
 
 func TestDiffApproveOnApprovedPRPromptsWithoutAdvancing(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.ViewerApproved = true
-	m := diffTestModel(pr, approvalTestPR(2))
-	m.cacheDiffForTest(github.MakePRKey(approvalTestPR(2)), "")
+	m := diffTestModel(pr, prtest.PR(2))
+	m.cacheDiffForTest(github.MakePRKey(prtest.PR(2)), "")
 	h := newTUIHarness(t, m)
 	h.Key("a").Wait("Unapprove " + pr.Ref() + "?").Assert(defaultUnapproveMessage)
 	h.KeyEsc().WaitNot(defaultUnapproveMessage).Assert("[1/2] " + pr.Ref())
 }
 
 func TestDiffApproveOnLastPRReturnsToList(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	m := diffTestModel(pr)
 	m.cacheDiffForTest(m.diffKey, "reviewed")
 	m.cfg = &config.Config{}
@@ -621,8 +608,8 @@ func TestDiffApproveOnLastPRReturnsToList(t *testing.T) {
 }
 
 func TestDiffApproveCompletionDoesNotNavigate(t *testing.T) {
-	m := diffTestModel(approvalTestPR(1), approvalTestPR(2), approvalTestPR(3))
-	k1, k2 := github.MakePRKey(approvalTestPR(1)), github.MakePRKey(approvalTestPR(2))
+	m := diffTestModel(prtest.PR(1), prtest.PR(2), prtest.PR(3))
+	k1, k2 := github.MakePRKey(prtest.PR(1)), github.MakePRKey(prtest.PR(2))
 	m.cacheDiffForTest(k2, "")
 	m, _ = pressKey(t, m, tuiKeybindApprove)
 	require.Equal(t, k2, m.diffKey)
@@ -634,12 +621,12 @@ func TestDiffApproveCompletionDoesNotNavigate(t *testing.T) {
 	m, _ = updateModel(t, m, msg)
 
 	require.Equal(t, k2, m.diffKey)
-	require.Equal(t, []github.PRKey{github.MakePRKey(approvalTestPR(3))}, m.diffQueue)
+	require.Equal(t, []github.PRKey{github.MakePRKey(prtest.PR(3))}, m.diffQueue)
 }
 
 func TestDiffAdvanceWaitsForInFlightFetch(t *testing.T) {
-	m := diffTestModel(approvalTestPR(1), approvalTestPR(2))
-	k2 := github.MakePRKey(approvalTestPR(2))
+	m := diffTestModel(prtest.PR(1), prtest.PR(2))
+	k2 := github.MakePRKey(prtest.PR(2))
 	m.diffInFlight = github.PRKeys{k2: true}
 
 	m, cmd := pressKey(t, m, tuiKeybindNext)
@@ -660,7 +647,7 @@ func TestDiffAdvanceWaitsForInFlightFetch(t *testing.T) {
 }
 
 func TestDiffKeysIgnoredWhileNextDiffLoads(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	m := diffTestModel(first, second)
 	m.cfg = &config.Config{}
 	m.diffInFlight = github.PRKeys{github.MakePRKey(second): true}
@@ -674,9 +661,9 @@ func TestDiffKeysIgnoredWhileNextDiffLoads(t *testing.T) {
 }
 
 func TestDiffPrefetchWithStaleHeadRefetches(t *testing.T) {
-	pr2 := approvalTestPR(2)
+	pr2 := prtest.PR(2)
 	pr2.HeadSHA = "new"
-	m := diffTestModel(approvalTestPR(1), pr2)
+	m := diffTestModel(prtest.PR(1), pr2)
 	k2 := github.MakePRKey(pr2)
 	m.cacheDiffForTest(k2, "old")
 
@@ -689,9 +676,9 @@ func TestDiffPrefetchWithStaleHeadRefetches(t *testing.T) {
 }
 
 func TestDiffAwaitedPrefetchWithChangedHeadRefetches(t *testing.T) {
-	pr2 := approvalTestPR(2)
+	pr2 := prtest.PR(2)
 	pr2.HeadSHA = "old"
-	m := diffTestModel(approvalTestPR(1), pr2)
+	m := diffTestModel(prtest.PR(1), pr2)
 	k1, k2 := m.diffKey, github.MakePRKey(pr2)
 	_ = m.prefetchNext()
 	m.updateConfirmed(k2, func(pr *github.PullRequest) { pr.HeadSHA = "new" })
@@ -714,7 +701,7 @@ func TestDiffAwaitedPrefetchWithChangedHeadRefetches(t *testing.T) {
 }
 
 func TestDiffFetchAcceptsHeadAheadOfUnchangedRow(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.HeadSHA = "old"
 	m := diffTestModel(pr)
 	key := m.diffKey
@@ -731,8 +718,8 @@ func TestDiffFetchAcceptsHeadAheadOfUnchangedRow(t *testing.T) {
 }
 
 func TestDiffFetchAfterExitCachesWithoutReopening(t *testing.T) {
-	m := diffTestModel(approvalTestPR(1), approvalTestPR(2))
-	k2 := github.MakePRKey(approvalTestPR(2))
+	m := diffTestModel(prtest.PR(1), prtest.PR(2))
+	k2 := github.MakePRKey(prtest.PR(2))
 	m, _ = pressKey(t, m, tuiKeybindNext) // waiting on k2
 	m, _ = pressKey(t, m, "q")            // leave the diff view
 	require.Equal(t, tuiViewList, m.view)
@@ -745,8 +732,8 @@ func TestDiffFetchAfterExitCachesWithoutReopening(t *testing.T) {
 }
 
 func TestDiffPrevRecordsOutgoingKeyInHistory(t *testing.T) {
-	m := diffTestModel(approvalTestPR(1), approvalTestPR(2))
-	k1, k2 := github.MakePRKey(approvalTestPR(1)), github.MakePRKey(approvalTestPR(2))
+	m := diffTestModel(prtest.PR(1), prtest.PR(2))
+	k1, k2 := github.MakePRKey(prtest.PR(1)), github.MakePRKey(prtest.PR(2))
 	m.cacheDiffForTest(k2, "")
 	m, _ = pressKey(t, m, tuiKeybindNext)
 	require.Equal(t, []github.PRKey{k1}, m.diffHistory)
@@ -759,7 +746,7 @@ func TestDiffPrevRecordsOutgoingKeyInHistory(t *testing.T) {
 }
 
 func TestRenderPRStatusLine(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.MergeStatus = github.MergeStatusCIFailed
 	pr.ViewerApproved = true
 	m := approvalTestModel("", pr)
@@ -865,7 +852,7 @@ func TestRenderPRStatusLineReviewStates(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			tt.prepare(&pr)
 			m := approvalTestModel("", pr)
 
@@ -877,7 +864,7 @@ func TestRenderPRStatusLineReviewStates(t *testing.T) {
 func TestRenderPRStatusLineSpacesPills(t *testing.T) {
 	useIcons(iconsNerd)
 	t.Cleanup(func() { useIcons(iconsUnicode) })
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.MergeStatus = github.MergeStatusCIFailed
 	m := approvalTestModel("", pr)
 
@@ -888,7 +875,7 @@ func TestRenderPRStatusLineSpacesPills(t *testing.T) {
 }
 
 func TestDetailViewLinksHeadBranch(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.HeadRepoNWO = "contributor/fork"
 	pr.HeadRefName = "feature/issue#7"
 	const want = "https://github.com/contributor/fork/tree/feature/issue%237"
@@ -952,7 +939,7 @@ func TestDiffHeaderPreservesLinksAndTerminalCellWidths(t *testing.T) {
 }
 
 func TestCyclePreset(t *testing.T) {
-	failing, passing := approvalTestPR(1), approvalTestPR(2)
+	failing, passing := prtest.PR(1), prtest.PR(2)
 	failing.Title, passing.Title = "Failing change", "Passing change"
 	failing.MergeStatus = github.MergeStatusCIFailed
 	m := listTUIModel(failing, passing)
@@ -967,7 +954,7 @@ func TestCyclePreset(t *testing.T) {
 }
 
 func TestCyclePresetUsesConfiguredPresets(t *testing.T) {
-	failing, passing := approvalTestPR(1), approvalTestPR(2)
+	failing, passing := prtest.PR(1), prtest.PR(2)
 	failing.Title, passing.Title = "Broken build", "Working build"
 	failing.MergeStatus = github.MergeStatusCIFailed
 	m := listTUIModel(failing, passing)
@@ -978,25 +965,25 @@ func TestCyclePresetUsesConfiguredPresets(t *testing.T) {
 }
 
 func TestLocalFiltersSurviveRefresh(t *testing.T) {
-	failing := approvalTestPR(1)
+	failing := prtest.PR(1)
 	failing.MergeStatus = github.MergeStatusCIFailed
-	m := approvalTestModel("", approvalTestPR(2))
+	m := approvalTestModel("", prtest.PR(2))
 	m.cli.CI = github.CIFilterNotFailing
 
-	fresh := []PRRowModel{{PR: failing}, {PR: approvalTestPR(2)}}
+	fresh := []PRRowModel{{PR: failing}, {PR: prtest.PR(2)}}
 	m, _ = updateModel(t, m, refreshResultMsg{queryGen: m.queryGen, items: fresh})
 
 	require.Len(t, m.rows, 2, "rows outside the CI filter are kept, hidden")
 	require.False(t, isShown(m, github.MakePRKey(failing)))
-	require.True(t, isShown(m, github.MakePRKey(approvalTestPR(2))))
+	require.True(t, isShown(m, github.MakePRKey(prtest.PR(2))))
 }
 
 func TestOverlayCIOnlyChangeAppliesWithoutRefetch(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", "")
-	failing := approvalTestPR(1)
+	failing := prtest.PR(1)
 	failing.MergeStatus = github.MergeStatusCIFailed
-	m := approvalTestModel("", failing, approvalTestPR(2))
+	m := approvalTestModel("", failing, prtest.PR(2))
 	m.cfg = &config.Config{}
 	m.showOptions = true
 	m.optionsPicker = m.newFilterPicker()
@@ -1034,7 +1021,7 @@ func TestTagSeparatorSetsPresetApart(t *testing.T) {
 }
 
 func TestCyclePresetIsRestoredOnNextLaunch(t *testing.T) {
-	newTUIHarness(t, listTUIModel(approvalTestPR(1))).Key("f").Wait("Needs your review ▾")
+	newTUIHarness(t, listTUIModel(prtest.PR(1))).Key("f").Wait("Needs your review ▾")
 
 	st, err := config.LoadTUIState()
 	require.NoError(t, err)
@@ -1046,7 +1033,7 @@ func TestCyclePresetIsRestoredOnNextLaunch(t *testing.T) {
 }
 
 func TestDiffArrowKeysNavigateQueue(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	m := diffTestModel(first, second)
 	k2 := github.MakePRKey(second)
 	m.diff = "+first change"
@@ -1084,7 +1071,7 @@ func TestDiffArrowKeysNavigateQueue(t *testing.T) {
 }
 
 func TestEmptyOverlayExplainsFilteredResults(t *testing.T) {
-	failing := approvalTestPR(1)
+	failing := prtest.PR(1)
 	failing.Title, failing.MergeStatus = "Failing build", github.MergeStatusCIFailed
 	h := newTUIHarness(t, listTUIModel(failing))
 	h.Wait(failing.Title).Key("f").Wait("No pull requests match the current filter")
@@ -1170,7 +1157,7 @@ func TestWaitingForCIFollowsSearchedAuthors(t *testing.T) {
 				require.True(t, strings.HasSuffix(params.Query, " "+tt.wantQuery), params.Query)
 			}
 
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			pr.Author.Login = "alice"
 			pr.MergeStatus = github.MergeStatusCIPending
 			m := approvalTestModel("", pr)
@@ -1185,7 +1172,7 @@ func TestWaitingForCIFollowsSearchedAuthors(t *testing.T) {
 }
 
 func TestCyclePresetSkipsUnavailablePresets(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	pr.Title, pr.Author.Login = "My change", "viewer"
 	m := listTUIModel(pr)
 	m.cli.Author = &cli.CSVFlag{Values: []string{constant.ValueAtMe}}
@@ -1213,7 +1200,7 @@ func TestUnavailablePresetSurvivesStateSaveAndReturns(t *testing.T) {
 	applyTUIFilterDefaults(opts, cfg)
 	require.Equal(t, "Needs your review", opts.Preset)
 
-	failing := approvalTestPR(1)
+	failing := prtest.PR(1)
 	failing.MergeStatus = github.MergeStatusCIFailed
 	m := approvalTestModel("", failing)
 	m.cfg = cfg
@@ -1233,14 +1220,14 @@ func TestUnavailablePresetSurvivesStateSaveAndReturns(t *testing.T) {
 }
 
 func TestCyclePresetBackFromUnavailablePreset(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.cli.Author = &cli.CSVFlag{Values: []string{constant.ValueAtMe}}
 	m.cli.Preset = "Needs your review"
 	newTUIHarness(t, m).Key("F").Wait("Blocked ▾")
 }
 
 func TestCyclePresetWithNoAvailablePresets(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.cfg.TUI.Presets.Filters = []config.TUIPresetConfig{
 		{Name: "Mine", Filter: "mine", When: "scope:self"},
 	}
@@ -1256,7 +1243,7 @@ func TestCyclePresetWithNoAvailablePresets(t *testing.T) {
 }
 
 func TestFailedApprovalProjectsLatestConfirmedRead(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	m := approvalTestModel("", pr)
 	key := github.MakePRKey(pr)
 	m.beginApproval([]github.PRKey{key})

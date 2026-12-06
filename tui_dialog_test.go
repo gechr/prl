@@ -22,6 +22,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -128,7 +129,7 @@ func TestConfirmButtonReleaseUsesRetainedRoot(t *testing.T) {
 }
 
 func TestReopenedConfirmationIgnoresPreviousButtonRelease(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.width, m.height = 100, 25
 	m, _ = pressKey(t, m, tuiKeybindUpdateBranch)
 	m.View()
@@ -149,7 +150,7 @@ func TestReopenedConfirmationIgnoresPreviousButtonRelease(t *testing.T) {
 func TestConfirmDragMovesButtonsAndReopeningCentersDialog(t *testing.T) {
 	for _, view := range []tuiView{tuiViewList, tuiViewDetail, tuiViewDiff} {
 		t.Run(fmt.Sprint(view), func(t *testing.T) {
-			m := actionViewTestModel(view, approvalTestPR(1))
+			m := actionViewTestModel(view, prtest.PR(1))
 			h := newTUIHarness(t, m)
 			const prompt = "Update branch for owner/repo#1?"
 			h.Key(tuiKeybindUpdateBranch).Wait(prompt)
@@ -340,7 +341,7 @@ func TestNerdConfirmDialogsRenderPillCapsWithoutShifting(t *testing.T) {
 }
 
 func TestInfoInterruptsFormAndPreservesDraft(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m, _ = pressKey(t, m, tuiKeybindComment)
 	m, _ = updateModel(t, m, tea.PasteMsg{Content: "draft comment"})
 	m, _ = updateModel(t, m, batchActionMsg{count: 1, failed: 1})
@@ -354,7 +355,7 @@ func TestInfoInterruptsFormAndPreservesDraft(t *testing.T) {
 }
 
 func TestInfoConfirmDialogQDismisses(t *testing.T) {
-	m := listTUIModel(approvalTestPR(1))
+	m := listTUIModel(prtest.PR(1))
 	m.confirmAction, m.confirmPrompt = tuiActionInfo, "Approve failed"
 	m.syncConfirmDialog()
 	require.True(t, m.screen.focus.Is(confirmOKID))
@@ -416,7 +417,7 @@ func TestInputConfirmDialogSubmitsTrimmedText(t *testing.T) {
 }
 
 func TestInputConfirmDialogRestoresCanceledDraftForSamePR(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	first.Title, second.Title = "First change", "Second change"
 	second.URL = "https://example.com/pulls/2"
 	m := listTUIModel(first, second)
@@ -747,7 +748,7 @@ func TestCloseDialogBranchShortcuts(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pr := approvalTestPR(1)
+			pr := prtest.PR(1)
 			pr.Title = "Example change"
 			m := listTUIModel(pr)
 			fake := &fakeBranchAPI{
@@ -768,7 +769,7 @@ func TestCloseDialogBranchShortcuts(t *testing.T) {
 }
 
 func TestBatchCloseDeletesStackedBranches(t *testing.T) {
-	bottom, top, twin := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
+	bottom, top, twin := prtest.PR(1), prtest.PR(2), prtest.PR(3)
 	heads := map[string]string{"1": "bottom", "2": "top", "3": "bottom"}
 	var mu sync.Mutex
 	closed := make(map[string]bool)

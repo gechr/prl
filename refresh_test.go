@@ -13,11 +13,12 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
 func refreshTestPR(number int) github.PullRequest {
-	pr := approvalTestPR(number)
+	pr := prtest.PR(number)
 	pr.NodeID = fmt.Sprintf("PR_%d", number)
 	pr.HeadSHA = fmt.Sprintf("head-%d", number)
 	pr.MergeStatus = github.MergeStatusReady

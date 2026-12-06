@@ -16,7 +16,10 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
+	"github.com/gechr/prl/internal/github/event/eventtest"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -86,7 +89,7 @@ func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 		t.Run(fmt.Sprint(view), func(t *testing.T) {
 			var prs []github.PullRequest
 			for n := 1; n <= 7; n++ {
-				prs = append(prs, approvalTestPR(n))
+				prs = append(prs, prtest.PR(n))
 			}
 			prs[1].RequestedRef = "archive/project#2"
 			m := approvalTestModel("", prs...)
@@ -158,7 +161,7 @@ func TestUnchangedActionsDoNotQueueRefresh(t *testing.T) {
 		{action: tuiActionClosed, err: errors.New("close failed")},
 		{action: tuiActionOpened},
 	} {
-		m := approvalTestModel("", approvalTestPR(1))
+		m := approvalTestModel("", prtest.PR(1))
 		msg.key = m.rowKeyAt(0)
 		m, _ = updateModel(t, m, msg)
 		require.Empty(t, m.changedPRs)
@@ -167,7 +170,7 @@ func TestUnchangedActionsDoNotQueueRefresh(t *testing.T) {
 }
 
 func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	first.HeadSHA, second.HeadSHA = "original", "unrelated"
 	k1, k2 := github.MakePRKey(first), github.MakePRKey(second)
 	stale := fmt.Errorf("review precondition: %w", errReviewChanged)
@@ -220,7 +223,7 @@ func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 }
 
 func TestLateActionRefreshesAfterExit(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	m.cfg = &config.Config{}
 	key := m.rowKeyAt(0)
 	m.view, m.diffKey = tuiViewDiff, key
@@ -244,21 +247,21 @@ func TestLateActionRefreshesAfterExit(t *testing.T) {
 }
 
 func TestChangedPRRefreshRejectsOlderActionState(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	key := m.rowKeyAt(0)
 	m.markPRChanged(key)
 	gens := map[github.PRKey]int{key: m.prChangeGen[key]}
 	m.markPRChanged(key)
 	m.applyActionState(key, tuiActionClosed)
 	m, _ = updateModel(t, m, changedPRsMsg{
-		gens: gens, items: []PRRowModel{{PR: approvalTestPR(1)}},
+		gens: gens, items: []PRRowModel{{PR: prtest.PR(1)}},
 	})
 	require.Equal(t, constant.ValueClosed, m.prForKey(key).State)
 	require.True(t, m.changedPRs[key])
 }
 
 func TestChangedPRRefreshFailureDoesNotLoop(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	m.changedRefreshInFlight = true
 	m, _ = updateModel(t, m, changedPRsMsg{err: errors.New("read failed")})
 	require.False(t, m.changedRefreshInFlight)
@@ -267,7 +270,7 @@ func TestChangedPRRefreshFailureDoesNotLoop(t *testing.T) {
 }
 
 func TestBatchRefreshIncludesOnlySuccessfulMutations(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1), approvalTestPR(2), approvalTestPR(3))
+	m := approvalTestModel("", prtest.PR(1), prtest.PR(2), prtest.PR(3))
 	k1, k2, k3 := m.rowKeyAt(0), m.rowKeyAt(1), m.rowKeyAt(2)
 	m, _ = updateModel(t, m, batchActionMsg{
 		action: tuiActionApproved,
@@ -284,7 +287,7 @@ func TestBatchRefreshIncludesOnlySuccessfulMutations(t *testing.T) {
 }
 
 func TestApprovalRefreshesEvenWhenMergeFails(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	key := m.rowKeyAt(0)
 	m, _ = updateModel(t, m, actionMsg{
 		key: key, action: tuiActionMerged, err: errors.New("merge failed"),
@@ -294,20 +297,20 @@ func TestApprovalRefreshesEvenWhenMergeFails(t *testing.T) {
 }
 
 func TestChangedPRRefreshPreservesPendingApproval(t *testing.T) {
-	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(1))
 	key := m.rowKeyAt(0)
 	m.markPRChanged(key)
 	m.beginApproval([]github.PRKey{key})
 	m, _ = updateModel(t, m, changedPRsMsg{
 		gens:  map[github.PRKey]int{key: m.prChangeGen[key]},
-		items: buildPRRowModels([]github.PullRequest{approvalTestPR(1)}, "", nil),
+		items: buildPRRowModels([]github.PullRequest{prtest.PR(1)}, "", nil),
 	})
 	require.True(t, github.IsViewerApproved(*m.prForKey(key)))
 	require.False(t, isShown(m, key))
 }
 
 func TestChangedPRRefreshAfterQueryChangeIsRetried(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	key := m.rowKeyAt(0)
 	m.markPRChanged(key)
 	clear(m.changedPRs)
@@ -317,7 +320,7 @@ func TestChangedPRRefreshAfterQueryChangeIsRetried(t *testing.T) {
 }
 
 func TestMutationPreservesOptionsRefresh(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	m.refreshing, m.showRefreshStatus = true, true
 	m.queryGen = 4
 	m.markPRChanged(m.rowKeyAt(0))
@@ -328,7 +331,7 @@ func TestMutationPreservesOptionsRefresh(t *testing.T) {
 }
 
 func TestMutationPreservesInitialLoadWithAutoRefreshDisabled(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel("", prtest.PR(1), prtest.PR(2))
 	key := m.rowKeyAt(0)
 	_ = m.startRefresh(false)
 	queryGen := m.queryGen
@@ -336,11 +339,11 @@ func TestMutationPreservesInitialLoadWithAutoRefreshDisabled(t *testing.T) {
 	require.True(t, m.refreshing)
 	require.Equal(t, queryGen, m.queryGen)
 	require.False(t, m.autoRefresh)
-	loaded := approvalTestPR(2)
+	loaded := prtest.PR(2)
 	loaded.Title = "Loaded from server"
 	m, _ = updateModel(t, m, refreshResultMsg{
 		queryGen: queryGen,
-		items:    buildPRRowModels([]github.PullRequest{approvalTestPR(1), loaded}, "", nil),
+		items:    buildPRRowModels([]github.PullRequest{prtest.PR(1), loaded}, "", nil),
 	})
 	require.False(t, m.refreshing)
 	require.Equal(t, "Loaded from server", m.itemForKey(github.MakePRKey(loaded)).Title)
@@ -349,17 +352,23 @@ func TestMutationPreservesInitialLoadWithAutoRefreshDisabled(t *testing.T) {
 }
 
 func TestSupersededQueryRetainsEventScopes(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	key := github.MakePRKey(pr)
 	m := approvalTestModel("", pr)
 	m.queryGen++
-	m.pendingEvents = prEvents{key: eventReviews}
-	m.applyChangedPRs(changedPRsMsg{events: prEvents{key: eventStatus | eventNewHead}})
-	require.Equal(t, prEvents{key: eventStatusAndReviews | eventNewHead}, m.pendingEvents)
+	m.pendingEvents = event.Changes{key: event.ScopeReviews}
+	m.applyChangedPRs(
+		changedPRsMsg{events: event.Changes{key: event.ScopeStatus | event.ScopeNewHead}},
+	)
+	require.Equal(
+		t,
+		event.Changes{key: event.ScopeStatusAndReviews | event.ScopeNewHead},
+		m.pendingEvents,
+	)
 }
 
 func TestDiffStatusPreservesConfirmedLifecycleAction(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	m := approvalTestModel("", pr)
 	key := github.MakePRKey(pr)
 	m.applyActionState(key, tuiActionMarkedDraft)
@@ -369,11 +378,11 @@ func TestDiffStatusPreservesConfirmedLifecycleAction(t *testing.T) {
 }
 
 func TestStatusReplyBeforeMutationCannotOverwriteChangedPR(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1))
+	m := approvalTestModel("", prtest.PR(1))
 	key := m.rowKeyAt(0)
 	staleGen := m.prChangeGen[key]
 	m.markPRChanged(key)
-	fresh := approvalTestPR(1)
+	fresh := prtest.PR(1)
 	fresh.MergeStatus = github.MergeStatusReady
 	fresh.ReviewDecision = constant.ReviewApproved
 	m, _ = updateModel(t, m, changedPRsMsg{
@@ -381,14 +390,14 @@ func TestStatusReplyBeforeMutationCannotOverwriteChangedPR(t *testing.T) {
 		items: buildPRRowModels([]github.PullRequest{fresh}, "", nil),
 	})
 	m, _ = updateModel(t, m, prStatusMsg{
-		key: key, changeGen: staleGen, pr: approvalTestPR(1),
+		key: key, changeGen: staleGen, pr: prtest.PR(1),
 	})
 	require.Equal(t, github.MergeStatusReady, m.prForKey(key).MergeStatus)
 	require.Equal(t, constant.ReviewApproved, m.prForKey(key).ReviewDecision)
 }
 
 func TestListUpdatesRefreshSearchableCells(t *testing.T) {
-	pr, other := approvalTestPR(1), approvalTestPR(2)
+	pr, other := prtest.PR(1), prtest.PR(2)
 	pr.Title, other.Title = "First change", "Other change"
 	fresh := pr
 	fresh.MergeStatus, fresh.ReviewDecision = github.MergeStatusReady, constant.ReviewApproved
@@ -416,7 +425,7 @@ func TestListUpdatesRefreshSearchableCells(t *testing.T) {
 }
 
 func TestStatusEventKeepsConfirmedApprovalAndHiddenRows(t *testing.T) {
-	first, second := approvalTestPR(1), approvalTestPR(2)
+	first, second := prtest.PR(1), prtest.PR(2)
 	m := approvalTestModel(constant.ReviewFilterSelfRequired, first, second)
 	key := github.MakePRKey(first)
 	m.settleApprovals([]approvalResult{{key: key, outcome: approveAlreadyViewer}})
@@ -425,7 +434,7 @@ func TestStatusEventKeepsConfirmedApprovalAndHiddenRows(t *testing.T) {
 	m.applyChangedPRs(
 		changedPRsMsg{
 			items:  buildPRRowModels([]github.PullRequest{first}, "", nil),
-			events: prEvents{key: eventStatus},
+			events: event.Changes{key: event.ScopeStatus},
 		},
 	)
 	require.True(t, m.confirmed.get(key).ViewerApproved)
@@ -436,36 +445,36 @@ func TestStatusEventKeepsConfirmedApprovalAndHiddenRows(t *testing.T) {
 }
 
 func TestDiffStatusCacheFollowsEventCoverage(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	key := github.MakePRKey(pr)
 	m := diffTestModel(pr)
-	m.gql = eventTestClient(t, mergedEventNode, eventStatus)
-	m.eventStreams = testEventStreams(http.StatusCreated)
-	t.Cleanup(m.eventStreams.close)
-	m.eventStreams.listeners[key] = func() {}
+	m.gql = eventTestClient(t, mergedEventNode, event.ScopeStatus)
+	m.eventStreams = eventtest.Streams(http.StatusCreated)
+	t.Cleanup(m.eventStreams.Close)
+	m.eventStreams.Listeners[key] = func() {}
 	require.NotNil(t, m.statusCmd(key))
 	require.Nil(t, m.statusCmd(key), "reopening reuses the in-flight read")
 	old := m.diffStatus[key]
 	old.fetchedAt = time.Now().Add(-2 * visibleStatusInterval)
 	m.diffStatus[key] = old
 	require.Nil(t, m.statusCmd(key), "an unchanged subscribed PR stays current")
-	delete(m.eventStreams.listeners, key)
+	delete(m.eventStreams.Listeners, key)
 	require.NotNil(t, m.statusCmd(key), "an uncovered PR revalidates in the background")
 	m.markPRChanged(key)
 	require.NotNil(t, m.statusCmd(key), "a local mutation invalidates the status")
 }
 
 func TestEventPreservesInFlightMutationRead(t *testing.T) {
-	pr := approvalTestPR(1)
+	pr := prtest.PR(1)
 	key := github.MakePRKey(pr)
 	m := approvalTestModel("", pr)
-	m.eventStreams = testEventStreams(http.StatusCreated)
-	t.Cleanup(m.eventStreams.close)
-	m.eventStreams.listeners[key] = func() {}
+	m.eventStreams = eventtest.Streams(http.StatusCreated)
+	t.Cleanup(m.eventStreams.Close)
+	m.eventStreams.Listeners[key] = func() {}
 	m.markPRChanged(key)
 	gens := map[github.PRKey]int{key: m.prChangeGen[key]}
 	clear(m.changedPRs)
-	m.eventStreams.pending[key] = eventReviews
+	m.eventStreams.Pending[key] = event.ScopeReviews
 	m.queueReviewEvents()
 	pr.Title = "Updated title"
 	m.applyChangedPRs(
@@ -473,5 +482,5 @@ func TestEventPreservesInFlightMutationRead(t *testing.T) {
 	)
 	require.Equal(t, pr.Title, m.prForKey(key).Title)
 	require.Empty(t, m.changedPRs)
-	require.Equal(t, eventReviews, m.pendingEvents[key])
+	require.Equal(t, event.ScopeReviews, m.pendingEvents[key])
 }

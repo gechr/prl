@@ -11,6 +11,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -79,7 +80,7 @@ func findActionDone(msg tea.Msg) (actionDoneMsg, bool) {
 func TestBulkKeyPressesShowOneToastEach(t *testing.T) {
 	prs := make([]github.PullRequest, 5)
 	for i := range prs {
-		prs[i] = approvalTestPR(i + 1)
+		prs[i] = prtest.PR(i + 1)
 	}
 	m := keypressToastModel(t, prs...)
 	closeSelection := func(m tuiModel, selection ...github.PullRequest) (tuiModel, actionDoneMsg) {
@@ -117,22 +118,22 @@ func TestUnconfirmedKeyPressesShowPendingToast(t *testing.T) {
 	}{
 		"approve": {
 			key:  tuiKeybindApproveNoConfirm,
-			prs:  []github.PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)},
+			prs:  []github.PullRequest{prtest.PR(1), prtest.PR(2), prtest.PR(3)},
 			want: "Approving 3 PRs",
 		},
 		"reopen": {
 			key:  tuiKeybindClose,
-			prs:  []github.PullRequest{closed(approvalTestPR(1)), closed(approvalTestPR(2))},
+			prs:  []github.PullRequest{closed(prtest.PR(1)), closed(prtest.PR(2))},
 			want: "Reopening 2 PRs",
 		},
 		"reopen one": {
 			key:  tuiKeybindClose,
-			prs:  []github.PullRequest{closed(approvalTestPR(1))},
+			prs:  []github.PullRequest{closed(prtest.PR(1))},
 			want: "Reopening owner/repo#1",
 		},
 		"unassign": {
 			key:  tuiKeybindUnassignNoConfirm,
-			prs:  []github.PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)},
+			prs:  []github.PullRequest{prtest.PR(1), prtest.PR(2), prtest.PR(3)},
 			want: "Unassigning 3 PRs",
 		},
 	} {

@@ -1,4 +1,4 @@
-package main
+package event_test
 
 import (
 	"context"
@@ -10,7 +10,9 @@ import (
 
 	"github.com/cli/cli/v2/pkg/cmd/event/client"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,24 +65,24 @@ func TestDetachReleasesOnlyOwnedSubscriptionsBeforeReattachment(t *testing.T) {
 				}
 			},
 		}
-		s := newEventStreams(
+		s := event.NewStreams(
 			true,
-			pullRequestEvents,
+			event.PullRequestEvents,
 			func() (client.EventClient, error) { return mock, nil },
 		)
-		prs := []github.PullRequest{approvalTestPR(1)}
-		s.sync(prs)
+		prs := []github.PullRequest{prtest.PR(1)}
+		s.Sync(prs)
 		synctest.Wait()
-		s.sync(nil)
+		s.Sync(nil)
 		<-deleting
-		s.sync(prs)
-		s.sync(nil)
-		s.sync(prs)
+		s.Sync(prs)
+		s.Sync(nil)
+		s.Sync(prs)
 		synctest.Wait()
 		require.Len(t, mock.CreateSubscriptionCalls(), 1)
 		close(released)
 		synctest.Wait()
-		s.close()
+		s.Close()
 		require.Len(t, mock.CreateSubscriptionCalls(), 2)
 		require.Len(t, mock.OpenStreamCalls(), 2)
 		require.Len(t, mock.DeleteSubscriptionCalls(), 1)
@@ -104,17 +106,17 @@ func TestDetachDuringCreationReleasesReturnedID(t *testing.T) {
 				return nil
 			},
 		}
-		s := newEventStreams(
+		s := event.NewStreams(
 			true,
-			pullRequestEvents,
+			event.PullRequestEvents,
 			func() (client.EventClient, error) { return mock, nil },
 		)
-		s.sync([]github.PullRequest{approvalTestPR(1)})
+		s.Sync([]github.PullRequest{prtest.PR(1)})
 		synctest.Wait()
-		s.sync(nil)
+		s.Sync(nil)
 		synctest.Wait()
 		close(complete)
-		s.close()
+		s.Close()
 		require.Empty(t, mock.OpenStreamCalls())
 		require.Len(t, mock.DeleteSubscriptionCalls(), 1)
 	})
@@ -171,27 +173,27 @@ func TestSharedSubscriptionSurvivesOwnerExit(t *testing.T) {
 				return nil
 			},
 		}
-		first := newEventStreams(
+		first := event.NewStreams(
 			true,
-			pullRequestEvents,
+			event.PullRequestEvents,
 			func() (client.EventClient, error) { return owner, nil },
 		)
-		second := newEventStreams(
+		second := event.NewStreams(
 			true,
-			pullRequestEvents,
+			event.PullRequestEvents,
 			func() (client.EventClient, error) { return borrower, nil },
 		)
-		prs := []github.PullRequest{approvalTestPR(1)}
-		first.sync(prs)
-		second.sync(prs)
+		prs := []github.PullRequest{prtest.PR(1)}
+		first.Sync(prs)
+		second.Sync(prs)
 		synctest.Wait()
 		require.Len(t, borrower.OpenStreamCalls(), 1)
-		first.close()
+		first.Close()
 		synctest.Wait()
 		opens := borrower.OpenStreamCalls()
 		require.Len(t, opens, 2)
 		require.Equal(t, "replacement", opens[1].ID)
-		second.close()
+		second.Close()
 		require.Len(t, borrower.DeleteSubscriptionCalls(), 1)
 	})
 }

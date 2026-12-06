@@ -15,6 +15,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -50,7 +51,7 @@ func waitCellStyle(
 func numberedListTestModel(count int) tuiModel {
 	prs := make([]github.PullRequest, count)
 	for i := range prs {
-		prs[i] = approvalTestPR(i + 1)
+		prs[i] = prtest.PR(i + 1)
 	}
 	return listTUIModel(prs...)
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -569,7 +570,7 @@ func TestExecuteForceMergeBatchesCheckPolling(t *testing.T) {
 
 func TestForceMergeCheckPollReachesLateWaiter(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		pr := approvalTestPR(1)
+		pr := prtest.PR(1)
 		var polls atomic.Int32
 		gql, err := api.NewGraphQLClient(
 			githubtest.ClientOptions(func(req *http.Request) (*http.Response, error) {

@@ -30,6 +30,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/plugin"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
@@ -368,7 +369,7 @@ var noResults = "\n  " + styleDraft.Bold(true).Render("[no results]")
 // watchInterval returns a refresh duration scaled by result count:
 // fewer results refresh faster, more results refresh slower to conserve API calls.
 func watchInterval(n int) time.Duration {
-	d := watchMinInterval + time.Duration(n)*watchScalePer
+	d := constant.WatchMinInterval + time.Duration(n)*watchScalePer
 	if d > watchMaxInterval {
 		return watchMaxInterval
 	}
@@ -397,7 +398,7 @@ func runWatch(
 	type fetchResult struct {
 		output string
 		prs    []github.PullRequest
-		events prEvents
+		events event.Changes
 		err    error
 	}
 	type validationResult struct {
@@ -405,7 +406,7 @@ func runWatch(
 		err     error
 	}
 	cache := newListMetadataCache()
-	read := func(readCLI *cli.CLI, previous []github.PullRequest, changed prEvents) fetchResult {
+	read := func(readCLI *cli.CLI, previous []github.PullRequest, changed event.Changes) fetchResult {
 		if len(changed) == 0 {
 			out, prs, err := buildOutput(p, clients, readCLI, cfg, tty, params, cache)
 			return fetchResult{output: out, prs: prs, err: err}
@@ -475,7 +476,7 @@ func runWatch(
 	validations := make(chan validationResult, 1)
 	validating := 0
 	refreshFailed := false
-	fetch := func(previous []github.PullRequest, changed prEvents) {
+	fetch := func(previous []github.PullRequest, changed event.Changes) {
 		refreshFailed = false
 		go func() { results <- read(opts, previous, changed) }()
 	}
@@ -502,9 +503,9 @@ func runWatch(
 		spinnerTick  int
 	)
 
-	streams := newEventStreams(cfg.Features.EventStreams, pullRequestEvents, clients.Events)
-	defer streams.close()
-	streams.sync(r.prs)
+	streams := event.NewStreams(cfg.Features.EventStreams, event.PullRequestEvents, clients.Events)
+	defer streams.Close()
+	streams.Sync(r.prs)
 
 	// Use the first fetch result.
 	lastPRs = r.prs
@@ -545,7 +546,7 @@ func runWatch(
 			switch {
 			case r.err != nil:
 				if r.events != nil {
-					eventRetryAt = streams.retryRead(r.events, r.err)
+					eventRetryAt = streams.RetryRead(r.events, r.err)
 				}
 				clog.Error().Err(github.WithErrorDetail(r.err)).Msg("Refresh failed")
 			case r.output != "":
@@ -557,10 +558,10 @@ func runWatch(
 				lastOutput = noResults
 				lastPRs = nil
 			}
-			streams.sync(lastPRs)
+			streams.Sync(lastPRs)
 			if r.events != nil && r.err == nil && needsListMergeStatus(opts) {
 				for _, pr := range r.prs {
-					streams.followUpHead(pr, r.events[github.MakePRKey(pr)])
+					streams.FollowUpHead(pr, r.events[github.MakePRKey(pr)])
 				}
 			}
 			if r.events == nil {
@@ -623,7 +624,7 @@ func runWatch(
 				spinnerTick = 0
 				fetch(nil, nil)
 			case !time.Now().Before(eventRetryAt):
-				if changed := streams.takeChanges(); len(changed) > 0 {
+				if changed := streams.TakeChanges(); len(changed) > 0 {
 					fetching = true
 					spinnerTick = 0
 					fetch(lastPRs, changed)

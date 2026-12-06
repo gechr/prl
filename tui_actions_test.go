@@ -13,6 +13,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop/desktoptest"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	xos "github.com/gechr/x/os"
 	"github.com/stretchr/testify/require"
 )
@@ -40,7 +41,7 @@ func TestDesktopActionFailures(t *testing.T) {
 	}{{"list", tuiViewList}, {"detail", tuiViewDetail}, {"diff", tuiViewDiff}} {
 		for _, action := range []struct{ label, key, failure string }{{"Open", "o", openFailure}, {"Copy", "alt+c", copyFailure}} {
 			t.Run(view.name+"/"+action.label, func(t *testing.T) {
-				pr := approvalTestPR(1)
+				pr := prtest.PR(1)
 				m := actionViewTestModel(view.kind, pr)
 				m.selected[github.MakePRKey(pr)] = true
 				want := action.label + " failed: " + action.failure
@@ -77,7 +78,7 @@ func TestActionVisibilityFollowsFilters(t *testing.T) {
 	} {
 		for _, batch := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/batch=%t", tt.name, batch), func(t *testing.T) {
-				m := approvalTestModel("", approvalTestPR(1))
+				m := approvalTestModel("", prtest.PR(1))
 				m.cli.State = tt.state
 				key := m.rowKeyAt(0)
 				if tt.action == tuiActionApproved {
@@ -102,12 +103,12 @@ func TestActionVisibilityFollowsFilters(t *testing.T) {
 }
 
 func TestRefreshAppliesStateFiltersImmediately(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1), approvalTestPR(2))
-	merged := approvalTestPR(1)
+	m := approvalTestModel("", prtest.PR(1), prtest.PR(2))
+	merged := prtest.PR(1)
 	merged.State = constant.ValueMerged
 	key := github.MakePRKey(merged)
 	m, _ = updateModel(t, m, refreshResultMsg{
-		items: []PRRowModel{{PR: merged}, {PR: approvalTestPR(2)}},
+		items: []PRRowModel{{PR: merged}, {PR: prtest.PR(2)}},
 	})
 	require.False(t, isShown(m, key))
 	require.Len(t, m.visibleIndices(), 1)
@@ -116,7 +117,7 @@ func TestRefreshAppliesStateFiltersImmediately(t *testing.T) {
 }
 
 func TestBatchMergeKeepsAutomergeVisible(t *testing.T) {
-	m := approvalTestModel("", approvalTestPR(1), approvalTestPR(2))
+	m := approvalTestModel("", prtest.PR(1), prtest.PR(2))
 	k1, k2 := m.rowKeyAt(0), m.rowKeyAt(1)
 	m, _ = updateModel(t, m, batchActionMsg{
 		action:  tuiActionMerged,
@@ -131,12 +132,12 @@ func TestBatchMergeKeepsAutomergeVisible(t *testing.T) {
 func TestConfirmedActionSurvivesStaleRefresh(t *testing.T) {
 	for _, action := range []tuiAction{tuiActionMerged, tuiActionClosed} {
 		t.Run(action.String(), func(t *testing.T) {
-			m := approvalTestModel("", approvalTestPR(1))
+			m := approvalTestModel("", prtest.PR(1))
 			key := m.rowKeyAt(0)
 			m, _ = updateModel(t, m, actionMsg{key: key, action: action})
 			require.False(t, isShown(m, key))
 			m, _ = updateModel(t, m, refreshResultMsg{
-				items: []PRRowModel{{PR: approvalTestPR(1)}},
+				items: []PRRowModel{{PR: prtest.PR(1)}},
 			})
 			require.False(t, isShown(m, key))
 			require.Contains(t, m.pendingActions, key)
@@ -153,10 +154,10 @@ func TestConfirmedActionSurvivesStaleRefresh(t *testing.T) {
 func TestConfirmedActionExpiresOrLeavesResults(t *testing.T) {
 	for _, missing := range []bool{false, true} {
 		t.Run(fmt.Sprint(missing), func(t *testing.T) {
-			m := approvalTestModel("", approvalTestPR(1))
+			m := approvalTestModel("", prtest.PR(1))
 			key := m.rowKeyAt(0)
 			m, _ = updateModel(t, m, actionMsg{key: key, action: tuiActionClosed})
-			fresh := []PRRowModel{{PR: approvalTestPR(1)}}
+			fresh := []PRRowModel{{PR: prtest.PR(1)}}
 			if missing {
 				fresh = nil
 			} else {

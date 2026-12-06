@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -85,8 +87,8 @@ func TestGitHubRequestsRenewAuthenticationOnce(t *testing.T) {
 			default:
 				_, _, err = streams.CreateSubscription(
 					t.Context(),
-					approvalTestPR(1).URL,
-					pullRequestEvents,
+					prtest.PR(1).URL,
+					event.PullRequestEvents,
 				)
 			}
 			switch operation {

@@ -43,7 +43,7 @@ func (m tuiModel) reviewFresh(pr github.PullRequest, stamp reviewStamp) bool {
 
 func (m tuiModel) reviewReadFresh(key github.PRKey, fetchedAt time.Time) bool {
 	// Even a live stream can miss body edits, dismissed reviews and base changes.
-	if !m.streamFailed && m.eventStreams != nil && m.eventStreams.listeners[key] != nil {
+	if !m.streamFailed && m.eventStreams != nil && m.eventStreams.Listeners[key] != nil {
 		return time.Since(fetchedAt) < quietStatusInterval
 	}
 	return time.Since(fetchedAt) < visibleStatusInterval

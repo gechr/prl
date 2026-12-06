@@ -13,6 +13,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
@@ -132,9 +133,9 @@ func TestInlineStreamSupersedesOutstandingThreadRead(t *testing.T) {
 	m.actions.gql = gql
 	read := m.refreshThreads()
 	require.NotNil(t, read)
-	m.eventStreams = &eventStreams{
-		listeners: map[github.PRKey]context.CancelFunc{key: func() {}},
-		pending:   prEvents{key: eventReviews},
+	m.eventStreams = &event.Streams{
+		Listeners: map[github.PRKey]context.CancelFunc{key: func() {}},
+		Pending:   event.Changes{key: event.ScopeReviews},
 	}
 	m.queueReviewEvents()
 	waiting, ok := read().(readDoneMsg)

@@ -106,7 +106,6 @@ const (
 
 // Watch mode.
 const (
-	watchMinInterval    = 7 * time.Second  // floor: few results
 	watchMaxInterval    = 1 * time.Minute  // ceiling: many results
 	watchScalePer       = 1 * time.Second  // additional delay per result
 	watchIdleDecay      = 45 * time.Minute // no interaction for this long -> interval reaches watchIdleMax

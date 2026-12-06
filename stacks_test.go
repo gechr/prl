@@ -24,6 +24,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -218,7 +219,7 @@ func TestStackIndexWidthFollowsRefresh(t *testing.T) {
 	prs := make([]github.PullRequest, stackAlphabetSize+1)
 	stack := &github.Stack{ID: "stack"}
 	for i := range prs {
-		prs[i] = approvalTestPR(i + 1)
+		prs[i] = prtest.PR(i + 1)
 		prs[i].Stack, prs[i].StackPosition = stack, i+1
 	}
 	for _, tc := range []struct {
@@ -233,10 +234,10 @@ func TestStackIndexWidthFollowsRefresh(t *testing.T) {
 func TestStackClickFollowsDisplayedGroup(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	prs := []github.PullRequest{
-		approvalTestPR(1),
-		approvalTestPR(2),
-		approvalTestPR(3),
-		approvalTestPR(4),
+		prtest.PR(1),
+		prtest.PR(2),
+		prtest.PR(3),
+		prtest.PR(4),
 	}
 	for i := range prs {
 		prs[i].Stack = &github.Stack{ID: fmt.Sprintf("group-%d", i/2)}

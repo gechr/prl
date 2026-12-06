@@ -35,6 +35,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/markdown"
 	"github.com/gechr/prl/internal/timefmt"
 	xansi "github.com/gechr/x/ansi"
@@ -581,11 +582,11 @@ type tuiModel struct {
 	confirmDrafts           map[confirmDraftKey]string
 
 	// Background auto-refresh.
-	eventStreams           *eventStreams
-	eventTargets           eventTargets
+	eventStreams           *event.Streams
+	eventTargets           event.Targets
 	eventAttachGen         int
-	pendingEvents          prEvents
-	readingEvents          prEvents
+	pendingEvents          event.Changes
+	readingEvents          event.Changes
 	nextEventListRead      time.Time
 	eventListReadScheduled bool
 	streamFailed           bool
@@ -785,7 +786,7 @@ func (m tuiModel) Init() tea.Cmd {
 		cmds = append(cmds, m.screen.root.Init())
 	}
 	if m.eventStreams != nil {
-		cmds = append(cmds, m.eventStreams.wait)
+		cmds = append(cmds, m.eventStreams.Wait)
 	}
 	if m.initCmd != nil {
 		cmds = append(cmds, m.initCmd)
@@ -1558,16 +1559,16 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.eventListReadScheduled = false
 		return m, nil
 
-	case prEventsMsg:
+	case event.ChangesMsg:
 		cmd := m.queueReviewEvents()
-		return m, tea.Batch(cmd, m.eventStreams.wait)
+		return m, tea.Batch(cmd, m.eventStreams.Wait)
 
-	case eventStreamFailureMsg:
+	case event.FailureMsg:
 		m.streamFailed = true
 		if m.autoRefresh {
-			return m, m.eventStreams.wait
+			return m, m.eventStreams.Wait
 		}
-		return m, tea.Batch(m.eventStreams.wait, tuiFlashMessage(&m,
+		return m, tea.Batch(m.eventStreams.Wait, tuiFlashMessage(&m,
 			"Event stream unavailable for a PR (press R for periodic refresh)", true))
 
 	case changedPRsMsg:
@@ -3706,12 +3707,12 @@ func runTui(
 		clog.Warn().Err(stateErr).Msg("Failed to load inline review state")
 	}
 	model.replaceListItems(r.items)
-	model.eventStreams = newEventStreams(
+	model.eventStreams = event.NewStreams(
 		cfg.Features.EventStreams,
-		diffEventTypes(cfg.TUI.Diff),
+		event.DiffTypes(cfg.TUI.Diff),
 		clients.Events,
 	)
-	defer model.eventStreams.close()
+	defer model.eventStreams.Close()
 
 	// Apply persisted sort and stack settings before showing the first frame.
 	model.sortColumn = cfg.TUI.Sort.Key

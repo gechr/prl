@@ -6,13 +6,15 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 )
 
 // changedPRsMsg carries a batch of individual PR reads after actions or stream events.
 type changedPRsMsg struct {
 	items    []PRRowModel
-	events   prEvents
+	events   event.Changes
 	gens     map[github.PRKey]int
 	queryGen int
 	err      error
@@ -148,9 +150,9 @@ func (m *tuiModel) refreshChangedPRs() tea.Cmd {
 	}
 }
 
-func (m *tuiModel) requeueEvents(events prEvents) {
+func (m *tuiModel) requeueEvents(events event.Changes) {
 	if m.pendingEvents == nil {
-		m.pendingEvents = make(prEvents)
+		m.pendingEvents = make(event.Changes)
 	}
 	for key, scope := range events {
 		m.pendingEvents[key] |= scope
@@ -174,7 +176,7 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		return nil
 	}
 	if msg.err != nil {
-		if delay := eventReadRetryDelay(msg.err); msg.events != nil && delay > 0 {
+		if delay := event.ReadRetryDelay(msg.err); msg.events != nil && delay > 0 {
 			m.requeueEvents(msg.events)
 			m.nextEventListRead = time.Now().Add(delay)
 		}
@@ -197,14 +199,14 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		if pr == nil || display == nil {
 			continue
 		}
-		if msg.events != nil && msg.events[key]&eventReviews == 0 {
+		if msg.events != nil && msg.events[key]&event.ScopeReviews == 0 {
 			// Status-only reads carry the viewer fields captured when the read began.
 			sameHead := item.PR.HeadSHA == pr.HeadSHA
 			item.PR.ViewerApproved = sameHead && pr.ViewerApproved
 			item.PR.ViewerApprovalLoaded = sameHead && pr.ViewerApprovalLoaded
 			item.PR.ViewerIsAuthor = pr.ViewerIsAuthor
 			if !sameHead {
-				m.requeueEvents(prEvents{key: eventReviews})
+				m.requeueEvents(event.Changes{key: event.ScopeReviews})
 			}
 		}
 		// Targeted reads use the canonical repository, even when the user named a redirect.
@@ -216,11 +218,11 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		m.reconcileVisibility(key)
 		m.metadataCache.store(item.PR, listMetadataRequest{
 			mergeStatus:    true,
-			viewerApproval: msg.events == nil || msg.events[key]&eventReviews != 0,
+			viewerApproval: msg.events == nil || msg.events[key]&event.ScopeReviews != 0,
 			automerge:      msg.events != nil,
 		}, newTimelineActors())
 		if msg.events != nil {
-			if msg.events[key]&eventReviews != 0 && item.PR.ViewerApprovalLoaded {
+			if msg.events[key]&event.ScopeReviews != 0 && item.PR.ViewerApprovalLoaded {
 				if m.diffStatus == nil {
 					m.diffStatus = make(map[github.PRKey]reviewStamp)
 				}
@@ -229,7 +231,7 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 					fetchedAt:     time.Now(),
 				}
 			}
-			m.eventStreams.followUpHead(item.PR, msg.events[key])
+			m.eventStreams.FollowUpHead(item.PR, msg.events[key])
 		}
 	}
 	m.rerenderList()
@@ -272,40 +274,40 @@ func (m *tuiModel) syncVisibleEventStreams(msg tea.Msg) tea.Cmd {
 	if m.height == 0 {
 		return nil
 	}
-	wanted := make(eventTargets)
+	wanted := make(event.Targets)
 	// The review queue can extend beyond the list viewport.
 	switch m.view {
 	case tuiViewDetail:
 		if pr := m.prForKey(m.detailKey); pr != nil {
-			wanted.add(*pr)
+			wanted.Add(*pr)
 		}
 	case tuiViewDiff:
 		if pr := m.prForKey(m.diffKey); pr != nil {
-			wanted.add(*pr)
+			wanted.Add(*pr)
 		}
 	case tuiViewList:
 	}
 	for _, line := range m.viewportLines() {
 		if line.row >= 0 && line.header == "" {
-			wanted.add(m.rows[line.row].Item.PR)
+			wanted.Add(m.rows[line.row].Item.PR)
 		}
-		if len(wanted) == maxEventStreams {
+		if len(wanted) == event.MaxStreams {
 			break
 		}
 	}
 	if m.eventTargets != nil && maps.Equal(m.eventTargets, wanted) {
 		if tick, ok := msg.(eventAttachMsg); ok && tick.gen == m.eventAttachGen {
-			m.eventStreams.attach(wanted)
+			m.eventStreams.Attach(wanted)
 		}
 		return nil
 	}
 	m.eventTargets = wanted
 	m.eventAttachGen++
-	m.eventStreams.detachHidden(wanted)
-	if len(m.eventStreams.listeners) == len(wanted) {
+	m.eventStreams.DetachHidden(wanted)
+	if len(m.eventStreams.Listeners) == len(wanted) {
 		return nil
 	}
-	return scheduleTick(eventAttachDelay, eventAttachMsg{gen: m.eventAttachGen})
+	return scheduleTick(event.AttachDelay, eventAttachMsg{gen: m.eventAttachGen})
 }
 
 func (m *tuiModel) invalidateDiffHead(key github.PRKey) {
@@ -318,7 +320,7 @@ func (m *tuiModel) invalidateDiffHead(key github.PRKey) {
 // Invalidate review content as events arrive. Reconcile the visible review
 // first and keep other rows queued until the list is visible.
 func (m *tuiModel) queueReviewEvents() tea.Cmd {
-	changed := m.eventStreams.takeChanges()
+	changed := m.eventStreams.TakeChanges()
 	if len(changed) == 0 {
 		return nil
 	}
@@ -328,10 +330,10 @@ func (m *tuiModel) queueReviewEvents() tea.Cmd {
 	}
 	for key, scope := range changed {
 		m.prEventGen[key]++
-		if scope&eventReviews != 0 {
+		if scope&event.ScopeReviews != 0 {
 			m.invalidateThreads(key)
 		}
-		if scope&eventNewHead != 0 {
+		if scope&event.ScopeNewHead != 0 {
 			m.invalidateDiffHead(key)
 		}
 	}
@@ -342,7 +344,7 @@ func (m *tuiModel) queueReviewEvents() tea.Cmd {
 }
 
 func (m tuiModel) eventReadPending(key github.PRKey) bool {
-	return m.pendingEvents[key] != 0 || m.readingEvents[key] != 0 || m.eventStreams.hasPending(key)
+	return m.pendingEvents[key] != 0 || m.readingEvents[key] != 0 || m.eventStreams.HasPending(key)
 }
 
 // Disk snapshots have no live cache entry until the first successful read.
@@ -439,7 +441,7 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 	} else {
 		// Review actions also need the viewer's latest approval. Fetch it in
 		// the same query as lifecycle state for the open review.
-		changed = prEvents{reviewKey: m.pendingEvents[reviewKey] | eventReviews}
+		changed = event.Changes{reviewKey: m.pendingEvents[reviewKey] | event.ScopeReviews}
 		delete(m.pendingEvents, reviewKey)
 	}
 	gens := make(map[github.PRKey]int, len(changed))
@@ -452,7 +454,7 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 	}
 	m.changedRefreshInFlight = true
 	m.readingEvents = changed
-	m.nextEventListRead = time.Now().Add(watchMinInterval)
+	m.nextEventListRead = time.Now().Add(constant.WatchMinInterval)
 	gql, resolver := m.gql, m.resolver
 	owner := singleOwner(m.cli.Owner.Values)
 	gen := m.queryGen

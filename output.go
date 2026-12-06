@@ -17,6 +17,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/event"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -1236,7 +1237,7 @@ func hydrateListMetadataChunk(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
 	req listMetadataRequest,
-	events prEvents,
+	events event.Changes,
 ) (timelineActors, error) {
 	actors, err := hydrateListMetadataBatch(gql, prs, req, events)
 	if err == nil || len(prs) < 2 || !isRetryableHydrateErr(err) {
@@ -1281,7 +1282,7 @@ func hydrateListMetadataBatch(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
 	req listMetadataRequest,
-	events prEvents,
+	events event.Changes,
 ) (timelineActors, error) {
 	if len(prs) == 0 {
 		return newTimelineActors(), nil
@@ -1316,7 +1317,7 @@ func hydrateListMetadataBatch(
 	viewerReviewIDs := []string{}
 	if req.viewerApproval && len(events) > 0 {
 		for _, pr := range prs {
-			if events[github.MakePRKey(pr)]&eventReviews != 0 && pr.NodeID != "" {
+			if events[github.MakePRKey(pr)]&event.ScopeReviews != 0 && pr.NodeID != "" {
 				viewerReviewIDs = append(viewerReviewIDs, pr.NodeID)
 			}
 		}
