@@ -7,6 +7,7 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/testenv"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,4 +31,8 @@ func TestShouldDeferInitialWatchEnrichment(t *testing.T) {
 
 func TestExitCodeCanceled(t *testing.T) {
 	require.Zero(t, exitCode(app.ErrCanceled))
+}
+
+func TestMain(m *testing.M) {
+	testenv.Main(m)
 }
