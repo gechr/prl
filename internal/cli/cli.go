@@ -20,29 +20,13 @@ import (
 	xslices "github.com/gechr/x/slices"
 )
 
-// CSVFlag is a comma-separated value flag backed by clib.
-type CSVFlag = clib.CSVFlag
-
-// FormatCSV joins string values with commas.
-func FormatCSV(values []string) string {
-	return strings.Join(values, ",")
-}
+const (
+	ValueCopilot = "copilot"
+)
 
 var userAliases = map[string]string{
 	ValueCopilot: constant.CopilotReviewer,
 	"me":         constant.ValueAtMe,
-}
-
-func normalizeUserAlias(value string) string {
-	prefix := ""
-	user := value
-	if strings.HasPrefix(user, "!") || strings.HasPrefix(user, "-") {
-		prefix, user = user[:1], user[1:]
-	}
-	if resolved, ok := userAliases[strings.ToLower(user)]; ok {
-		return prefix + resolved
-	}
-	return value
 }
 
 // CLI represents the command-line interface.
@@ -721,14 +705,6 @@ func (c *CLI) QueryString() string {
 	return strings.Join(parts, " ")
 }
 
-// quoteIfNeeded wraps s in double quotes if it contains spaces.
-func quoteIfNeeded(s string) string {
-	if strings.Contains(s, " ") {
-		return `"` + s + `"`
-	}
-	return s
-}
-
 // ApplyOutputOverrides adjusts output mode based on action flags.
 func (c *CLI) ApplyOutputOverrides() {
 	if c.Open {
@@ -768,6 +744,30 @@ func (c *CLI) ApplyOutputOverrides() {
 	}
 }
 
-const (
-	ValueCopilot = "copilot"
-)
+// CSVFlag is a comma-separated value flag backed by clib.
+type CSVFlag = clib.CSVFlag
+
+// FormatCSV joins string values with commas.
+func FormatCSV(values []string) string {
+	return strings.Join(values, ",")
+}
+
+func normalizeUserAlias(value string) string {
+	prefix := ""
+	user := value
+	if strings.HasPrefix(user, "!") || strings.HasPrefix(user, "-") {
+		prefix, user = user[:1], user[1:]
+	}
+	if resolved, ok := userAliases[strings.ToLower(user)]; ok {
+		return prefix + resolved
+	}
+	return value
+}
+
+// quoteIfNeeded wraps s in double quotes if it contains spaces.
+func quoteIfNeeded(s string) string {
+	if strings.Contains(s, " ") {
+		return `"` + s + `"`
+	}
+	return s
+}

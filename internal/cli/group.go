@@ -6,9 +6,6 @@ import (
 	"github.com/gechr/prl/internal/constant"
 )
 
-// GroupKey identifies a field that a --group breakdown buckets on.
-type GroupKey int
-
 const (
 	GroupAuthor GroupKey = iota
 	GroupRepo
@@ -17,6 +14,28 @@ const (
 	GroupDraft
 	GroupLabel
 )
+
+// GroupKey identifies a field that a --group breakdown buckets on.
+type GroupKey int
+
+func (k GroupKey) String() string {
+	switch k {
+	case GroupAuthor:
+		return constant.ColAuthor
+	case GroupRepo:
+		return constant.ValueRepo
+	case GroupOwner:
+		return constant.ColOwner
+	case GroupState:
+		return constant.ColState
+	case GroupDraft:
+		return constant.ValueDraft
+	case GroupLabel:
+		return constant.ValueLabel
+	default:
+		return "?"
+	}
+}
 
 // ParseGroupKey resolves a --group token to a GroupKey.
 func ParseGroupKey(s string) (GroupKey, bool) {
@@ -35,24 +54,5 @@ func ParseGroupKey(s string) (GroupKey, bool) {
 		return GroupLabel, true
 	default:
 		return 0, false
-	}
-}
-
-func (k GroupKey) String() string {
-	switch k {
-	case GroupAuthor:
-		return constant.ColAuthor
-	case GroupRepo:
-		return constant.ValueRepo
-	case GroupOwner:
-		return constant.ColOwner
-	case GroupState:
-		return constant.ColState
-	case GroupDraft:
-		return constant.ValueDraft
-	case GroupLabel:
-		return constant.ValueLabel
-	default:
-		return "?"
 	}
 }

@@ -10,6 +10,13 @@ import (
 	xslices "github.com/gechr/x/slices"
 )
 
+var (
+	driftOpRe      = regexp.MustCompile(`^([<>]=?|={1,2})`)
+	DriftSegmentRe = regexp.MustCompile(
+		`^(\d+)\s*(years|year|y|months|month|mo|weeks|week|w|days|day|d|hours|hour|hrs|hr|h|minutes|minute|mins|min|m|seconds|second|secs|sec|s)`,
+	)
+)
+
 // ParseDrift parses a drift duration specification into operator and seconds.
 // It supports compound durations like "5y2m" or "1w3d" where units must be
 // in descending order. A bare integer with no unit is treated as raw seconds
@@ -79,16 +86,6 @@ func ParseDrift(input string) (string, int64, error) {
 	return op, total, nil
 }
 
-// hasNegatedValue reports whether any value has a leading "-" or "!" negation prefix.
-func hasNegatedValue(values []string) bool {
-	for _, v := range values {
-		if rest := strings.TrimLeft(v, "-!"); rest != "" && rest != v {
-			return true
-		}
-	}
-	return false
-}
-
 // SplitNegated partitions values into positive and negated groups. A value with
 // a leading "-" or "!" is negated, with the prefix stripped from the result.
 // Values present in both groups cancel each other.
@@ -103,13 +100,6 @@ func SplitNegated(values []string) ([]string, []string) {
 	}
 	return RemoveOpposingValues(positive, negative)
 }
-
-var (
-	driftOpRe      = regexp.MustCompile(`^([<>]=?|={1,2})`)
-	DriftSegmentRe = regexp.MustCompile(
-		`^(\d+)\s*(years|year|y|months|month|mo|weeks|week|w|days|day|d|hours|hour|hrs|hr|h|minutes|minute|mins|min|m|seconds|second|secs|sec|s)`,
-	)
-)
 
 // DriftUnitMultiplier returns the multiplier in seconds for a drift unit.
 func DriftUnitMultiplier(unit string) int64 {
@@ -158,4 +148,14 @@ func RemoveOpposingValues(positive, negative []string) ([]string, []string) {
 		return !positiveSet[strings.ToLower(value)]
 	})
 	return positive, negative
+}
+
+// hasNegatedValue reports whether any value has a leading "-" or "!" negation prefix.
+func hasNegatedValue(values []string) bool {
+	for _, v := range values {
+		if rest := strings.TrimLeft(v, "-!"); rest != "" && rest != v {
+			return true
+		}
+	}
+	return false
 }
