@@ -275,13 +275,6 @@ func (p *Renderer) renderMergeStatus(pr github.PullRequest) string {
 	return ""
 }
 
-// init seeds the palette with the dark variant so package-level styles are
-// always usable (e.g. in tests). New re-runs InitPalette once the terminal
-// background is known.
-//
-//nolint:gochecknoinits // palette must be populated before any rendering.
-func init() { InitPalette(false) }
-
 // InitPalette (re)builds the color palette, derived styles, and pre-rendered
 // strings for the given background. When isLight is true, light-background
 // variants are selected; otherwise the dark variants are used.
@@ -385,3 +378,10 @@ func InitPalette(isLight bool) {
 	StyledOn = StyleHighlight.Render("on")
 	StyledOff = StyleClosed.Render("off")
 }
+
+// init seeds the palette with the dark variant so package-level styles are
+// always usable (e.g. in tests). New re-runs InitPalette once the terminal
+// background is known.
+//
+//nolint:gochecknoinits // palette must be populated before any rendering.
+func init() { InitPalette(false) }

@@ -24,15 +24,15 @@ const DotSeparator = " · "
 // ValueEllipsis is the Unicode ellipsis character (U+2026).
 const ValueEllipsis = "…"
 
-// Defaults.
-const (
-	maxTitleLen = 100
-)
-
 // Layout: terminal width thresholds and column width estimates.
 const (
 	compactTimeThreshold = 120 // use compact time format below this terminal width
 	ColumnGap            = 2   // spaces between columns (matches internal/table defaultColumnPadding)
+)
+
+// Defaults.
+const (
+	maxTitleLen = 100
 )
 
 // ColumnWidthEstimate holds estimated column widths for layout decisions
@@ -298,18 +298,6 @@ func DefaultColumns() []string {
 	}
 }
 
-// defaultColumnsWithAuthor returns columns with the author column added.
-func defaultColumnsWithAuthor() []string {
-	return []string{
-		constant.ColIndex,
-		constant.ColTitle,
-		constant.ColRef,
-		constant.ValueCreated,
-		constant.ValueUpdated,
-		constant.ColAuthor,
-	}
-}
-
 // TruncateTitle truncates a title to maxTitleLen runes, appending an ellipsis if needed.
 func TruncateTitle(title string) string {
 	if runes := []rune(title); len(runes) > maxTitleLen {
@@ -318,40 +306,8 @@ func TruncateTitle(title string) string {
 	return title
 }
 
-// normalizeTUIDisplayText preserves emoji presentation while compensating for
-// variation-selector sequences that some TUI renderers/font combinations draw
-// a cell wider than their measured width, visually eating the following space.
-// It applies under wcwidth measurement only: a terminal that clusters
-// graphemes already counts the emoji as two cells, so the extra space would
-// show up as a real gap.
-func normalizeTUIDisplayText(text string) string {
-	return strings.ReplaceAll(text, "\ufe0f ", "\ufe0f  ")
-}
-
 func CompactTimeAtWidth(width int) bool {
 	return width > 0 && width < compactTimeThreshold
-}
-
-func computeLayout(termWidth int, columns []string) TableLayout {
-	if termWidth <= 0 {
-		return TableLayout{}
-	}
-	compact := CompactTimeAtWidth(termWidth) && HasTimeColumns(columns)
-	tracks := make([]flex.Track, len(columns))
-	for i, name := range columns {
-		tracks[i] = flex.Fixed(EstimatedColumnWidth(name, compact))
-		// Zero keeps unlisted columns visible.
-		tracks[i].Collapse = slices.Index(collapsibleColumns, name) + 1
-	}
-
-	// The shared table renderer measures the visible cells and truncates the title.
-	hidden := make(map[string]bool)
-	for i, size := range flex.Split(nil, termWidth, ColumnGap, tracks, flex.ShrinkByBasis) {
-		if size == flex.Collapsed {
-			hidden[columns[i]] = true
-		}
-	}
-	return TableLayout{compact: compact, hidden: hidden}
 }
 
 func EstimatedColumnWidth(name string, compact bool) int {
@@ -380,6 +336,50 @@ func SingleOwner(values []string) string {
 		return positive[0]
 	}
 	return ""
+}
+
+// defaultColumnsWithAuthor returns columns with the author column added.
+func defaultColumnsWithAuthor() []string {
+	return []string{
+		constant.ColIndex,
+		constant.ColTitle,
+		constant.ColRef,
+		constant.ValueCreated,
+		constant.ValueUpdated,
+		constant.ColAuthor,
+	}
+}
+
+// normalizeTUIDisplayText preserves emoji presentation while compensating for
+// variation-selector sequences that some TUI renderers/font combinations draw
+// a cell wider than their measured width, visually eating the following space.
+// It applies under wcwidth measurement only: a terminal that clusters
+// graphemes already counts the emoji as two cells, so the extra space would
+// show up as a real gap.
+func normalizeTUIDisplayText(text string) string {
+	return strings.ReplaceAll(text, "\ufe0f ", "\ufe0f  ")
+}
+
+func computeLayout(termWidth int, columns []string) TableLayout {
+	if termWidth <= 0 {
+		return TableLayout{}
+	}
+	compact := CompactTimeAtWidth(termWidth) && HasTimeColumns(columns)
+	tracks := make([]flex.Track, len(columns))
+	for i, name := range columns {
+		tracks[i] = flex.Fixed(EstimatedColumnWidth(name, compact))
+		// Zero keeps unlisted columns visible.
+		tracks[i].Collapse = slices.Index(collapsibleColumns, name) + 1
+	}
+
+	// The shared table renderer measures the visible cells and truncates the title.
+	hidden := make(map[string]bool)
+	for i, size := range flex.Split(nil, termWidth, ColumnGap, tracks, flex.ShrinkByBasis) {
+		if size == flex.Collapsed {
+			hidden[columns[i]] = true
+		}
+	}
+	return TableLayout{compact: compact, hidden: hidden}
 }
 
 // resolveColumns returns the column list for rendering.

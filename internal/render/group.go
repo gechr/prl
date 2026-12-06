@@ -64,6 +64,98 @@ func GroupAuthorResolver(keys []cli.GroupKey, cfg *config.Config) *author.Resolv
 	return nil
 }
 
+// ShouldStripGroupRepoOwner reports whether repo buckets can safely use bare
+// names. Multiple positive owner scopes stay qualified even when the fetched
+// sample happens to contain results from only one of them.
+func ShouldStripGroupRepoOwner(prs []github.PullRequest, owners []string) bool {
+	positive, _ := cli.SplitNegated(search.FilterAllValue(owners))
+	return len(positive) <= 1 && commonOwner(prs) != ""
+}
+
+func GroupSearchURL(params *search.Params, path []search.GroupFilter) string {
+	for _, filter := range slices.Backward(path) {
+		if filter.Repo != "" {
+			return search.RepoPullsURL(
+				filter.Repo,
+				params.GroupQueryScoped(path, true),
+			)
+		}
+	}
+	for _, term := range params.QueryTerms {
+		if term.Repo != "" {
+			return search.RepoPullsURL(
+				term.Repo,
+				params.GroupQueryScoped(path, true),
+			)
+		}
+	}
+	return search.URL(params.GroupQuery(path))
+}
+
+// Group renders a breakdown of prs bucketed by keys. When asJSON is true
+// it emits the nested node tree as JSON. Otherwise each top-level group becomes
+// a block - a header followed by its indented members, one per line - and the
+// blocks stack in a single column when they fit the terminal height, or flow
+// column-major (read down, then across) into as many side-by-side columns as
+// fit termWidth when they would overflow it. Every bucket renders as
+// "name (count)"; on a TTY the count is dim, headers are bold, and every
+// bucket except a top-level header is coloured - state and draft buckets with
+// prl's semantic state colours, the rest via entityColor (nil disables entity
+// colour). On a TTY, every exactly representable bucket links to a GitHub
+// search for its complete ancestor path.
+func Group(
+	prs []github.PullRequest,
+	keys []cli.GroupKey,
+	asJSON, tty bool,
+	entityColor func(string) color.Color,
+	termWidth, termHeight int,
+	authorResolver *author.Resolver,
+	params *search.Params,
+	stripRepoOwner bool,
+	method xansi.Method,
+) (string, error) {
+	nodes := buildGroupNodesWithLinks(
+		prs,
+		keys,
+		stripRepoOwner,
+		params,
+	)
+	resolveGroupAuthorNames(nodes, keys, authorResolver)
+
+	if asJSON {
+		data, err := json.MarshalIndent(nodes, "", "  ")
+		if err != nil {
+			return "", fmt.Errorf("marshaling group-by JSON: %w", err)
+		}
+		return string(data), nil
+	}
+
+	nested := len(keys) > 1
+
+	blocks := make([][]string, len(nodes))
+	for i, n := range nodes {
+		blocks[i] = groupBlock(n, keys, tty, entityColor)
+	}
+
+	return strings.Join(
+		groupGrid(blocks, nested, termWidth, termHeight, method),
+		constant.Newline,
+	), nil
+}
+
+// GroupCapNotice returns the warning shown when the match set exceeds GitHub's
+// 1000-result search cap, so a sampled breakdown is not read as exhaustive.
+func GroupCapNotice(shown, total int, tty bool) string {
+	msg := fmt.Sprintf(
+		"Showing the %d most recent of %d matches (GitHub caps search results at %d)",
+		shown, total, constant.MaxGroupResults,
+	)
+	if tty {
+		return StyleWarning.Render(ActiveIcons.Warning + " " + msg)
+	}
+	return msg
+}
+
 // ownerOf returns the owner portion of a PR's repository (the part before the
 // "/" in "owner/repo"), or "" when unknown.
 func ownerOf(pr github.PullRequest) string {
@@ -87,14 +179,6 @@ func commonOwner(prs []github.PullRequest) string {
 		}
 	}
 	return owner
-}
-
-// ShouldStripGroupRepoOwner reports whether repo buckets can safely use bare
-// names. Multiple positive owner scopes stay qualified even when the fetched
-// sample happens to contain results from only one of them.
-func ShouldStripGroupRepoOwner(prs []github.PullRequest, owners []string) bool {
-	positive, _ := cli.SplitNegated(search.FilterAllValue(owners))
-	return len(positive) <= 1 && commonOwner(prs) != ""
 }
 
 // groupValues returns the bucket value(s) a PR contributes for the given key.
@@ -233,26 +317,6 @@ func buildGroupNodesRecursive(
 	return nodes
 }
 
-func GroupSearchURL(params *search.Params, path []search.GroupFilter) string {
-	for _, filter := range slices.Backward(path) {
-		if filter.Repo != "" {
-			return search.RepoPullsURL(
-				filter.Repo,
-				params.GroupQueryScoped(path, true),
-			)
-		}
-	}
-	for _, term := range params.QueryTerms {
-		if term.Repo != "" {
-			return search.RepoPullsURL(
-				term.Repo,
-				params.GroupQueryScoped(path, true),
-			)
-		}
-	}
-	return search.URL(params.GroupQuery(path))
-}
-
 // groupSearchQualifier maps a bucket to the GitHub search expression that
 // selects it. prs supplies the unshortened repository identity when the
 // displayed repo bucket omits its common owner.
@@ -357,57 +421,6 @@ func groupStateRank(value string) int {
 		return i
 	}
 	return len(groupStateOrder)
-}
-
-// Group renders a breakdown of prs bucketed by keys. When asJSON is true
-// it emits the nested node tree as JSON. Otherwise each top-level group becomes
-// a block - a header followed by its indented members, one per line - and the
-// blocks stack in a single column when they fit the terminal height, or flow
-// column-major (read down, then across) into as many side-by-side columns as
-// fit termWidth when they would overflow it. Every bucket renders as
-// "name (count)"; on a TTY the count is dim, headers are bold, and every
-// bucket except a top-level header is coloured - state and draft buckets with
-// prl's semantic state colours, the rest via entityColor (nil disables entity
-// colour). On a TTY, every exactly representable bucket links to a GitHub
-// search for its complete ancestor path.
-func Group(
-	prs []github.PullRequest,
-	keys []cli.GroupKey,
-	asJSON, tty bool,
-	entityColor func(string) color.Color,
-	termWidth, termHeight int,
-	authorResolver *author.Resolver,
-	params *search.Params,
-	stripRepoOwner bool,
-	method xansi.Method,
-) (string, error) {
-	nodes := buildGroupNodesWithLinks(
-		prs,
-		keys,
-		stripRepoOwner,
-		params,
-	)
-	resolveGroupAuthorNames(nodes, keys, authorResolver)
-
-	if asJSON {
-		data, err := json.MarshalIndent(nodes, "", "  ")
-		if err != nil {
-			return "", fmt.Errorf("marshaling group-by JSON: %w", err)
-		}
-		return string(data), nil
-	}
-
-	nested := len(keys) > 1
-
-	blocks := make([][]string, len(nodes))
-	for i, n := range nodes {
-		blocks[i] = groupBlock(n, keys, tty, entityColor)
-	}
-
-	return strings.Join(
-		groupGrid(blocks, nested, termWidth, termHeight, method),
-		constant.Newline,
-	), nil
 }
 
 // groupBlock flattens a top-level group into its display lines: a header
@@ -733,17 +746,4 @@ func groupJoin(cols [][]string, method xansi.Method) []string {
 		lines = append(lines, strings.TrimRight(strings.Join(parts, gap), " "))
 	}
 	return lines
-}
-
-// GroupCapNotice returns the warning shown when the match set exceeds GitHub's
-// 1000-result search cap, so a sampled breakdown is not read as exhaustive.
-func GroupCapNotice(shown, total int, tty bool) string {
-	msg := fmt.Sprintf(
-		"Showing the %d most recent of %d matches (GitHub caps search results at %d)",
-		shown, total, constant.MaxGroupResults,
-	)
-	if tty {
-		return StyleWarning.Render(ActiveIcons.Warning + " " + msg)
-	}
-	return msg
 }
