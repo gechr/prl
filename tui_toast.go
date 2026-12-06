@@ -204,9 +204,6 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 	count, stackHeight := 0, 0
 	for _, toast := range m.toasts.entries[:m.toasts.count] {
 		remaining := available - stackHeight
-		if count > 0 {
-			remaining-- // Leave a row between boxes.
-		}
 		if remaining <= box.GetVerticalFrameSize() {
 			break
 		}
@@ -227,7 +224,7 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 			size,
 		}
 		count++
-		stackHeight = available - remaining + size.H
+		stackHeight += size.H
 	}
 
 	screen := m.ensureScreen()
@@ -245,7 +242,7 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 		top := bottom - panel.size.H
 		rect := image.Rect(x, top, x+panel.size.W, bottom)
 		layers[i] = screen.panelLayer(panel.node).ID(panel.id).Place(rect)
-		bottom = top - 1
+		bottom = top
 	}
 	return bloom.Overlay(body, layers[:count]...)
 }

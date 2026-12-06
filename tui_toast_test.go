@@ -67,7 +67,7 @@ func TestStatusToastStackFitsViewport(t *testing.T) {
 	m, _ = updateModel(t, m, toastExpiredMsg(1))
 	require.Equal(t, maxStatusToasts, m.toasts.count)
 
-	for height, want := range map[int]int{3: 1, 8: 2, 20: 5} {
+	for height, want := range map[int]int{3: 1, 7: 2, 16: 5} {
 		body := m.withStatusToast(bloom.Space(), height)
 		got := toastLabels(bloom.Render(m.width, height, body))
 		var labels []string
@@ -75,6 +75,14 @@ func TestStatusToastStackFitsViewport(t *testing.T) {
 			labels = append(labels, fmt.Sprintf("│ Operation %d complete │", i))
 		}
 		require.Equal(t, labels, got)
+		frame := bloom.Solve(m.width, height, body)
+		for i := 1; i < want; i++ {
+			older, ok := frame.Rect(m.toasts.entries[i].layerID())
+			require.True(t, ok)
+			newer, ok := frame.Rect(m.toasts.entries[i-1].layerID())
+			require.True(t, ok)
+			require.Equal(t, newer.Min.Y, older.Max.Y)
+		}
 	}
 }
 
