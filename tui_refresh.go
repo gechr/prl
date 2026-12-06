@@ -38,7 +38,8 @@ func (m *tuiModel) recordChangedPRs(msg tea.Msg) {
 	case actionMsg:
 		approvals = msg.approvals
 		_, hint := errors.AsType[*HintError](msg.err)
-		if msg.err != nil && !hint {
+		_, kept := errors.AsType[*BranchKeptError](msg.err)
+		if msg.err != nil && !hint && !kept {
 			failures = []batchResult{{key: msg.key, err: msg.err}}
 		} else if msg.action != tuiActionOpened &&
 			(msg.action != tuiActionApproved || msg.outcome == approvePosted) {

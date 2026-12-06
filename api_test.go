@@ -2,12 +2,16 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -1036,4 +1040,185 @@ func TestConcurrentDiffClientInitialization(t *testing.T) {
 		}
 		require.Same(t, first, got.client)
 	}
+}
+
+// fakeBranchAPI serves PR close, branch-user GraphQL and ref delete requests,
+// recording each as "METHOD escaped-path" (GraphQL adds the queried ref).
+type fakeBranchAPI struct {
+	mu           sync.Mutex
+	got          []string
+	head         string // JSON for the closed PR's head
+	headUser     string // open PR node using the branch as its head
+	baseUser     string // open PR node stacked on the branch
+	refMissing   bool
+	checkStatus  int
+	deleteStatus int
+}
+
+func (f *fakeBranchAPI) runner(t *testing.T) *ActionRunner {
+	t.Helper()
+	actions := testActionRunner(t, f.roundTrip)
+	gql, err := api.NewGraphQLClient(testClientOptions(f.roundTrip))
+	require.NoError(t, err)
+	actions.gql = gql
+	return actions
+}
+
+func (f *fakeBranchAPI) requests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.got)
+}
+
+func (f *fakeBranchAPI) roundTrip(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	request := r.Method + " " + r.URL.EscapedPath()
+	switch r.Method {
+	case http.MethodPatch:
+		f.got = append(f.got, request)
+		return jsonResponse(r, http.StatusOK, `{"head":`+f.head+`}`), nil
+	case http.MethodPost:
+		var body struct {
+			Variables map[string]string `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			return nil, err
+		}
+		v := body.Variables
+		f.got = append(f.got, fmt.Sprintf("%s %s/%s %s base=%s",
+			request, v["owner"], v["name"], v["qualified"], v["ref"]))
+		if f.checkStatus != 0 {
+			return jsonResponse(r, f.checkStatus, `{"message":"Server Error"}`), nil
+		}
+		nodes := func(node string) string {
+			if node == "" {
+				return `{"nodes":[]}`
+			}
+			return `{"nodes":[` + node + `]}`
+		}
+		ref := `{"associatedPullRequests":` + nodes(f.headUser) + `}`
+		if f.refMissing {
+			ref = "null"
+		}
+		return jsonResponse(r, http.StatusOK, `{"data":{"repository":{"ref":`+ref+
+			`,"pullRequests":`+nodes(f.baseUser)+`}}}`), nil
+	case http.MethodDelete:
+		f.got = append(f.got, request)
+		status := cmp.Or(f.deleteStatus, http.StatusNoContent)
+		return jsonResponse(r, status, `{"message":"Reference does not exist"}`), nil
+	}
+	return nil, fmt.Errorf("unexpected request %s", request)
+}
+
+func TestClosePRDeleteBranch(t *testing.T) {
+	const (
+		patch      = "PATCH /repos/owner/repo/pulls/7"
+		check      = "POST /graphql owner/repo refs/heads/topic base=topic"
+		deleteHead = "DELETE /repos/owner/repo/git/refs/heads/topic"
+		sameRepo   = `{"ref":"topic","repo":{"full_name":"owner/repo"}}`
+	)
+	for _, tc := range []struct {
+		name string
+		fake *fakeBranchAPI
+		want []string
+		// wantKept is the BranchKeptError reason, or empty for a clean result.
+		wantKept string
+	}{
+		{
+			name: "same repo",
+			fake: &fakeBranchAPI{head: sameRepo},
+			want: []string{patch, check, deleteHead},
+		},
+		{
+			name: "fork",
+			fake: &fakeBranchAPI{head: `{"ref":"topic","repo":{"full_name":"contributor/fork"}}`},
+			want: []string{
+				patch,
+				"POST /graphql contributor/fork refs/heads/topic base=topic",
+				"DELETE /repos/contributor/fork/git/refs/heads/topic",
+			},
+		},
+		{
+			name: "deleted fork",
+			fake: &fakeBranchAPI{head: `{"ref":"topic","repo":null}`},
+			want: []string{patch},
+		},
+		{
+			name: "branch already gone",
+			fake: &fakeBranchAPI{head: sameRepo, refMissing: true},
+			want: []string{patch, check},
+		},
+		{
+			name: "fragment character",
+			fake: &fakeBranchAPI{head: `{"ref":"group/topic#one","repo":{"full_name":"owner/repo"}}`},
+			want: []string{
+				patch,
+				"POST /graphql owner/repo refs/heads/group/topic#one base=group/topic#one",
+				"DELETE /repos/owner/repo/git/refs/heads/group/topic%23one",
+			},
+		},
+		{
+			name: "percent escape",
+			fake: &fakeBranchAPI{head: `{"ref":"group/topic%23one","repo":{"full_name":"owner/repo"}}`},
+			want: []string{
+				patch,
+				"POST /graphql owner/repo refs/heads/group/topic%23one base=group/topic%23one",
+				"DELETE /repos/owner/repo/git/refs/heads/group/topic%2523one",
+			},
+		},
+		{
+			name: "stacked PR uses branch as base",
+			fake: &fakeBranchAPI{
+				head:     sameRepo,
+				baseUser: `{"number":8,"repository":{"nameWithOwner":"owner/repo"}}`,
+			},
+			want:     []string{patch, check},
+			wantKept: "owner/repo#8 still uses it",
+		},
+		{
+			// The same branch also backs a PR into a sibling fork.
+			name: "PR into another repo uses branch as head",
+			fake: &fakeBranchAPI{
+				head:     `{"ref":"topic","repo":{"full_name":"contributor/fork"}}`,
+				headUser: `{"number":3,"repository":{"nameWithOwner":"sibling/fork"}}`,
+			},
+			want: []string{
+				patch,
+				"POST /graphql contributor/fork refs/heads/topic base=topic",
+			},
+			wantKept: "sibling/fork#3 still uses it",
+		},
+		{
+			name:     "check fails",
+			fake:     &fakeBranchAPI{head: sameRepo, checkStatus: http.StatusBadGateway},
+			want:     []string{patch, check},
+			wantKept: "checking for other PRs failed",
+		},
+		{
+			name:     "delete fails",
+			fake:     &fakeBranchAPI{head: sameRepo, deleteStatus: http.StatusUnprocessableEntity},
+			want:     []string{patch, check, deleteHead},
+			wantKept: "deleting it failed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := tc.fake
+			err := fake.runner(t).closePR("owner", "repo", 7, "", true)
+			require.Equal(t, tc.want, fake.requests())
+			if tc.wantKept == "" {
+				require.NoError(t, err)
+				return
+			}
+			kept, ok := errors.AsType[*BranchKeptError](err)
+			require.True(t, ok, "got %v", err)
+			require.Equal(t, tc.wantKept, kept.Reason)
+		})
+	}
+}
+
+func TestClosePRKeepsBranchWithoutDeleteFlag(t *testing.T) {
+	fake := &fakeBranchAPI{head: `{"ref":"topic","repo":{"full_name":"owner/repo"}}`}
+	require.NoError(t, fake.runner(t).closePR("owner", "repo", 7, "", false))
+	require.Equal(t, []string{"PATCH /repos/owner/repo/pulls/7"}, fake.requests())
 }

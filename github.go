@@ -133,8 +133,8 @@ func getCurrentLogin(rest *api.RESTClient) (string, error) {
 // only when the CLI flags require one.
 func (clients *githubClients) actionRunner(cli *CLI) (*ActionRunner, error) {
 	var gql *api.GraphQLClient
-	if cli.Approve || cli.ForceMerge || cli.MarkDraft || cli.MarkReady || cli.Merge != nil ||
-		cli.Unsubscribe {
+	if cli.Approve || cli.DeleteBranch || cli.ForceMerge || cli.MarkDraft || cli.MarkReady ||
+		cli.Merge != nil || cli.Unsubscribe {
 		var err error
 		gql, err = clients.graphQL()
 		if err != nil {

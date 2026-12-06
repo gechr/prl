@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/color"
 	"net/http"
+	"path"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/stretchr/testify/require"
 )
 
@@ -690,4 +694,127 @@ func TestShortFormFollowsMultilineCaret(t *testing.T) {
 	m.confirmInputValue = "first line\nsecond line\nlast line"
 	h := newTUIHarness(t, openPlainConfirm(t, m))
 	h.Wait("last line").Key("home").Paste("edited ").Wait("edited last line")
+}
+
+func TestCloseDialogBranchShortcuts(t *testing.T) {
+	const patch = "PATCH /repos/owner/repo/pulls/1"
+	for _, tc := range []struct {
+		name         string
+		key          string
+		deleteStatus int
+		want         []string
+		wantToast    string
+	}{
+		{
+			name: "delete branch by default",
+			key:  "ctrl+s",
+			want: []string{
+				patch,
+				"POST /graphql owner/repo refs/heads/topic base=topic",
+				"DELETE /repos/owner/repo/git/refs/heads/topic",
+			},
+			wantToast: resultClosed + " " + "owner/repo#1",
+		},
+		{
+			name:      "keep branch",
+			key:       tuiKeybindCloseKeepBranch,
+			want:      []string{patch},
+			wantToast: resultClosed + " " + "owner/repo#1",
+		},
+		{
+			// The PR closed, so the row must not offer a retry that reposts the comment.
+			name:         "delete fails after close",
+			key:          "ctrl+s",
+			deleteStatus: http.StatusUnprocessableEntity,
+			want: []string{
+				patch,
+				"POST /graphql owner/repo refs/heads/topic base=topic",
+				"DELETE /repos/owner/repo/git/refs/heads/topic",
+			},
+			wantToast: "owner/repo#1, branch kept (deleting it failed)",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pr := approvalTestPR(1)
+			pr.Title = "Example change"
+			m := listTUIModel(pr)
+			fake := &fakeBranchAPI{
+				head:         `{"ref":"topic","repo":{"full_name":"owner/repo"}}`,
+				deleteStatus: tc.deleteStatus,
+			}
+			m.actions = fake.runner(t)
+			h := newTUIHarness(t, m)
+			prompt := "Close " + pr.Ref() + "?"
+			h.Locate(reel.Contains(pr.Title)).LeftClick().
+				Key(tuiKeybindClose).Wait(prompt).
+				Assert([]string{"close (delete branch)", "close (keep branch)"}).
+				Key(tc.key).WaitNot(prompt).Wait(tc.wantToast).
+				WaitNot(pr.Title) // closed rows leave the open-PR list
+			require.Equal(t, tc.want, fake.requests())
+		})
+	}
+}
+
+func TestBatchCloseDeletesStackedBranches(t *testing.T) {
+	bottom, top, twin := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
+	heads := map[string]string{"1": "bottom", "2": "top", "3": "bottom"}
+	var mu sync.Mutex
+	closed := make(map[string]bool)
+	var deleted []string
+	transport := func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.Method {
+		case http.MethodPatch:
+			number := path.Base(r.URL.Path)
+			closed[number] = true
+			return jsonResponse(r, http.StatusOK, fmt.Sprintf(
+				`{"head":{"ref":%q,"repo":{"full_name":"owner/repo"}}}`, heads[number])), nil
+		case http.MethodPost:
+			var body struct {
+				Variables map[string]string `json:"variables"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				return nil, err
+			}
+			// top is stacked on bottom, so it uses bottom until it closes.
+			stacked := ""
+			if body.Variables["ref"] == "bottom" && !closed["2"] {
+				stacked = `{"number":2,"repository":{"nameWithOwner":"owner/repo"}}`
+			}
+			return jsonResponse(r, http.StatusOK, `{"data":{"repository":{`+
+				`"ref":{"associatedPullRequests":{"nodes":[]}},`+
+				`"pullRequests":{"nodes":[`+stacked+`]}}}}`), nil
+		default:
+			deleted = append(deleted, r.URL.Path)
+			return jsonResponse(r, http.StatusNoContent, ""), nil
+		}
+	}
+	actions := testActionRunner(t, transport)
+	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	require.NoError(t, err)
+	actions.gql = gql
+	targets := []targetPR{{0, bottom}, {1, top}, {2, twin}}
+	msg := runBatchClose(actions, targets, "", true)
+	require.Zero(t, msg.failed)
+	require.Empty(t, msg.warnings)
+	require.Len(t, msg.keys, 3)
+	require.ElementsMatch(t, []string{
+		"/repos/owner/repo/git/refs/heads/bottom",
+		"/repos/owner/repo/git/refs/heads/top",
+	}, deleted)
+}
+
+func TestBatchClosePromptListsKeptBranches(t *testing.T) {
+	msg := batchActionMsg{
+		action: tuiActionClosed,
+		count:  2,
+		warnings: []batchResult{{
+			ref: "owner/repo#1",
+			err: &BranchKeptError{Reason: "owner/repo#5 still uses it"},
+		}},
+	}
+	require.Equal(t,
+		"Branches kept:\n\nowner/repo#1: PR closed, branch kept (owner/repo#5 still uses it)",
+		ansi.Strip(renderBatchFailurePrompt(msg)))
 }

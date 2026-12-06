@@ -38,8 +38,9 @@ import (
 )
 
 type confirmSubmission struct {
-	Input   string
-	Options map[string]string
+	Input        string
+	Options      map[string]string
+	DeleteBranch bool // close dialog: also delete the PR's head branch
 }
 
 type confirmDraftKey struct {
@@ -368,6 +369,7 @@ type batchActionMsg struct {
 	failed    int
 	keys      []prKey
 	failures  []batchResult
+	warnings  []batchResult       // succeeded with a follow-up, e.g. a kept branch
 	actions   map[prKey]tuiAction // individual merge results
 	approvals []approvalResult
 }
@@ -1353,8 +1355,10 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.resyncCursorAndOffset()
 		m.selected = make(prKeys)
 		status := fmt.Sprintf("%d/%d", msg.count-msg.failed, msg.count)
-		if msg.failed > 0 {
+		if msg.failed > 0 || len(msg.warnings) > 0 {
 			m.showInfo(renderBatchFailurePrompt(msg))
+		}
+		if msg.failed > 0 {
 			return m, tea.Batch(settleCmd, flashResult(
 				&m,
 				msg.action.String(),
@@ -1676,7 +1680,9 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 	}
 	// HintError: action succeeded but has a follow-up hint for the user.
 	hint, isHint := errors.AsType[*HintError](msg.err)
-	if isHint {
+	// BranchKeptError: the PR closed, but its branch is still there.
+	kept, isKept := errors.AsType[*BranchKeptError](msg.err)
+	if isHint || isKept {
 		msg.err = nil // treat as success
 	}
 	if idx >= 0 && msg.err == nil {
@@ -1684,6 +1690,9 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 		m.resyncCursorAndOffset()
 	}
 	flashCmd := m.actionFlash(msg)
+	if kept != nil {
+		flashCmd = flashResult(&m, msg.action.String(), msg.ref+", "+kept.Detail(), "", true)
+	}
 	if hint != nil {
 		cmd := styleAccent.Bold(true).Render(hint.Hint)
 		m.showInfo("To also mute notifications, run:\n\n" + cmd)
@@ -1691,7 +1700,7 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 	if idx < 0 {
 		return m, flashCmd // PR no longer in list (removed by refresh)
 	}
-	if m.cli.diffOnly() && (msg.err != nil || hint != nil) {
+	if m.cli.diffOnly() && (msg.err != nil || hint != nil || kept != nil) {
 		return m, flashCmd
 	}
 	// A completed action may belong to a PR the user has already navigated away from.

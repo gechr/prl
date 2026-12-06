@@ -235,8 +235,12 @@ func (m tuiModel) confirmAcceptWithSubmission(submission confirmSubmission) (tea
 	} else {
 		cmd = m.confirmCmd
 	}
+	verb := confirmActionVerb[m.confirmAction]
+	if submission.DeleteBranch {
+		verb = "Closing & deleting branch of"
+	}
 	var toast toastID
-	if verb := confirmActionVerb[m.confirmAction]; cmd != nil && verb != "" {
+	if cmd != nil && verb != "" {
 		toast = m.setPendingToast(verb, m.confirmSubject, m.confirmURL)
 	}
 	cmd = m.trackActionWithToast(cmd, toast)

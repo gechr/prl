@@ -283,3 +283,24 @@ func TestCommandSharesClientsWithActions(t *testing.T) {
 	require.NoError(t, err)
 	require.Same(t, first, second)
 }
+
+func TestActionRunnerGraphQLOnlyWhenNeeded(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		cli     CLI
+		wantGQL bool
+	}{
+		{name: "close", cli: CLI{Close: true}},
+		// Deleting a branch first checks for other PRs that use it over GraphQL.
+		{name: "close and delete branch", cli: CLI{Close: true, DeleteBranch: true}, wantGQL: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clients := &githubClients{graphQL: func() (*api.GraphQLClient, error) {
+				return api.NewGraphQLClient(testClientOptions(nil))
+			}}
+			actions, err := clients.actionRunner(&tc.cli)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantGQL, actions.gql != nil)
+		})
+	}
+}

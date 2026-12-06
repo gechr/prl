@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,23 @@ type HintError struct {
 
 func (e *HintError) Error() string { return e.Err.Error() }
 func (e *HintError) Unwrap() error { return e.Err }
+
+// BranchKeptError reports a PR that closed but whose head branch was not deleted.
+type BranchKeptError struct {
+	Reason string
+	Err    error // nil when the branch was kept on purpose
+}
+
+// Detail describes the kept branch without restating that the PR closed.
+func (e *BranchKeptError) Detail() string {
+	if e.Err != nil {
+		return fmt.Sprintf("branch kept (%s): %v", e.Reason, e.Err)
+	}
+	return "branch kept (" + e.Reason + ")"
+}
+
+func (e *BranchKeptError) Error() string { return "PR closed, " + e.Detail() }
+func (e *BranchKeptError) Unwrap() error { return e.Err }
 
 // ActionRunner executes PR actions using GitHub REST and GraphQL APIs.
 type ActionRunner struct {
@@ -245,9 +263,12 @@ func (a *ActionRunner) executeForPR(cli *CLI, pr PullRequest, revision *diffComp
 	}
 
 	if cli.Close {
-		if err := a.closePR(owner, repo, pr.Number, cli.Comment, cli.DeleteBranch); err != nil {
+		err := a.closePR(owner, repo, pr.Number, cli.Comment, cli.DeleteBranch)
+		if err != nil {
 			errs = append(errs, fmt.Sprintf("close %s: %v", pr.URL, err))
-		} else {
+		}
+		// A kept branch still fails the run, but the PR did close.
+		if _, kept := errors.AsType[*BranchKeptError](err); err == nil || kept {
 			clog.Success().
 				Link("pr", pr.URL, pr.Ref()).
 				Str("title", truncateTitle(pr.Title)).
@@ -502,42 +523,135 @@ func (a *ActionRunner) reopenPR(owner, repo string, number int) error {
 	return a.rest.Patch(path, jsonBody(map[string]string{colState: valueOpen}), nil)
 }
 
+// prHead identifies a PR's head branch. Repo is nil once a fork is deleted.
+type prHead struct {
+	Ref  string `json:"ref"`
+	Repo *struct {
+		FullName string `json:"full_name"`
+	} `json:"repo"`
+}
+
+// closePR closes a PR, posting comment first when given, and optionally
+// deletes its head branch. A PR that closed but kept its branch returns a
+// *BranchKeptError.
 func (a *ActionRunner) closePR(
 	owner, repo string,
 	number int,
 	comment string,
 	deleteBranch bool,
 ) error {
+	head, err := a.closePRHead(owner, repo, number, comment)
+	if err != nil || !deleteBranch {
+		return err
+	}
+	return a.deleteHeadBranch(head)
+}
+
+// closePRHead closes a PR, posting comment first when given, and returns its head.
+func (a *ActionRunner) closePRHead(
+	owner, repo string,
+	number int,
+	comment string,
+) (prHead, error) {
 	if comment != "" {
 		if err := a.comment(owner, repo, number, comment); err != nil {
-			return fmt.Errorf("comment: %w", err)
+			return prHead{}, fmt.Errorf("comment: %w", err)
 		}
 	}
 
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-	var prData struct {
-		Head struct {
-			Ref string `json:"ref"`
-		} `json:"head"`
-	}
-	var closeResult any
-	if deleteBranch {
-		closeResult = &prData
+	var pr struct {
+		Head prHead `json:"head"`
 	}
 	if err := a.rest.Patch(
 		path,
 		jsonBody(map[string]string{colState: valueClosed}),
-		closeResult,
+		&pr,
 	); err != nil {
-		return fmt.Errorf("close PR: %w", err)
+		return prHead{}, fmt.Errorf("close PR: %w", err)
 	}
-	if deleteBranch && prData.Head.Ref != "" {
-		refPath := fmt.Sprintf("repos/%s/%s/git/refs/heads/%s", owner, repo, prData.Head.Ref)
-		if err := a.rest.Delete(refPath, nil); err != nil {
-			return fmt.Errorf("delete branch: %w", err)
+	return pr.Head, nil
+}
+
+// deleteHeadBranch deletes the head branch of a closed PR. Like GitHub's own
+// button, it keeps a branch that another open PR still uses, and it keeps the
+// branch whenever that check is inconclusive. Failures return a
+// *BranchKeptError, since the PR itself has closed.
+func (a *ActionRunner) deleteHeadBranch(head prHead) error {
+	// A deleted fork has taken its branch with it.
+	if head.Ref == "" || head.Repo == nil || head.Repo.FullName == "" {
+		return nil
+	}
+	// The branch lives in the head repository, which differs from the base
+	// for fork PRs.
+	headOwner, headName, ok := strings.Cut(head.Repo.FullName, "/")
+	if !ok {
+		return &BranchKeptError{Reason: "unknown head repository " + head.Repo.FullName}
+	}
+	type openPRs struct {
+		Nodes []struct {
+			Number     int `json:"number"`
+			Repository struct {
+				NameWithOwner string `json:"nameWithOwner"`
+			} `json:"repository"`
+		} `json:"nodes"`
+	}
+	var result struct {
+		Repository *struct {
+			Ref *struct {
+				AssociatedPullRequests openPRs `json:"associatedPullRequests"`
+			} `json:"ref"`
+			PullRequests openPRs `json:"pullRequests"`
+		} `json:"repository"`
+	}
+	// associatedPullRequests finds open PRs from this exact branch into any
+	// repository, and pullRequests finds PRs stacked on it, which must live
+	// in the head repository.
+	if err := a.gql.Do(
+		`query BranchUsers($owner: String!, $name: String!, $qualified: String!, $ref: String!) {
+			repository(owner: $owner, name: $name) {
+				ref(qualifiedName: $qualified) {
+					associatedPullRequests(states: OPEN, first: 1) {
+						nodes { number repository { nameWithOwner } }
+					}
+				}
+				pullRequests(baseRefName: $ref, states: OPEN, first: 1) {
+					nodes { number repository { nameWithOwner } }
+				}
+			}
+		}`,
+		map[string]any{
+			"owner":     headOwner,
+			"name":      headName,
+			"qualified": "refs/heads/" + head.Ref,
+			"ref":       head.Ref,
+		},
+		&result,
+	); err != nil {
+		return &BranchKeptError{Reason: "checking for other PRs failed", Err: err}
+	}
+	if result.Repository == nil || result.Repository.Ref == nil {
+		return nil // the branch is already gone
+	}
+	for _, users := range []openPRs{
+		result.Repository.Ref.AssociatedPullRequests,
+		result.Repository.PullRequests,
+	} {
+		if len(users.Nodes) > 0 {
+			user := users.Nodes[0]
+			return &BranchKeptError{Reason: fmt.Sprintf(
+				"%s#%d still uses it", user.Repository.NameWithOwner, user.Number,
+			)}
 		}
 	}
-
+	segments := strings.Split(head.Ref, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	refPath := "repos/" + head.Repo.FullName + "/git/refs/heads/" + strings.Join(segments, "/")
+	if err := a.rest.Delete(refPath, nil); err != nil {
+		return &BranchKeptError{Reason: "deleting it failed", Err: err}
+	}
 	return nil
 }
 

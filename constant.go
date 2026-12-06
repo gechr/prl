@@ -313,6 +313,7 @@ const (
 	tuiKeybindApproveMerge        = "A"
 	tuiKeybindForceMerge          = "M"
 	tuiKeybindClose               = "C"
+	tuiKeybindCloseKeepBranch     = key.AltS // inside the close dialog
 	tuiKeybindComment             = key.C
 	tuiKeybindReview              = key.R
 	tuiKeybindReviewNoConfirm     = key.AltR

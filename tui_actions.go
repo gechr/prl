@@ -408,28 +408,101 @@ func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batc
 	return msg
 }
 
-func renderBatchFailurePrompt(msg batchActionMsg) string {
-	if len(msg.failures) == 0 {
-		return "Some batch actions failed."
+// runBatchClose closes every target before deleting any branch, so PRs closed
+// together, such as a stack, no longer count as open users of each other's
+// branches. PRs that share a head branch delete it once.
+func runBatchClose(
+	actions *ActionRunner,
+	targets []targetPR,
+	comment string,
+	deleteBranch bool,
+) batchActionMsg {
+	var mu sync.Mutex
+	heads := make(map[prKey]prHead, len(targets))
+	msg := runBatchAction(
+		actions,
+		targets,
+		tuiActionClosed,
+		func(a *ActionRunner, pr PullRequest) error {
+			owner, repo := prOwnerRepo(pr)
+			head, err := a.closePRHead(owner, repo, pr.Number, comment)
+			mu.Lock()
+			heads[makePRKey(pr)] = head
+			mu.Unlock()
+			return err
+		},
+	)
+	if !deleteBranch {
+		return msg
 	}
-
-	const maxFailures = 5
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n\n", styleDanger.Bold(true).Render(msg.action.Verb()+" failed:"))
-	limit := min(len(msg.failures), maxFailures)
-	for i := range limit {
-		failure := msg.failures[i]
-		if failure.ref != "" {
-			ref := styleRef.Bold(true).Render(failure.ref)
-			if failure.url != "" {
-				ref = ansi.Force().Hyperlink(failure.url, ref)
-			}
-			fmt.Fprintf(&b, "%s: %v\n", ref, failure.err)
+	closed := make(map[prKey]bool, len(msg.keys))
+	for _, key := range msg.keys {
+		closed[key] = true
+	}
+	type branch struct{ repo, ref string }
+	seen := make(map[branch]bool)
+	var deletions []targetPR
+	for _, t := range targets {
+		key := makePRKey(t.pr)
+		head := heads[key]
+		if !closed[key] {
 			continue
 		}
-		fmt.Fprintf(&b, "%v\n", failure.err)
+		if head.Repo != nil {
+			b := branch{head.Repo.FullName, head.Ref}
+			if seen[b] {
+				continue
+			}
+			seen[b] = true
+		}
+		deletions = append(deletions, t)
 	}
-	if remaining := len(msg.failures) - limit; remaining > 0 {
+	deleted := runBatchAction(
+		actions,
+		deletions,
+		tuiActionClosed,
+		func(a *ActionRunner, pr PullRequest) error {
+			return a.deleteHeadBranch(heads[makePRKey(pr)])
+		},
+	)
+	msg.warnings = deleted.failures
+	return msg
+}
+
+func renderBatchFailurePrompt(msg batchActionMsg) string {
+	var sections []string
+	switch {
+	case len(msg.failures) > 0:
+		title := styleDanger.Bold(true).Render(msg.action.Verb() + " failed:")
+		sections = append(sections, renderBatchResults(title, msg.failures))
+	case msg.failed > 0:
+		sections = append(sections, "Some batch actions failed.")
+	}
+	if len(msg.warnings) > 0 {
+		title := styleWarning.Bold(true).Render("Branches kept:")
+		sections = append(sections, renderBatchResults(title, msg.warnings))
+	}
+	return strings.Join(sections, nl+nl)
+}
+
+func renderBatchResults(title string, results []batchResult) string {
+	const maxResults = 5
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\n", title)
+	limit := min(len(results), maxResults)
+	for i := range limit {
+		result := results[i]
+		if result.ref != "" {
+			ref := styleRef.Bold(true).Render(result.ref)
+			if result.url != "" {
+				ref = ansi.Force().Hyperlink(result.url, ref)
+			}
+			fmt.Fprintf(&b, "%s: %v\n", ref, result.err)
+			continue
+		}
+		fmt.Fprintf(&b, "%v\n", result.err)
+	}
+	if remaining := len(results) - limit; remaining > 0 {
 		fmt.Fprintf(&b, "\n...and %d more.", remaining)
 	}
 	return strings.TrimRight(b.String(), nl)
@@ -586,10 +659,10 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			m.confirmPrompt = "Close " + styledRef(&targets[0].pr) + "?"
 			t := targets[0]
 			m.confirmCmdFn = func(submission confirmSubmission) tea.Cmd {
-				comment := submission.Input
+				comment, deleteBranch := submission.Input, submission.DeleteBranch
 				return func() tea.Msg {
 					owner, repo := prOwnerRepo(t.pr)
-					err := actions.closePR(owner, repo, t.pr.Number, comment, false)
+					err := actions.closePR(owner, repo, t.pr.Number, comment, deleteBranch)
 					return actionMsg{
 						index:  t.index,
 						key:    makePRKey(t.pr),
@@ -604,17 +677,9 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			m.confirmSubject = fmt.Sprintf("%d PRs", len(targets))
 			m.confirmPrompt = fmt.Sprintf("Close %d PRs?", len(targets))
 			m.confirmCmdFn = func(submission confirmSubmission) tea.Cmd {
-				comment := submission.Input
+				comment, deleteBranch := submission.Input, submission.DeleteBranch
 				return func() tea.Msg {
-					return runBatchAction(
-						actions,
-						batch,
-						tuiActionClosed,
-						func(a *ActionRunner, pr PullRequest) error {
-							owner, repo := prOwnerRepo(pr)
-							return a.closePR(owner, repo, pr.Number, comment, false)
-						},
-					)
+					return runBatchClose(actions, batch, comment, deleteBranch)
 				}
 			}
 		}
@@ -1309,10 +1374,10 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.confirmInputValue = ""
 		m.confirmPrompt = "Close " + styledRef(&pr) + "?"
 		m.confirmCmdFn = func(submission confirmSubmission) tea.Cmd {
-			comment := submission.Input
+			comment, deleteBranch := submission.Input, submission.DeleteBranch
 			return func() tea.Msg {
 				owner, repo := prOwnerRepo(pr)
-				err := actions.closePR(owner, repo, pr.Number, comment, false)
+				err := actions.closePR(owner, repo, pr.Number, comment, deleteBranch)
 				return actionMsg{
 					index:  idx,
 					key:    makePRKey(pr),

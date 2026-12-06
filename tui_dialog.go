@@ -365,6 +365,8 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		msg = key.Replay(binding)
 	}
+	// Closing deletes the branch unless the user asks to keep it.
+	deleteBranch := d.action == tuiActionClose
 	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
 		d.manualScroll = false
 		if d.action == tuiActionReview && keyMsg.String() == key.CtrlX {
@@ -372,7 +374,11 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 			d.focusTextField()
 			return m, nil
 		}
-		if keyMsg.String() == key.AltEnter {
+		keepBranch := d.action == tuiActionClose && keyMsg.String() == tuiKeybindCloseKeepBranch
+		if keepBranch {
+			deleteBranch = false
+		}
+		if keyMsg.String() == key.AltEnter || keepBranch {
 			msg = tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl}
 		}
 	}
@@ -399,7 +405,9 @@ func (m tuiModel) updateConfirmDialog(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.confirmFits() {
 			return m, cmd
 		}
-		model, actionCmd := m.confirmAcceptWithSubmission(d.submission())
+		submission := d.submission()
+		submission.DeleteBranch = deleteBranch
+		model, actionCmd := m.confirmAcceptWithSubmission(submission)
 		return model, tea.Batch(cmd, actionCmd)
 	case form.EventCancel:
 		m = m.rememberConfirmDraft(d.field.input.Value())
@@ -414,6 +422,20 @@ func (d *confirmDialog) footer() (string, []form.FooterHint) {
 	if d.action == tuiActionReview {
 		hints = append(hints, form.FooterHint{
 			Key: key.CtrlX, Desc: "clear prompt", Enabled: true,
+		})
+	}
+	if d.action == tuiActionClose {
+		// Spell out what submit does, and mirror its enabled state, which the
+		// form turns off while it asks a question.
+		enabled := true
+		for i, hint := range hints {
+			if hint.Key == key.CtrlS {
+				hints[i].Desc = "close (delete branch)"
+				enabled = hint.Enabled
+			}
+		}
+		hints = append(hints, form.FooterHint{
+			Key: tuiKeybindCloseKeepBranch, Desc: "close (keep branch)", Enabled: enabled,
 		})
 	}
 	return message, hints
