@@ -184,6 +184,7 @@ func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := approvalTestModel("", first, second)
+			m.cfg = &Config{}
 			m.autoRefresh = false
 			actions, calls := changedPRTestClient(t, []int{1})
 			m.gql = actions.gql
@@ -208,6 +209,7 @@ func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 
 func TestLateActionRefreshesAfterExit(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1))
+	m.cfg = &Config{}
 	key := m.rowKeyAt(0)
 	m.view, m.diffKey = tuiViewDiff, key
 	m.actionsInFlight = 1

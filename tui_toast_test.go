@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"bloomfx.dev/bloom"
 	tea "charm.land/bubbletea/v2"
@@ -14,6 +15,52 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/require"
 )
+
+func TestStatusToastSlidesFromRight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := listTUIModel(approvalTestPR(1))
+		m.cfg.TUI.Animations.Enabled = true
+		id := m.setPendingToast("Saving draft", "", "")
+		layerID := m.toasts.latest().layerID()
+		root := bloom.New()
+		tree := func() bloom.Child { return m.withStatusToast(bloom.Space(), m.height) }
+		render := func() string { return ansi.Strip(root.Render(m.width, m.height, tree())) }
+		target, ok := bloom.Solve(m.width, m.height, tree()).Rect(layerID)
+		require.True(t, ok)
+		require.Empty(t, strings.TrimSpace(render()))
+
+		m, cmd := updateModel(t, m, tea.FocusMsg{})
+		require.NotNil(t, cmd)
+		frames, ok := cmd().(tea.BatchMsg)
+		require.True(t, ok)
+		require.Len(t, frames, 2)
+		// The batch contains a border frame followed by an entrance frame.
+		m, next := updateModel(t, m, frames[1]())
+		lines := strings.Split(render(), nl)
+		moving, ok := root.Frame().Rect(layerID)
+		require.True(t, ok)
+		require.Greater(t, moving.Min.X, target.Min.X)
+		require.Greater(t, moving.Max.X, m.width)
+		require.Equal(t, target.Min.Y, moving.Min.Y)
+		require.Equal(t, m.width, ansi.StringWidth(lines[moving.Min.Y]))
+		require.Equal(t, "╭", ansi.Cut(lines[moving.Min.Y], moving.Min.X, moving.Min.X+1))
+
+		m.finishToast(id, "Stored draft", false)
+		render()
+		completed, ok := root.Frame().Rect(layerID)
+		require.True(t, ok)
+		require.Equal(t, moving, completed)
+
+		for steps := 0; next != nil; steps++ {
+			require.Less(t, steps, tuiRenderFPS)
+			m, next = updateModel(t, m, next())
+		}
+		require.Equal(t, []string{"│ Stored draft │"}, toastLabels(render()))
+		settled, ok := root.Frame().Rect(layerID)
+		require.True(t, ok)
+		require.Equal(t, target, settled)
+	})
+}
 
 func TestPRCloseToastsStackAndCompleteIndependently(t *testing.T) {
 	prs := []PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)}
@@ -163,26 +210,22 @@ func TestDiffToastGroupsSelectedPRs(t *testing.T) {
 	)
 }
 
-func TestDiffToastsStackAcrossSeparatePRs(t *testing.T) {
-	m := numberedListTestModel(4)
-	m.diffInFlight = make(prKeys)
-	for i := range m.rows {
-		pr := m.rows[i].Item.PR
-		key := makePRKey(pr)
-		m.diffInFlight[key] = true
-		m.cursor = i
-		m, _ = pressKey(t, m, tuiKeybindDiff)
-		require.Equal(t, i+1, m.toasts.count)
-		require.Equal(t, "Diffing "+pr.Ref(), ansi.Strip(m.toasts.latest().text))
-		id := m.toasts.latest().id
-		m, _ = updateModel(t, m, diffFetchedMsg{key: key})
-		require.Equal(t, i+1, m.toasts.count)
-		require.Equal(t, id, m.toasts.latest().id)
-		require.Equal(t, "Opened diff for "+pr.Ref(), ansi.Strip(m.toasts.latest().text))
-		m, _ = pressKey(t, m, tuiKeybindQuit)
-		require.Equal(t, tuiViewList, m.view)
-		require.Equal(t, i+1, m.toasts.count)
-	}
+func TestSingleDiffDismissesLoadingToast(t *testing.T) {
+	pr := approvalTestPR(1)
+	key := makePRKey(pr)
+	m := listTUIModel(pr)
+	m.diffInFlight = prKeys{key: true}
+	previous := m.toasts.push("Draft saved", false, false)
+
+	m, _ = pressKey(t, m, tuiKeybindDiff)
+	require.Equal(t, 2, m.toasts.count)
+	require.Equal(t, "Diffing "+pr.Ref(), ansi.Strip(m.toasts.latest().text))
+
+	m, _ = updateModel(t, m, diffFetchedMsg{key: key})
+	require.Equal(t, tuiViewDiff, m.view)
+	require.Equal(t, key, m.diffKey)
+	require.Equal(t, 1, m.toasts.count)
+	require.Equal(t, previous, m.toasts.latest().id)
 }
 
 func toastLabels(screen string) []string {

@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	statusToastPrefix = "status-toast/"
-	maxStatusToasts   = 5
-	toastBorderPeriod = time.Second
+	statusToastPrefix  = "status-toast/"
+	maxStatusToasts    = 5
+	toastBorderPeriod  = time.Second
+	toastSlideDuration = 150 * time.Millisecond
 )
 
 type toastID uint64
@@ -26,10 +27,11 @@ type toastID uint64
 type toastExpiredMsg toastID
 
 type statusToast struct {
-	id      toastID
-	text    string
-	isErr   bool
-	pending bool
+	id       toastID
+	text     string
+	isErr    bool
+	pending  bool
+	entrance anim.Value
 }
 
 func (t statusToast) layerID() bloom.ID {
@@ -64,6 +66,7 @@ func (s *toastStack) finish(id toastID, text string, isErr bool) toastID {
 	result := statusToast{id: id, text: text, isErr: isErr}
 	for i, toast := range s.entries[:s.count] {
 		if toast.id == id {
+			result.entrance = toast.entrance
 			s.entries[i] = result
 			return id
 		}
@@ -112,7 +115,7 @@ func (m *tuiModel) setPendingToast(verb, subject, url string) toastID {
 		text += " " + toastSubject(subject, url)
 	}
 	id := m.toasts.push(text, false, true)
-	if m.toastBorder == nil && anim.Animates() && (m.cfg == nil || m.cfg.TUI.Animations.Enabled) {
+	if m.toastBorder == nil && m.animateToasts() {
 		m.toastBorder = new(anim.NewLoop(toastBorderPeriod, anim.FPS(tuiRenderFPS)))
 	}
 	return id
@@ -144,6 +147,26 @@ func (m tuiModel) updateToastBorder(msg tea.Msg) tea.Cmd {
 		return m.toastBorder.Loop()
 	}
 	return m.toastBorder.Update(msg)
+}
+
+func (m tuiModel) animateToasts() bool {
+	return anim.Animates() && (m.cfg == nil || m.cfg.TUI.Animations.Enabled)
+}
+
+func (m *tuiModel) updateToastAnimations(msg tea.Msg) tea.Cmd {
+	var cmds [1 + maxStatusToasts]tea.Cmd
+	cmds[0] = m.updateToastBorder(msg)
+	animate := m.animateToasts()
+	for i := range m.toasts.count {
+		entrance := &m.toasts.entries[i].entrance
+		if animate && entrance.Target() == 0 {
+			*entrance = anim.NewValue(0, anim.Duration(toastSlideDuration), anim.FPS(tuiRenderFPS))
+			cmds[i+1] = entrance.To(1)
+		} else {
+			cmds[i+1] = entrance.Update(msg)
+		}
+	}
+	return tea.Batch(cmds[:m.toasts.count+1]...)
 }
 
 func flashPending(m *tuiModel, verb string, pr *PullRequest) toastID {
@@ -201,10 +224,11 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 	if !anchored {
 		available -= margin
 	}
+	screen := m.ensureScreen()
+	animate := m.animateToasts()
 	type toastPanel struct {
-		id   bloom.ID
-		node bloom.BoxNode
-		size bloom.Size
+		layer bloom.LayerNode
+		size  bloom.Size
 	}
 	var panels [maxStatusToasts]toastPanel
 	count, stackHeight := 0, 0
@@ -224,16 +248,16 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 			label = label.Truncate()
 			size.H = frame.GetVerticalFrameSize() + 1
 		}
-		panels[count] = toastPanel{
-			toast.layerID(),
-			m.statusToastPanel(frame, label, toast.pending),
-			size,
+		panel := m.statusToastPanel(frame, label, toast.pending)
+		layer := screen.panelLayer(panel).ID(toast.layerID())
+		if animate && toast.entrance.Float() < 1 {
+			layer = layer.Transition(toast.entrance.Float(), fx.Slide{From: fx.Right})
 		}
+		panels[count] = toastPanel{layer: layer, size: size}
 		count++
 		stackHeight += size.H
 	}
 
-	screen := m.ensureScreen()
 	var layers [maxStatusToasts]bloom.LayerNode
 	const centerDivisor = 2
 	bottom := height
@@ -247,7 +271,7 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 		}
 		top := bottom - panel.size.H
 		rect := image.Rect(x, top, x+panel.size.W, bottom)
-		layers[i] = screen.panelLayer(panel.node).ID(panel.id).Place(rect)
+		layers[i] = panel.layer.Place(rect)
 		bottom = top
 	}
 	return bloom.Overlay(body, layers[:count]...)

@@ -636,12 +636,12 @@ func TestDiffAdvanceWaitsForInFlightFetch(t *testing.T) {
 	m, cmd := pressKey(t, m, tuiKeybindNext)
 
 	require.NotNil(t, cmd)
-	require.IsType(
-		t,
-		anim.FrameMsg{},
-		cmd(),
-		"only the toast animates while the fetch is in flight",
-	)
+	frames, ok := cmd().(tea.BatchMsg)
+	require.True(t, ok)
+	require.Len(t, frames, 2, "the toast border and entrance animate during the in-flight fetch")
+	for _, frame := range frames {
+		require.IsType(t, anim.FrameMsg{}, frame())
+	}
 	require.True(t, m.diffLoading)
 	require.Equal(t, k2, m.diffAwaitKey)
 

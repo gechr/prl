@@ -369,6 +369,7 @@ func TestTUIKeepsListeningAfterStreamFailure(t *testing.T) {
 		t.Run("polling="+strconv.FormatBool(polling), func(t *testing.T) {
 			pr := approvalTestPR(1)
 			m := approvalTestModel("", pr)
+			m.cfg = &Config{}
 			m.autoRefresh = polling
 			m.eventStreams = testEventStreams(http.StatusForbidden)
 			t.Cleanup(m.eventStreams.close)

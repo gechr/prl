@@ -22,6 +22,7 @@ func TestStartInDiff(t *testing.T) {
 	first, hidden, last := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
 	for _, interactive := range []bool{false, true} {
 		m := approvalTestModel("", first, hidden, last)
+		m.cfg = &Config{}
 		m.cli.Diff, m.cli.Interactive = true, interactive
 		m.filterHidden = prKeys{makePRKey(hidden): true}
 		prior := m.toasts.push("Previous result", false, false)
@@ -120,6 +121,7 @@ func TestStartInDiffSkipsFailedFetches(t *testing.T) {
 	first, last := approvalTestPR(1), approvalTestPR(2)
 	for _, interactive := range []bool{false, true} {
 		m := approvalTestModel("", first, last)
+		m.cfg = &Config{}
 		m.cli.Diff, m.cli.Interactive = true, interactive
 		require.True(t, m.startInDiff())
 		failure := fmt.Errorf("diff unavailable")

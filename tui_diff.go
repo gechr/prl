@@ -154,10 +154,10 @@ func (m *tuiModel) clearDiffLoading() {
 	m.diffAwaitKey, m.diffAwaitFrom = "", 0
 }
 
-func (m *tuiModel) finishDiffToast(action, ref, url string, isErr bool) tea.Cmd {
+func (m *tuiModel) finishDiffToast(action, ref string, isErr bool) tea.Cmd {
 	id := m.diffToast
 	m.diffToast = 0
-	return m.finishToast(id, m.toastResultText(action, ref, url, isErr), isErr)
+	return m.finishToast(id, m.toastResultText(action, ref, "", isErr), isErr)
 }
 
 func (m tuiModel) diffCurrent(pr PullRequest, cached diffFetchedMsg) bool {
@@ -185,20 +185,16 @@ func (m *tuiModel) refreshCachedDiff(key prKey) tea.Cmd {
 // showDiff switches the view to a fetched diff, then refreshes the PR's status
 // and prefetches the next queued diff.
 func (m *tuiModel) showDiff(msg diffFetchedMsg, from fx.Direction) tea.Cmd {
-	idx := m.resolveIndex(msg.key, msg.index)
-	if idx < 0 {
+	if m.resolveIndex(msg.key, msg.index) < 0 {
 		m.clearDiffLoading()
 		return m.resumeOpenReview() // PR no longer in list
 	}
 	var notice tea.Cmd
 	switch {
 	case m.diffOpenErr != nil:
-		notice = m.finishDiffToast("Diff skipped:", m.diffOpenErr.Error(), "", true)
+		notice = m.finishDiffToast("Diff skipped:", m.diffOpenErr.Error(), true)
 	case m.diffOpenCount > 1:
-		notice = m.finishDiffToast("Reviewing", diffPRCount(m.diffOpenCount), "", false)
-	case m.diffOpenCount == 1:
-		pr := m.rows[idx].Item.PR
-		notice = m.finishDiffToast("Opened diff for", pr.Ref(), pr.URL, false)
+		notice = m.finishDiffToast("Reviewing", diffPRCount(m.diffOpenCount), false)
 	}
 	m.clearDiffLoading()
 	m.refreshTerminalSize()
@@ -297,7 +293,7 @@ func (m tuiModel) handleDiffOpenError(key prKey, err error, starting bool) (tea.
 	}
 	var flashCmd tea.Cmd
 	if grouped {
-		flashCmd = m.finishDiffToast("Diff failed:", m.diffOpenErr.Error(), "", true)
+		flashCmd = m.finishDiffToast("Diff failed:", m.diffOpenErr.Error(), true)
 		m.clearDiffLoading()
 	} else {
 		flashCmd = flashResult(&m, "Diff failed:", err.Error(), "", true)

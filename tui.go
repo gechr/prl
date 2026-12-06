@@ -1032,7 +1032,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.slide.progress.Animating() {
 			m.slide = prSlide{}
 		}
-		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e), m.updateToastBorder(e))
+		toastCmd := m.updateToastAnimations(e)
+		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e), toastCmd)
 	}
 	if tick, ok := msg.(textDragTick); ok {
 		tick.field.dragTick = false
@@ -1141,7 +1142,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		reportProgramStatus(state, kind)
 	}
 	tm.saveSession()
-	return tm, tea.Batch(cmd, tm.updateToastBorder(msg))
+	toastCmd := tm.updateToastAnimations(msg)
+	return tm, tea.Batch(cmd, toastCmd)
 }
 
 func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
