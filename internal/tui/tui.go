@@ -3233,6 +3233,237 @@ func (r refreshSnapshot) run() refreshResultMsg {
 	return refreshResultMsg{rows: rows, items: items, params: r.params}
 }
 
+func InteractiveRefreshBaseDelay(n int, override *time.Duration) time.Duration {
+	d := cli.WatchInterval(n)
+	if override != nil && *override > d {
+		return *override
+	}
+	return d
+}
+
+// RefreshDelay returns the next list refresh delay using the adaptive watch-mode
+// cadence plus idle-based slowdown.
+func RefreshDelay(n int, idle time.Duration, override *time.Duration) time.Duration {
+	d := InteractiveRefreshBaseDelay(n, override)
+	if d < watchIdleMax && idle > 0 && idle < cli.WatchIdleDecay {
+		// Linearly blend from the base interval toward watchIdleMax.
+		frac := float64(idle) / float64(cli.WatchIdleDecay)
+		d = time.Duration(float64(d)*(1-frac) + float64(watchIdleMax)*frac)
+	} else if d < watchIdleMax && idle >= cli.WatchIdleDecay {
+		d = watchIdleMax
+	}
+	return github.RefreshCooldownDelay(d)
+}
+
+// Run launches the interactive TUI.
+func Run(
+	p *render.Renderer,
+	clients *github.Clients,
+	cli *cli.CLI,
+	cfg *config.Config,
+	tty bool,
+	terminalEnv []string,
+	s render.Spinner,
+) error {
+	// Overlay persisted TUI state (sort, filters, auto-refresh) onto config so
+	// the user's last interactive choices take precedence over config defaults.
+	if st, err := config.LoadTUIState(); err != nil {
+		clog.Warn().Err(err).Msg("Failed to load TUI state")
+	} else {
+		config.ApplyTUIState(cfg, st)
+	}
+
+	// Apply persisted TUI filter defaults before the initial fetch.
+	var saved *savedSession
+	if cli.ResumeSession != "" {
+		if root, rootErr := sessionRoot(); rootErr == nil {
+			saved = loadSession(root, cli.ResumeSession)
+		}
+	}
+	var params *search.Params
+	if saved != nil {
+		saved.applySettings(cli, cfg)
+	} else {
+		var err error
+		params, err = initialTUISearchQuery(cli, cfg)
+		if err != nil {
+			return err
+		}
+	}
+
+	resolver := author.NewResolver(cfg)
+	gql, err := clients.GraphQL()
+	if err != nil {
+		return err
+	}
+
+	type fetchResult struct {
+		rows      []render.TableRow
+		items     []render.PRRowModel
+		header    string
+		colWidths []int
+		cache     *search.MetadataCache
+		err       error
+	}
+
+	buildInitialResult := func(prs []github.PullRequest, cache *search.MetadataCache) fetchResult {
+		items := render.BuildPRRowModels(prs, render.SingleOwner(cli.Owner.Values), resolver)
+		initWidth := max(0, xterminal.Width(os.Stdout)-tuiListPrefixWidth(len(items)))
+		renderer := p.NewTableRendererWidth(cli, tty, initWidth, table.WithShowIndex(false))
+		header, rows, colWidths := renderTUITable(renderer, items, "", false, initWidth)
+		return fetchResult{
+			rows: rows, items: items, header: header, colWidths: colWidths, cache: cache,
+		}
+	}
+
+	cache := search.NewMetadataCache()
+	cachedPRs, cachedAt := initialTUISnapshot(cli, params, saved)
+	cachedOK := saved != nil || !cachedAt.IsZero()
+
+	var r fetchResult
+	if cachedOK {
+		r = buildInitialResult(cachedPRs, cache)
+	} else {
+		r = render.WithSpinner(tty && !cli.Debug, s, func(func()) fetchResult {
+			snapshot := refreshSnapshot{
+				cli:      cli,
+				cfg:      cfg,
+				p:        p,
+				tty:      tty,
+				gql:      gql,
+				resolver: resolver,
+				rest:     clients.REST,
+				params:   params,
+				width:    xterminal.Width(os.Stdout),
+				cache:    cache,
+			}
+			items, searchErr := snapshot.fetchAndBuild()
+			if searchErr != nil {
+				return fetchResult{err: searchErr, cache: cache}
+			}
+			if saveErr := search.SaveResultCache(cli, params, prItems(items)); saveErr != nil {
+				clog.Debug().Err(saveErr).Msg("list cache save failed")
+			}
+			initWidth := max(0, snapshot.width-tuiListPrefixWidth(len(items)))
+			renderer := p.NewTableRendererWidth(cli, tty, initWidth, table.WithShowIndex(false))
+			header, rows, colWidths := renderTUITable(renderer, items, "", false, initWidth)
+			return fetchResult{
+				rows: rows, items: items, header: header, colWidths: colWidths, cache: cache,
+			}
+		})
+	}
+
+	if r.err != nil {
+		return r.err
+	}
+
+	actions := action.NewRunner(clients.REST, gql)
+
+	fi := textinput.New()
+	fi.Prompt = ""
+	fiStyles := fi.Styles()
+	fiStyles.Focused.Text = render.StyleFilter
+	fiStyles.Blurred.Text = render.StyleFilter
+	fiStyles.Cursor.Color = render.ColorFilter
+	fi.SetStyles(fiStyles)
+
+	// Resolve current user login eagerly so it's cached for View calls.
+	var login string
+	if saved != nil {
+		login = saved.Login
+	} else {
+		login, _ = github.CurrentLogin(clients.REST)
+	}
+
+	model := tuiModel{
+		screen:          newTUIScreen(p.WidthMethod()),
+		rows:            r.rows,
+		header:          r.header,
+		colWidths:       r.colWidths,
+		actions:         actions,
+		login:           login,
+		autoRefresh:     cfg.TUI.AutoRefresh.Enabled,
+		lastInteraction: time.Now(),
+		lastRefreshAt:   time.Now(),
+		spinner:         render.NewSpinner(cfg.Spinner),
+		styles:          newTuiStyles(),
+		selected:        make(github.PRKeys),
+		collapsedStacks: foldedStackKeys(cfg.TUI.FoldedStacks),
+		filterInput:     fi,
+		p:               p,
+		cli:             cli,
+		cfg:             cfg,
+		tty:             tty,
+		resolver:        resolver,
+		rest:            clients.REST,
+		gql:             gql,
+		params:          params,
+		metadataCache:   r.cache,
+	}
+
+	if stateErr := model.loadInlineState(login); stateErr != nil {
+		clog.Warn().Err(stateErr).Msg("Failed to load inline review state")
+	}
+	model.replaceListItems(r.items)
+	model.eventStreams = event.NewStreams(
+		cfg.Features.EventStreams,
+		event.DiffTypes(cfg.TUI.Diff),
+		clients.Events,
+	)
+	defer model.eventStreams.Close()
+
+	// Apply persisted sort and stack settings before showing the first frame.
+	model.sortColumn = cfg.TUI.Sort.Key
+	model.sortAsc = cfg.TUI.Sort.Order == constant.ValueAsc
+	model.header, model.rows, model.colWidths = model.rerender()
+	if visible := model.visibleIndices(); len(visible) > 0 {
+		model.cursor = visible[0]
+	}
+	if cachedOK {
+		model.lastRefreshAt = cachedAt
+		if saved != nil {
+			saved.restore(&model)
+		} else {
+			model.initCmd = model.startRefresh(false)
+		}
+	}
+	// Restoring a session takes precedence, including a deliberate return to the list.
+	startDiff := cli.Diff && (saved == nil || saved.View == tuiViewDiff || cli.DiffOnly())
+	if startDiff && model.view == tuiViewList && !model.startInDiff() && cli.DiffOnly() {
+		fmt.Fprintln(os.Stderr, "No pull requests found")
+		return nil
+	}
+	var prog *tea.Program
+	sw := scrollwheel.New(resolveWheelTarget, func(msg tea.Msg) {
+		if prog != nil {
+			prog.Send(msg)
+		}
+	})
+	defer sw.Stop()
+
+	opts := []tea.ProgramOption{
+		tea.WithEnvironment(terminalEnv),
+		tea.WithFPS(tuiRenderFPS),
+		tea.WithFilter(textFieldWheelFilter(sw.Filter)),
+	}
+	if cli.Color == clog.ColorNever || cli.Color == clog.ColorAlways {
+		opts = append(opts, tea.WithColorProfile(lg.Writer.Profile))
+	}
+	if cli.Diff && xterminal.Is(os.Stdout) && supportsDECDiffBanner() {
+		model.nativeDiffText = true
+		opts = append(opts, tea.WithOutput(&diffBannerOutput{File: os.Stdout}))
+	}
+	prog = tea.NewProgram(model, opts...)
+	final, err := prog.Run()
+	if err != nil {
+		return fmt.Errorf("interactive TUI: %w", err)
+	}
+	if m, ok := final.(tuiModel); ok && m.exitErr != nil {
+		return m.exitErr
+	}
+	return app.ErrCanceled
+}
+
 func tuiIndexWidth(total int) int {
 	return len(strconv.Itoa(max(1, total)))
 }
@@ -3319,28 +3550,6 @@ func choiceIndex(choices []filterChoice, value string) int {
 		}
 	}
 	return 0
-}
-
-func InteractiveRefreshBaseDelay(n int, override *time.Duration) time.Duration {
-	d := cli.WatchInterval(n)
-	if override != nil && *override > d {
-		return *override
-	}
-	return d
-}
-
-// RefreshDelay returns the next list refresh delay using the adaptive watch-mode
-// cadence plus idle-based slowdown.
-func RefreshDelay(n int, idle time.Duration, override *time.Duration) time.Duration {
-	d := InteractiveRefreshBaseDelay(n, override)
-	if d < watchIdleMax && idle > 0 && idle < cli.WatchIdleDecay {
-		// Linearly blend from the base interval toward watchIdleMax.
-		frac := float64(idle) / float64(cli.WatchIdleDecay)
-		d = time.Duration(float64(d)*(1-frac) + float64(watchIdleMax)*frac)
-	} else if d < watchIdleMax && idle >= cli.WatchIdleDecay {
-		d = watchIdleMax
-	}
-	return github.RefreshCooldownDelay(d)
 }
 
 // scheduleRefresh returns a tea.Cmd that fires a refreshTickMsg after a delay
@@ -3562,213 +3771,4 @@ func initialTUISnapshot(
 		clog.Debug().Err(err).Msg("list cache load failed")
 	}
 	return prs, at
-}
-
-// Run launches the interactive TUI.
-func Run(
-	p *render.Renderer,
-	clients *github.Clients,
-	cli *cli.CLI,
-	cfg *config.Config,
-	tty bool,
-	terminalEnv []string,
-	s render.Spinner,
-) error {
-	// Overlay persisted TUI state (sort, filters, auto-refresh) onto config so
-	// the user's last interactive choices take precedence over config defaults.
-	if st, err := config.LoadTUIState(); err != nil {
-		clog.Warn().Err(err).Msg("Failed to load TUI state")
-	} else {
-		config.ApplyTUIState(cfg, st)
-	}
-
-	// Apply persisted TUI filter defaults before the initial fetch.
-	var saved *savedSession
-	if cli.ResumeSession != "" {
-		if root, rootErr := sessionRoot(); rootErr == nil {
-			saved = loadSession(root, cli.ResumeSession)
-		}
-	}
-	var params *search.Params
-	if saved != nil {
-		saved.applySettings(cli, cfg)
-	} else {
-		var err error
-		params, err = initialTUISearchQuery(cli, cfg)
-		if err != nil {
-			return err
-		}
-	}
-
-	resolver := author.NewResolver(cfg)
-	gql, err := clients.GraphQL()
-	if err != nil {
-		return err
-	}
-
-	type fetchResult struct {
-		rows      []render.TableRow
-		items     []render.PRRowModel
-		header    string
-		colWidths []int
-		cache     *search.MetadataCache
-		err       error
-	}
-
-	buildInitialResult := func(prs []github.PullRequest, cache *search.MetadataCache) fetchResult {
-		items := render.BuildPRRowModels(prs, render.SingleOwner(cli.Owner.Values), resolver)
-		initWidth := max(0, xterminal.Width(os.Stdout)-tuiListPrefixWidth(len(items)))
-		renderer := p.NewTableRendererWidth(cli, tty, initWidth, table.WithShowIndex(false))
-		header, rows, colWidths := renderTUITable(renderer, items, "", false, initWidth)
-		return fetchResult{
-			rows: rows, items: items, header: header, colWidths: colWidths, cache: cache,
-		}
-	}
-
-	cache := search.NewMetadataCache()
-	cachedPRs, cachedAt := initialTUISnapshot(cli, params, saved)
-	cachedOK := saved != nil || !cachedAt.IsZero()
-
-	var r fetchResult
-	if cachedOK {
-		r = buildInitialResult(cachedPRs, cache)
-	} else {
-		r = render.WithSpinner(tty && !cli.Debug, s, func(func()) fetchResult {
-			snapshot := refreshSnapshot{
-				cli:      cli,
-				cfg:      cfg,
-				p:        p,
-				tty:      tty,
-				gql:      gql,
-				resolver: resolver,
-				rest:     clients.REST,
-				params:   params,
-				width:    xterminal.Width(os.Stdout),
-				cache:    cache,
-			}
-			items, searchErr := snapshot.fetchAndBuild()
-			if searchErr != nil {
-				return fetchResult{err: searchErr, cache: cache}
-			}
-			if saveErr := search.SaveResultCache(cli, params, prItems(items)); saveErr != nil {
-				clog.Debug().Err(saveErr).Msg("list cache save failed")
-			}
-			initWidth := max(0, snapshot.width-tuiListPrefixWidth(len(items)))
-			renderer := p.NewTableRendererWidth(cli, tty, initWidth, table.WithShowIndex(false))
-			header, rows, colWidths := renderTUITable(renderer, items, "", false, initWidth)
-			return fetchResult{
-				rows: rows, items: items, header: header, colWidths: colWidths, cache: cache,
-			}
-		})
-	}
-
-	if r.err != nil {
-		return r.err
-	}
-
-	actions := action.NewRunner(clients.REST, gql)
-
-	fi := textinput.New()
-	fi.Prompt = ""
-	fiStyles := fi.Styles()
-	fiStyles.Focused.Text = render.StyleFilter
-	fiStyles.Blurred.Text = render.StyleFilter
-	fiStyles.Cursor.Color = render.ColorFilter
-	fi.SetStyles(fiStyles)
-
-	// Resolve current user login eagerly so it's cached for View calls.
-	var login string
-	if saved != nil {
-		login = saved.Login
-	} else {
-		login, _ = github.CurrentLogin(clients.REST)
-	}
-
-	model := tuiModel{
-		screen:          newTUIScreen(p.WidthMethod()),
-		rows:            r.rows,
-		header:          r.header,
-		colWidths:       r.colWidths,
-		actions:         actions,
-		login:           login,
-		autoRefresh:     cfg.TUI.AutoRefresh.Enabled,
-		lastInteraction: time.Now(),
-		lastRefreshAt:   time.Now(),
-		spinner:         render.NewSpinner(cfg.Spinner),
-		styles:          newTuiStyles(),
-		selected:        make(github.PRKeys),
-		collapsedStacks: foldedStackKeys(cfg.TUI.FoldedStacks),
-		filterInput:     fi,
-		p:               p,
-		cli:             cli,
-		cfg:             cfg,
-		tty:             tty,
-		resolver:        resolver,
-		rest:            clients.REST,
-		gql:             gql,
-		params:          params,
-		metadataCache:   r.cache,
-	}
-
-	if stateErr := model.loadInlineState(login); stateErr != nil {
-		clog.Warn().Err(stateErr).Msg("Failed to load inline review state")
-	}
-	model.replaceListItems(r.items)
-	model.eventStreams = event.NewStreams(
-		cfg.Features.EventStreams,
-		event.DiffTypes(cfg.TUI.Diff),
-		clients.Events,
-	)
-	defer model.eventStreams.Close()
-
-	// Apply persisted sort and stack settings before showing the first frame.
-	model.sortColumn = cfg.TUI.Sort.Key
-	model.sortAsc = cfg.TUI.Sort.Order == constant.ValueAsc
-	model.header, model.rows, model.colWidths = model.rerender()
-	if visible := model.visibleIndices(); len(visible) > 0 {
-		model.cursor = visible[0]
-	}
-	if cachedOK {
-		model.lastRefreshAt = cachedAt
-		if saved != nil {
-			saved.restore(&model)
-		} else {
-			model.initCmd = model.startRefresh(false)
-		}
-	}
-	// Restoring a session takes precedence, including a deliberate return to the list.
-	startDiff := cli.Diff && (saved == nil || saved.View == tuiViewDiff || cli.DiffOnly())
-	if startDiff && model.view == tuiViewList && !model.startInDiff() && cli.DiffOnly() {
-		fmt.Fprintln(os.Stderr, "No pull requests found")
-		return nil
-	}
-	var prog *tea.Program
-	sw := scrollwheel.New(resolveWheelTarget, func(msg tea.Msg) {
-		if prog != nil {
-			prog.Send(msg)
-		}
-	})
-	defer sw.Stop()
-
-	opts := []tea.ProgramOption{
-		tea.WithEnvironment(terminalEnv),
-		tea.WithFPS(tuiRenderFPS),
-		tea.WithFilter(textFieldWheelFilter(sw.Filter)),
-	}
-	if cli.Color == clog.ColorNever || cli.Color == clog.ColorAlways {
-		opts = append(opts, tea.WithColorProfile(lg.Writer.Profile))
-	}
-	if cli.Diff && xterminal.Is(os.Stdout) && supportsDECDiffBanner() {
-		model.nativeDiffText = true
-		opts = append(opts, tea.WithOutput(&diffBannerOutput{File: os.Stdout}))
-	}
-	prog = tea.NewProgram(model, opts...)
-	final, err := prog.Run()
-	if err != nil {
-		return fmt.Errorf("interactive TUI: %w", err)
-	}
-	if m, ok := final.(tuiModel); ok && m.exitErr != nil {
-		return m.exitErr
-	}
-	return app.ErrCanceled
 }

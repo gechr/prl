@@ -31,6 +31,28 @@ type Spinner struct {
 	Interval time.Duration `json:"-"`
 }
 
+func NewSpinner(cfg config.SpinnerConfig) Spinner {
+	style, ok := spinnerStyles[cfg.Style]
+	if !ok {
+		clog.Warn().
+			Msgf("Invalid spinner '%s' defined in config - falling back to '%s'", cfg.Style, config.DefaultSpinner)
+		style = spinnerStyles[config.DefaultSpinner]
+	}
+
+	colors := cfg.Colors
+	if len(colors) == 0 {
+		colors = defaultSpinnerColors()
+	}
+
+	frames := make([]string, len(style.glyphs))
+	for i, glyph := range style.glyphs {
+		c := colors[i%len(colors)]
+		frames[i] = lipgloss.NewStyle().Foreground(lipgloss.Color(c)).Render(glyph)
+	}
+
+	return Spinner{Frames: frames, Interval: style.interval}
+}
+
 // spinnerStyle defines the raw glyphs and tick rate for a spinner style.
 type spinnerStyle struct {
 	glyphs   []string
@@ -91,26 +113,4 @@ func defaultSpinnerColors() []string {
 		return config.DefaultSpinnerColorsLight
 	}
 	return config.DefaultSpinnerColorsDark
-}
-
-func NewSpinner(cfg config.SpinnerConfig) Spinner {
-	style, ok := spinnerStyles[cfg.Style]
-	if !ok {
-		clog.Warn().
-			Msgf("Invalid spinner '%s' defined in config - falling back to '%s'", cfg.Style, config.DefaultSpinner)
-		style = spinnerStyles[config.DefaultSpinner]
-	}
-
-	colors := cfg.Colors
-	if len(colors) == 0 {
-		colors = defaultSpinnerColors()
-	}
-
-	frames := make([]string, len(style.glyphs))
-	for i, glyph := range style.glyphs {
-		c := colors[i%len(colors)]
-		frames[i] = lipgloss.NewStyle().Foreground(lipgloss.Color(c)).Render(glyph)
-	}
-
-	return Spinner{Frames: frames, Interval: style.interval}
 }
