@@ -26,18 +26,6 @@ func OpenURL(urls ...string) error {
 	return nil
 }
 
-// browserCommand selects the platform launcher without starting it.
-func browserCommand(url, platform string, wsl bool) (*exec.Cmd, error) {
-	if platform == xos.PlatformWindows || wsl {
-		return desktopPowerShellCommand("Start-Process -FilePath", url, wsl)
-	}
-	name := "open"
-	if platform == xos.PlatformLinux {
-		name = "xdg-open"
-	}
-	return exec.CommandContext(context.Background(), name, url), nil
-}
-
 // Copy copies text to the system clipboard.
 func Copy(text string) error {
 	if !inWSL() {
@@ -48,6 +36,18 @@ func Copy(text string) error {
 		return err
 	}
 	return runDesktopCommand(cmd)
+}
+
+// browserCommand selects the platform launcher without starting it.
+func browserCommand(url, platform string, wsl bool) (*exec.Cmd, error) {
+	if platform == xos.PlatformWindows || wsl {
+		return desktopPowerShellCommand("Start-Process -FilePath", url, wsl)
+	}
+	name := "open"
+	if platform == xos.PlatformLinux {
+		name = "xdg-open"
+	}
+	return exec.CommandContext(context.Background(), name, url), nil
 }
 
 func inWSL() bool {
