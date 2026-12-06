@@ -36,6 +36,7 @@ import (
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/event"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/markdown"
 	"github.com/gechr/prl/internal/timefmt"
 	xansi "github.com/gechr/x/ansi"
@@ -340,7 +341,7 @@ type screenCheckMsg struct{}
 
 // refreshResultMsg carries the result of a background data refresh.
 type refreshResultMsg struct {
-	params   *SearchParams
+	params   *search.Params
 	rows     []TableRow
 	items    []PRRowModel
 	err      error
@@ -529,8 +530,8 @@ type tuiModel struct {
 	resolver      *author.Resolver
 	gql           *api.GraphQLClient
 	rest          *api.RESTClient
-	params        *SearchParams
-	metadataCache *listMetadataCache
+	params        *search.Params
+	metadataCache *search.MetadataCache
 	initCmd       tea.Cmd
 }
 
@@ -828,7 +829,7 @@ func (m *tuiModel) startRefresh(showStatus bool) tea.Cmd {
 	return m.startRefreshWithPolicy(showStatus, nil)
 }
 
-func (m *tuiModel) startRefreshWithPolicy(showStatus bool, policy *listRefreshPolicy) tea.Cmd {
+func (m *tuiModel) startRefreshWithPolicy(showStatus bool, policy *search.RefreshPolicy) tea.Cmd {
 	m.refreshCancellable = false
 	m.refreshing = true
 	m.showRefreshStatus = showStatus
@@ -862,7 +863,7 @@ func (m *tuiModel) startHeadValidation(items []PRRowModel) tea.Cmd {
 	gql := m.gql
 	cache := m.metadataCache
 	return m.trackRead(func() tea.Msg {
-		changed, err := validateCachedHeads(gql, prs, cache)
+		changed, err := search.ValidateCachedHeads(gql, prs, cache)
 		return headValidationMsg{changed: changed, err: err, queryGen: queryGen}
 	})
 }
@@ -3092,7 +3093,7 @@ func (m tuiModel) toggleSort(col string) (tea.Model, tea.Cmd) {
 	// Mirror sort settings into config and persist the snapshot to state.
 	order := ""
 	if m.sortColumn != "" {
-		order = valueDesc
+		order = constant.ValueDesc
 		if m.sortAsc {
 			order = constant.ValueAsc
 		}
@@ -3114,10 +3115,10 @@ type refreshSnapshot struct {
 	gql      *api.GraphQLClient
 	resolver *author.Resolver
 	rest     *api.RESTClient
-	params   *SearchParams
+	params   *search.Params
 	width    int
-	cache    *listMetadataCache
-	policy   *listRefreshPolicy
+	cache    *search.MetadataCache
+	policy   *search.RefreshPolicy
 }
 
 func newRefreshSnapshot(m tuiModel) refreshSnapshot {
@@ -3138,17 +3139,17 @@ func newRefreshSnapshot(m tuiModel) refreshSnapshot {
 // fetchAndBuild runs the search, filter, enrich, and build pipeline.
 // It returns the built row models, or an error.
 func (r refreshSnapshot) fetchAndBuild() ([]PRRowModel, error) {
-	loader := listLoader{rest: r.rest, graphQL: func() (*api.GraphQLClient, error) {
+	loader := search.Loader{REST: r.rest, GraphQL: func() (*api.GraphQLClient, error) {
 		if r.gql == nil {
 			return nil, fmt.Errorf("GraphQL client unavailable")
 		}
 		return r.gql, nil
-	}, cache: r.cache, policy: r.policy, browse: true}
-	result, err := loader.load(r.cli, r.params)
+	}, Cache: r.cache, Policy: r.policy, Browse: true}
+	result, err := loader.Load(r.cli, r.params)
 	if err != nil {
 		return nil, err
 	}
-	return buildPRRowModels(result.prs, singleOwner(r.cli.Owner.Values), r.resolver), nil
+	return buildPRRowModels(result.PRs, singleOwner(r.cli.Owner.Values), r.resolver), nil
 }
 
 // run fetches and renders fresh results. The list-result disk cache is saved
@@ -3157,7 +3158,7 @@ func (r refreshSnapshot) fetchAndBuild() ([]PRRowModel, error) {
 func (r refreshSnapshot) run() refreshResultMsg {
 	// A resumed session can paint its cached view before resolving teams or topics.
 	if r.params == nil {
-		params, err := buildSearchQuery(r.cli, r.cfg)
+		params, err := search.BuildQuery(r.cli, r.cfg)
 		if err != nil {
 			return refreshResultMsg{err: err}
 		}
@@ -3256,7 +3257,7 @@ func cloneCSVFlagPtr(src *cli.CSVFlag) *cli.CSVFlag {
 	return &cloned
 }
 
-func cloneSearchParams(src *SearchParams) *SearchParams {
+func cloneSearchParams(src *search.Params) *search.Params {
 	if src == nil {
 		return nil
 	}
@@ -3541,16 +3542,16 @@ func defaultSortAsc(column string) bool {
 // membership because their navigation order is fixed when they open.
 func initialTUISnapshot(
 	cli *cli.CLI,
-	params *SearchParams,
+	params *search.Params,
 	saved *savedSession,
 ) ([]github.PullRequest, time.Time) {
 	if saved != nil {
-		return xslices.Map(saved.PRs, cachedPullRequest.pullRequest), saved.LastRefresh
+		return xslices.Map(saved.PRs, search.CachedPullRequest.PullRequest), saved.LastRefresh
 	}
 	if cli.Diff {
 		return nil, time.Time{}
 	}
-	prs, at, err := loadListResultSnapshot(cli, params, tuiListResultCacheMaxAge)
+	prs, at, err := search.LoadResultSnapshot(cli, params, search.TUIResultCacheMaxAge)
 	if err != nil {
 		clog.Debug().Err(err).Msg("list cache load failed")
 	}
@@ -3582,7 +3583,7 @@ func runTui(
 			saved = loadSession(root, cli.ResumeSession)
 		}
 	}
-	var params *SearchParams
+	var params *search.Params
 	if saved != nil {
 		saved.applySettings(cli, cfg)
 	} else {
@@ -3604,11 +3605,11 @@ func runTui(
 		items     []PRRowModel
 		header    string
 		colWidths []int
-		cache     *listMetadataCache
+		cache     *search.MetadataCache
 		err       error
 	}
 
-	buildInitialResult := func(prs []github.PullRequest, cache *listMetadataCache) fetchResult {
+	buildInitialResult := func(prs []github.PullRequest, cache *search.MetadataCache) fetchResult {
 		items := buildPRRowModels(prs, singleOwner(cli.Owner.Values), resolver)
 		initWidth := max(0, xterminal.Width(os.Stdout)-tuiListPrefixWidth(len(items)))
 		renderer := p.newTableRenderer(cli, tty, initWidth, table.WithShowIndex(false))
@@ -3618,7 +3619,7 @@ func runTui(
 		}
 	}
 
-	cache := newListMetadataCache()
+	cache := search.NewMetadataCache()
 	cachedPRs, cachedAt := initialTUISnapshot(cli, params, saved)
 	cachedOK := saved != nil || !cachedAt.IsZero()
 
@@ -3643,7 +3644,7 @@ func runTui(
 			if searchErr != nil {
 				return fetchResult{err: searchErr, cache: cache}
 			}
-			if saveErr := saveListResultCache(cli, params, prItems(items)); saveErr != nil {
+			if saveErr := search.SaveResultCache(cli, params, prItems(items)); saveErr != nil {
 				clog.Debug().Err(saveErr).Msg("list cache save failed")
 			}
 			initWidth := max(0, snapshot.width-tuiListPrefixWidth(len(items)))

@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 )
 
 // A stamp records what the list and event stream knew when a read started.
@@ -44,9 +45,9 @@ func (m tuiModel) reviewFresh(pr github.PullRequest, stamp reviewStamp) bool {
 func (m tuiModel) reviewReadFresh(key github.PRKey, fetchedAt time.Time) bool {
 	// Even a live stream can miss body edits, dismissed reviews and base changes.
 	if !m.streamFailed && m.eventStreams != nil && m.eventStreams.Listeners[key] != nil {
-		return time.Since(fetchedAt) < quietStatusInterval
+		return time.Since(fetchedAt) < search.QuietStatusInterval
 	}
-	return time.Since(fetchedAt) < visibleStatusInterval
+	return time.Since(fetchedAt) < search.VisibleStatusInterval
 }
 
 func (m *tuiModel) openCurrentDetail() tea.Cmd {

@@ -1,6 +1,9 @@
 package prtest
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 )
@@ -17,4 +20,13 @@ func PR(number int) github.PullRequest {
 		Repository:           github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
 		URL:                  "https://github.com/owner/repo/pull/1",
 	}
+}
+
+func Ready(number int) github.PullRequest {
+	pr := PR(number)
+	pr.NodeID = fmt.Sprintf("PR_%d", number)
+	pr.HeadSHA = fmt.Sprintf("head-%d", number)
+	pr.MergeStatus = github.MergeStatusReady
+	pr.StatusFetchedAt = time.Now().Add(-45 * time.Second)
+	return pr
 }

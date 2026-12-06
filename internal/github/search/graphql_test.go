@@ -1,4 +1,4 @@
-package main
+package search_test
 
 import (
 	"net/http"
@@ -9,13 +9,14 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
 // searchPRsGoldenQuery is the exact document executeSearchGraphQL sends. It is
 // pinned deliberately: adding per-node mergeability or check-suite fields here
 // makes a full page of search results expensive enough for GitHub to time the
-// query out, which is what hydrateListMetadata's chunked node queries exist to
+// query out, which is what HydrateMetadata's chunked node queries exist to
 // avoid.
 const searchPRsGoldenQuery = `query SearchPullRequests($query: String!, $first: Int!, $after: String) {
 				search(type: ISSUE, query: $query, first: $first, after: $after) {
@@ -47,20 +48,20 @@ const searchPRsGoldenQuery = `query SearchPullRequests($query: String!, $first: 
 			}`
 
 func TestGraphQLSearchQueryCarriesSort(t *testing.T) {
-	params := &SearchParams{
+	params := &search.Params{
 		Query: "is:pr archived:false",
 		Sort:  constant.ValueUpdated,
-		Order: valueDesc,
+		Order: constant.ValueDesc,
 	}
 
-	require.Equal(t, "is:pr archived:false sort:updated-desc", graphQLSearchQuery(params))
+	require.Equal(t, "is:pr archived:false sort:updated-desc", search.GraphQLSearchQuery(params))
 }
 
 func TestExecuteListSearchFallsBackWhenGraphQLIsEmpty(t *testing.T) {
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/graphql":
-			gqlReq := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+			gqlReq := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			require.Equal(t, "is:pr archived:false sort:updated-desc", gqlReq.Variables["query"])
 			return githubtest.JSONResponse(
 				req,
@@ -90,7 +91,7 @@ func TestExecuteListSearchFallsBackWhenGraphQLIsEmpty(t *testing.T) {
 			), nil
 		default:
 			t.Fatalf("unexpected request path: %s", req.URL.Path)
-			return nil, errUnexpectedGraphQLCall
+			return nil, githubtest.ErrUnexpectedGraphQLCall
 		}
 	})
 	rest, err := api.NewRESTClient(api.ClientOptions{
@@ -106,13 +107,13 @@ func TestExecuteListSearchFallsBackWhenGraphQLIsEmpty(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs, err := executeListSearch(
+	prs, err := search.ExecuteListSearch(
 		rest,
 		func() (*api.GraphQLClient, error) { return gql, nil },
-		&SearchParams{
+		&search.Params{
 			Query:      "is:pr archived:false",
 			Sort:       constant.ValueUpdated,
-			Order:      valueDesc,
+			Order:      constant.ValueDesc,
 			PerPage:    30,
 			TotalLimit: 30,
 		},
@@ -127,7 +128,7 @@ func TestExecuteListSearchFallsBackWhenGraphQLIsEmpty(t *testing.T) {
 }
 
 func TestToPullRequestGraphQLLeavesEnrichmentUnloaded(t *testing.T) {
-	node := graphQLSearchPRNode{
+	node := search.GraphQLSearchPRNode{
 		Author: &struct {
 			Login string `json:"login"`
 		}{Login: "alice"},
@@ -148,7 +149,7 @@ func TestToPullRequestGraphQLLeavesEnrichmentUnloaded(t *testing.T) {
 		Name string `json:"name"`
 	}{{Name: "enhancement"}}
 
-	pr := toPullRequestGraphQL(node)
+	pr := search.ToPullRequestGraphQL(node)
 
 	require.Equal(t, 42, pr.Number)
 	require.Equal(t, "Ship GraphQL", pr.Title)
@@ -172,7 +173,7 @@ func TestExecuteSearchGraphQLSendsPinnedQuery(t *testing.T) {
 		require.Equal(
 			t,
 			searchPRsGoldenQuery,
-			decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body)).Query,
+			githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body)).Query,
 		)
 		return githubtest.JSONResponse(
 			req,
@@ -187,7 +188,7 @@ func TestExecuteSearchGraphQLSendsPinnedQuery(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = executeSearchGraphQL(gql, &SearchParams{
+	_, err = search.ExecuteSearchGraphQL(gql, &search.Params{
 		Query:      "is:pr archived:false",
 		PerPage:    100,
 		TotalLimit: 100,

@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"context"
@@ -92,7 +92,7 @@ func authorSearchWindow(qualifier, sortField string, now time.Time) (searchWindo
 func fallbackAuthorSearch(
 	rest *api.RESTClient,
 	getGQL func() (*api.GraphQLClient, error),
-	params *SearchParams,
+	params *Params,
 	limit int,
 	original error,
 ) ([]github.PullRequest, error) {
@@ -102,20 +102,20 @@ func fallbackAuthorSearch(
 	var author string
 	var scope bool
 	var terms []string
-	for _, term := range params.queryTerms {
-		if term.grouped && term.key == cli.GroupAuthor {
-			m := literalAuthor.FindStringSubmatch(term.query)
+	for _, term := range params.QueryTerms {
+		if term.Grouped && term.Key == cli.GroupAuthor {
+			m := literalAuthor.FindStringSubmatch(term.Query)
 			if author != "" || m == nil {
 				return nil, original
 			}
 			author = m[1]
 			continue
 		}
-		if term.grouped && (term.key == cli.GroupRepo || term.key == cli.GroupOwner) &&
-			!strings.HasPrefix(term.query, "-") {
+		if term.Grouped && (term.Key == cli.GroupRepo || term.Key == cli.GroupOwner) &&
+			!strings.HasPrefix(term.Query, "-") {
 			scope = true
 		}
-		terms = append(terms, term.query)
+		terms = append(terms, term.Query)
 	}
 	if author == "" {
 		return nil, original
@@ -160,7 +160,7 @@ func fallbackAuthorSearch(
 		)
 	}
 	query := strings.Join(terms, " ")
-	if getGQL != nil && limit > 0 && limit <= maxPerPage {
+	if getGQL != nil && limit > 0 && limit <= constant.MaxPerPage {
 		gql, err := getGQL()
 		if err == nil {
 			var prs []github.PullRequest
@@ -248,7 +248,7 @@ func scanAuthorWindow(
 		"advanced_search": {"true"},
 		"sort":            {sort},
 		"order":           {order},
-		"per_page":        {strconv.Itoa(maxPerPage)},
+		"per_page":        {strconv.Itoa(constant.MaxPerPage)},
 	}
 	clog.Debug().Msg("Filtering date-bounded search results by author")
 	var matches []github.PullRequest
@@ -288,10 +288,10 @@ func scanAuthorWindow(
 		if resp.TotalCount > maxAuthorCandidates {
 			return nil, true, nil
 		}
-		if resp.TotalCount <= page*maxPerPage || len(resp.Items) < maxPerPage {
+		if resp.TotalCount <= page*constant.MaxPerPage || len(resp.Items) < constant.MaxPerPage {
 			break
 		}
-		lastPage = (resp.TotalCount + maxPerPage - 1) / maxPerPage
+		lastPage = (resp.TotalCount + constant.MaxPerPage - 1) / constant.MaxPerPage
 	}
 	return matches, false, nil
 }

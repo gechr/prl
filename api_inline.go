@@ -8,6 +8,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 )
 
 const (
@@ -18,7 +19,7 @@ const (
 )
 
 type threadCommentsPage struct {
-	PageInfo detailPageInfo
+	PageInfo search.DetailPageInfo
 	Nodes    []struct {
 		ViewerCanUpdate, ViewerCanDelete bool
 		FullDatabaseID                   json.Number
@@ -134,7 +135,7 @@ func (a *ActionRunner) fetchThreads(pr github.PullRequest) ([]diff.Thread, strin
 				PullRequest *struct {
 					HeadRefOID    string
 					ReviewThreads struct {
-						PageInfo detailPageInfo
+						PageInfo search.DetailPageInfo
 						Nodes    []reviewThreadNode
 					}
 				}
@@ -249,7 +250,7 @@ func (a *ActionRunner) setThreadResolution(id string, resolved bool) (reviewThre
 	return thread, err
 }
 
-func reviewPageCursor(info detailPageInfo, previous *string) (*string, error) {
+func reviewPageCursor(info search.DetailPageInfo, previous *string) (*string, error) {
 	if info.EndCursor == nil || *info.EndCursor == "" ||
 		(previous != nil && *previous == *info.EndCursor) {
 		return nil, fmt.Errorf("review pagination cursor did not advance")

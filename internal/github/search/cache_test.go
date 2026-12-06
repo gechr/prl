@@ -1,4 +1,4 @@
-package main
+package search_test
 
 import (
 	"encoding/json"
@@ -9,6 +9,7 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,9 +45,9 @@ func TestListResultCacheRoundTrip(t *testing.T) {
 		},
 	}
 
-	require.NoError(t, saveListResultCache(testCacheCLI(), testCacheParams(), prs))
+	require.NoError(t, search.SaveResultCache(testCacheCLI(), testCacheParams(), prs))
 
-	got, ok, err := loadListResultCache(testCacheCLI(), testCacheParams(), 0)
+	got, ok, err := search.LoadListResultCache(testCacheCLI(), testCacheParams(), 0)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, prs, got)
@@ -58,11 +59,11 @@ func TestListResultCacheIgnoresDifferentSearch(t *testing.T) {
 
 	cli := testCacheCLI()
 	params := testCacheParams()
-	require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
+	require.NoError(t, search.SaveResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
 
 	changed := *params
 	changed.Query += " repo:other/repo"
-	got, ok, err := loadListResultCache(cli, &changed, 0)
+	got, ok, err := search.LoadListResultCache(cli, &changed, 0)
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.Nil(t, got)
@@ -74,11 +75,11 @@ func TestListResultCacheKeyIncludesLocalFilters(t *testing.T) {
 
 	cli := testCacheCLI()
 	params := testCacheParams()
-	require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
+	require.NoError(t, search.SaveResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
 
 	changed := *cli
 	changed.CI = github.CIStatusFailure
-	got, ok, err := loadListResultCache(&changed, params, 0)
+	got, ok, err := search.LoadListResultCache(&changed, params, 0)
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.Nil(t, got)
@@ -90,12 +91,12 @@ func TestListResultCacheSeparatesTUIAndWatch(t *testing.T) {
 	cli := testCacheCLI()
 	cli.Interactive = true
 	params := testCacheParams()
-	require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
+	require.NoError(t, search.SaveResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
 	watch := *cli
 	watch.Interactive = false
 	watch.Watch = true
 
-	got, ok, err := loadListResultCache(&watch, params, 0)
+	got, ok, err := search.LoadListResultCache(&watch, params, 0)
 
 	require.NoError(t, err)
 	require.False(t, ok)
@@ -108,26 +109,26 @@ func TestListResultCacheIgnoresStaleResult(t *testing.T) {
 
 	cli := testCacheCLI()
 	params := testCacheParams()
-	require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
+	require.NoError(t, search.SaveResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
 
-	path, _, err := listResultCachePath(cli, params)
+	path, _, err := search.ListResultCachePath(cli, params)
 	require.NoError(t, err)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	var cache listResultCacheFile
+	var cache search.ListResultCacheFile
 	require.NoError(t, json.Unmarshal(data, &cache))
-	cache.SavedAt = time.Now().Add(-tuiListResultCacheMaxAge - time.Minute)
+	cache.SavedAt = time.Now().Add(-search.TUIResultCacheMaxAge - time.Minute)
 	data, err = json.Marshal(cache)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(path, data, listResultCacheFilePerm))
+	require.NoError(t, os.WriteFile(path, data, search.ResultCacheFilePerm))
 
-	got, ok, err := loadListResultCache(cli, params, tuiListResultCacheMaxAge)
+	got, ok, err := search.LoadListResultCache(cli, params, search.TUIResultCacheMaxAge)
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.Nil(t, got)
 
-	got, ok, err = loadListResultCache(cli, params, 0)
+	got, ok, err = search.LoadListResultCache(cli, params, 0)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Len(t, got, 1)
@@ -140,9 +141,9 @@ func TestListResultCacheAcceptsFreshResult(t *testing.T) {
 	cli := testCacheCLI()
 	params := testCacheParams()
 	prs := []github.PullRequest{{NodeID: "one"}}
-	require.NoError(t, saveListResultCache(cli, params, prs))
+	require.NoError(t, search.SaveResultCache(cli, params, prs))
 
-	got, ok, err := loadListResultCache(cli, params, tuiListResultCacheMaxAge)
+	got, ok, err := search.LoadListResultCache(cli, params, search.TUIResultCacheMaxAge)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, prs, got)
@@ -163,11 +164,11 @@ func testCacheCLI() *cli.CLI {
 	}
 }
 
-func testCacheParams() *SearchParams {
-	return &SearchParams{
+func testCacheParams() *search.Params {
+	return &search.Params{
 		Query:      "is:pr archived:false author:@me",
 		Sort:       constant.ValueUpdated,
-		Order:      valueDesc,
+		Order:      constant.ValueDesc,
 		PerPage:    30,
 		TotalLimit: 30,
 	}

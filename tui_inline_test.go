@@ -20,6 +20,7 @@ import (
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin/plugintest"
 	"github.com/stretchr/testify/require"
 )
@@ -1131,7 +1132,7 @@ func TestResolveInlineThread(t *testing.T) {
 	var resolved atomic.Bool
 	var fail atomic.Bool
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		g := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+		g := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		if strings.Contains(g.Query, "mutation SetThreadResolution") {
 			require.Equal(t, "thread-one", g.Variables["id"])
 			if fail.Load() {
@@ -1215,7 +1216,7 @@ func inlineDiffModel(
 			patch:       m.patch,
 			headSHA:     "revision-one",
 			base:        diffBase{Ref: "main", SHA: "base-one"},
-			patchDigest: hashString(m.diff),
+			patchDigest: search.HashString(m.diff),
 			fetchedAt:   time.Now(),
 		},
 	}

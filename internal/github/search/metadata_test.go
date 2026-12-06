@@ -1,4 +1,4 @@
-package main
+package search //nolint:testpackage // exercises unexported internals
 
 import (
 	"encoding/json"
@@ -216,7 +216,7 @@ func TestFilterByTimelineActorsLoaded(t *testing.T) {
 		},
 	}
 
-	actors := timelineActors{
+	actors := TimelineActors{
 		closed: map[string]string{
 			"pr-1": "alice",
 			"pr-2": "bob",
@@ -299,9 +299,9 @@ func TestHydrateListMetadataBatchesGraphQLRequests(t *testing.T) {
 		{NodeID: "PR_2", State: constant.ValueClosed},
 	}
 
-	actors, err := hydrateListMetadata(gql, prs, listMetadataRequest{
-		automerge:      true,
-		mergeStatus:    true,
+	actors, err := HydrateMetadata(gql, prs, MetadataRequest{
+		Automerge:      true,
+		MergeStatus:    true,
 		timelineClosed: true,
 		timelineMerged: true,
 	})
@@ -329,7 +329,7 @@ func TestHydrateListMetadataKeepsReviewDecisionOnConflicts(t *testing.T) {
 			http.StatusOK,
 			fmt.Sprintf(`{"data":{"mergeNodes":[
 				{"id":"PR_1","headRefOid":"sha-1","mergeStateStatus":%q,"reviewDecision":%q,"commits":{"nodes":[]}}
-			]}}`, valueMergeStateDirty, constant.ReviewChanges),
+			]}}`, constant.ValueMergeStateDirty, constant.ReviewChanges),
 		), nil
 	})
 
@@ -342,7 +342,7 @@ func TestHydrateListMetadataKeepsReviewDecisionOnConflicts(t *testing.T) {
 
 	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{MergeStatus: true})
 	require.NoError(t, err)
 
 	// A conflicted PR still has a review decision; reporting it as loaded but
@@ -378,7 +378,7 @@ func TestHydrateListMetadataMarksBehindBranches(t *testing.T) {
 		{NodeID: "PR_2", State: constant.ValueOpen, Behind: true},
 	}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{MergeStatus: true})
 	require.NoError(t, err)
 
 	require.True(t, prs[0].Behind)
@@ -401,7 +401,7 @@ func TestHydrateListMetadataKeepsPartialResponseData(t *testing.T) {
 					{"id":"PR_1","headRefOid":"sha-1","mergeStateStatus":%q,"reviewDecision":%q,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":%q},"checkSuites":{"totalCount":1,"nodes":[null]}}}]}}
 				]},
 				"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by personal access token","path":["mergeNodes",0,"commits","nodes",0,"commit","checkSuites","nodes",0]}]
-			}`, "BLOCKED", constant.ReviewApproved, valueCISuccess),
+			}`, "BLOCKED", constant.ReviewApproved, constant.ValueCISuccess),
 		), nil
 	})
 
@@ -414,7 +414,7 @@ func TestHydrateListMetadataKeepsPartialResponseData(t *testing.T) {
 
 	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{MergeStatus: true})
 	require.NoError(t, err)
 	require.True(t, prs[0].ReviewDecisionLoaded)
 	require.Equal(t, constant.ReviewApproved, prs[0].ReviewDecision)
@@ -442,7 +442,7 @@ func TestHydrateListMetadataRejectsNullOnlyNodes(t *testing.T) {
 
 	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{MergeStatus: true})
 	require.Error(t, err)
 	require.False(t, prs[0].ReviewDecisionLoaded)
 }
@@ -475,10 +475,10 @@ func TestHydrateListMetadataPropagatesErrorsOutsideCIRollup(t *testing.T) {
 
 	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
-	_, err = hydrateListMetadata(
+	_, err = HydrateMetadata(
 		gql,
 		prs,
-		listMetadataRequest{mergeStatus: true, timelineClosed: true},
+		MetadataRequest{MergeStatus: true, timelineClosed: true},
 	)
 	require.Error(t, err)
 }
@@ -501,7 +501,7 @@ func TestHydrateListMetadataFailsWhenResponseHasNoData(t *testing.T) {
 
 	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{MergeStatus: true})
 	require.Error(t, err)
 	require.False(t, prs[0].ReviewDecisionLoaded)
 }
@@ -511,7 +511,7 @@ func TestHydrateListMetadataHalvesChunkAfterGatewayTimeout(t *testing.T) {
 	var sizes []int
 
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		ids, _ := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body)).Variables["mergeIDs"].([]any)
+		ids, _ := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body)).Variables["mergeIDs"].([]any)
 
 		mu.Lock()
 		sizes = append(sizes, len(ids))
@@ -553,7 +553,7 @@ func TestHydrateListMetadataHalvesChunkAfterGatewayTimeout(t *testing.T) {
 		prs[i] = github.PullRequest{NodeID: fmt.Sprintf("PR_%d", i), State: constant.ValueOpen}
 	}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{MergeStatus: true})
 	require.NoError(t, err)
 
 	require.Greater(t, len(sizes), 1, "expected the failed batch to be retried in halves")
@@ -586,7 +586,7 @@ func TestHydrateListMetadataDoesNotRetryNonTimeoutFailures(t *testing.T) {
 		prs[i] = github.PullRequest{NodeID: fmt.Sprintf("PR_%d", i), State: constant.ValueOpen}
 	}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{MergeStatus: true})
 	require.Error(t, err)
 	require.Equal(t, 1, calls, "a refused request must not be retried in halves")
 }
@@ -602,7 +602,7 @@ func TestHydrateListMetadataChunksLargeResultSets(t *testing.T) {
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 
-		gqlReq := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+		gqlReq := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		ids, ok := gqlReq.Variables["mergeIDs"].([]any)
 		require.True(t, ok)
 
@@ -638,7 +638,7 @@ func TestHydrateListMetadataChunksLargeResultSets(t *testing.T) {
 		prs[i] = github.PullRequest{NodeID: fmt.Sprintf("PR_%d", i), State: constant.ValueOpen}
 	}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{MergeStatus: true})
 	require.NoError(t, err)
 
 	// Split into several queries, none larger than the chunk size, together
@@ -706,8 +706,8 @@ func TestHydrateListMetadataSkipsAutomergeFieldWhenNotRequested(t *testing.T) {
 		{NodeID: "PR_1", State: constant.ValueOpen},
 	}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{
-		mergeStatus: true,
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{
+		MergeStatus: true,
 	})
 	require.NoError(t, err)
 	require.Equal(t, github.MergeStatusReady, prs[0].MergeStatus)
@@ -762,8 +762,8 @@ func TestHydrateListMetadataLoadsViewerApproval(t *testing.T) {
 		{NodeID: "PR_2", State: constant.ValueOpen},
 	}
 
-	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{
-		viewerApproval: true,
+	_, err = HydrateMetadata(gql, prs, MetadataRequest{
+		ViewerApproval: true,
 	})
 	require.NoError(t, err)
 	require.True(t, prs[0].ViewerApprovalLoaded)
@@ -798,8 +798,8 @@ func TestHydrateListMetadataCachedReusesUnchangedPRMetadata(t *testing.T) {
 	require.NoError(t, err)
 
 	updatedAt := time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC)
-	req := listMetadataRequest{mergeStatus: true}
-	cache := newListMetadataCache()
+	req := MetadataRequest{MergeStatus: true}
+	cache := NewMetadataCache()
 
 	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen, UpdatedAt: updatedAt}}
 	_, err = hydrateListMetadataCached(gql, prs, req, cache)
@@ -821,10 +821,10 @@ func TestHydrateListMetadataCachedRefreshesCIOnUnchangedCommit(t *testing.T) {
 		ciState string
 		want    github.MergeStatus
 	}{
-		{valueCIFailure, github.MergeStatusCIFailed},
-		{valueCIPending, github.MergeStatusCIPending},
-		{valueCISuccess, github.MergeStatusReady},
-		{valueCIFailure, github.MergeStatusCIFailed},
+		{constant.ValueCIFailure, github.MergeStatusCIFailed},
+		{constant.ValueCIPending, github.MergeStatusCIPending},
+		{constant.ValueCISuccess, github.MergeStatusReady},
+		{constant.ValueCIFailure, github.MergeStatusCIFailed},
 	}
 	var calls int
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -849,9 +849,9 @@ func TestHydrateListMetadataCachedRefreshesCIOnUnchangedCommit(t *testing.T) {
 		HeadSHA:   "sha-1",
 		UpdatedAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
 	}
-	req := listMetadataRequest{mergeStatus: true}
-	cache := newListMetadataCache()
-	key, ok := listMetadataKey(pr)
+	req := MetadataRequest{MergeStatus: true}
+	cache := NewMetadataCache()
+	key, ok := MetadataKey(pr)
 	require.True(t, ok)
 
 	for i, state := range states {
@@ -869,9 +869,9 @@ func TestHydrateListMetadataCachedRefreshesCIOnUnchangedCommit(t *testing.T) {
 		require.Equal(t, state.want, prs[0].MergeStatus)
 
 		// A retry can change CI without changing either cache identity field.
-		entry := cache.entries[key]
+		entry := cache.Entries[key]
 		entry.mergeStatusFetchedAt = time.Now().Add(-listMetadataCacheMaxAge - time.Second)
-		cache.entries[key] = entry
+		cache.Entries[key] = entry
 	}
 }
 
@@ -888,42 +888,42 @@ func TestListMetadataCacheExpiresFieldsIndependently(t *testing.T) {
 		ViewerApproved:       true,
 		ViewerApprovalLoaded: true,
 	}
-	all := listMetadataRequest{mergeStatus: true, automerge: true, viewerApproval: true}
+	all := MetadataRequest{MergeStatus: true, Automerge: true, ViewerApproval: true}
 	for _, tt := range []struct {
 		name string
-		req  listMetadataRequest
+		req  MetadataRequest
 	}{
-		{"merge status", listMetadataRequest{mergeStatus: true}},
-		{"auto-merge", listMetadataRequest{automerge: true}},
-		{"viewer approval", listMetadataRequest{viewerApproval: true}},
+		{"merge status", MetadataRequest{MergeStatus: true}},
+		{"auto-merge", MetadataRequest{Automerge: true}},
+		{"viewer approval", MetadataRequest{ViewerApproval: true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cache := newListMetadataCache()
-			actors := newTimelineActors()
-			cache.store(pr, all, actors)
-			key, ok := listMetadataKey(pr)
+			cache := NewMetadataCache()
+			actors := NewTimelineActors()
+			cache.Store(pr, all, actors)
+			key, ok := MetadataKey(pr)
 			require.True(t, ok)
-			entry := cache.entries[key]
+			entry := cache.Entries[key]
 			expired := time.Now().Add(-listMetadataCacheMaxAge - time.Second)
 			entry.mergeStatusFetchedAt = expired
 			entry.automergeFetchedAt = expired
 			entry.viewerApprovalFetchedAt = expired
-			cache.entries[key] = entry
+			cache.Entries[key] = entry
 
 			// Refreshing one field must not extend the lifetime of the others.
-			cache.store(pr, tt.req, actors)
-			for _, req := range []listMetadataRequest{
-				{mergeStatus: true}, {automerge: true}, {viewerApproval: true},
+			cache.Store(pr, tt.req, actors)
+			for _, req := range []MetadataRequest{
+				{MergeStatus: true}, {Automerge: true}, {ViewerApproval: true},
 			} {
 				fresh := github.PullRequest{NodeID: pr.NodeID, State: pr.State, HeadSHA: pr.HeadSHA}
 				require.Equal(t, req == tt.req, cache.apply(&fresh, req, &actors))
 				if req == tt.req {
 					switch {
-					case req.mergeStatus:
+					case req.MergeStatus:
 						require.Equal(t, github.MergeStatusReady, fresh.MergeStatus)
-					case req.automerge:
+					case req.Automerge:
 						require.True(t, fresh.Automerge)
-					case req.viewerApproval:
+					case req.ViewerApproval:
 						require.True(t, fresh.ViewerApproved)
 					}
 				}
@@ -933,9 +933,9 @@ func TestListMetadataCacheExpiresFieldsIndependently(t *testing.T) {
 }
 
 func TestListMetadataCacheRejectsChangedHead(t *testing.T) {
-	cache := newListMetadataCache()
-	actors := newTimelineActors()
-	req := listMetadataRequest{mergeStatus: true}
+	cache := NewMetadataCache()
+	actors := NewTimelineActors()
+	req := MetadataRequest{MergeStatus: true}
 	pr := github.PullRequest{
 		NodeID:               "PR_1",
 		State:                constant.ValueOpen,
@@ -946,14 +946,14 @@ func TestListMetadataCacheRejectsChangedHead(t *testing.T) {
 	}
 	pr.ViewerApproved = true
 	pr.ViewerApprovalLoaded = true
-	cache.store(pr, listMetadataRequest{mergeStatus: true, viewerApproval: true}, actors)
+	cache.Store(pr, MetadataRequest{MergeStatus: true, ViewerApproval: true}, actors)
 	pr.HeadSHA = "sha-2"
 	require.False(t, cache.apply(&pr, req, &actors))
 
 	// Updating status for the new head must discard approval from the old one.
-	cache.store(pr, req, actors)
+	cache.Store(pr, req, actors)
 	require.True(t, cache.apply(&pr, req, &actors))
-	require.False(t, cache.apply(&pr, listMetadataRequest{viewerApproval: true}, &actors))
+	require.False(t, cache.apply(&pr, MetadataRequest{ViewerApproval: true}, &actors))
 }
 
 func TestHydrateListMetadataCachedRefetchesWhenPRUpdatedAtChanges(t *testing.T) {
@@ -987,8 +987,8 @@ func TestHydrateListMetadataCachedRefetchesWhenPRUpdatedAtChanges(t *testing.T) 
 	})
 	require.NoError(t, err)
 
-	req := listMetadataRequest{mergeStatus: true}
-	cache := newListMetadataCache()
+	req := MetadataRequest{MergeStatus: true}
+	cache := NewMetadataCache()
 
 	prs := []github.PullRequest{
 		{
@@ -1051,7 +1051,7 @@ func TestValidateCachedHeadsInvalidatesChangedEntries(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	cache := newListMetadataCache()
+	cache := NewMetadataCache()
 	pr := github.PullRequest{
 		NodeID:         "PR_1",
 		State:          constant.ValueOpen,
@@ -1060,9 +1060,9 @@ func TestValidateCachedHeadsInvalidatesChangedEntries(t *testing.T) {
 		MergeStatus:    github.MergeStatusReady,
 		ReviewDecision: constant.ReviewApproved,
 	}
-	cache.store(pr, listMetadataRequest{mergeStatus: true}, newTimelineActors())
+	cache.Store(pr, MetadataRequest{MergeStatus: true}, NewTimelineActors())
 
-	changed, err := validateCachedHeads(gql, []github.PullRequest{{
+	changed, err := ValidateCachedHeads(gql, []github.PullRequest{{
 		NodeID:    "PR_1",
 		State:     constant.ValueOpen,
 		UpdatedAt: pr.UpdatedAt,
@@ -1122,40 +1122,6 @@ func TestSortPRs(t *testing.T) {
 	)
 }
 
-func TestRenderRepos(t *testing.T) {
-	prs := []github.PullRequest{
-		{Repository: github.Repository{Name: "zulu"}},
-		{Repository: github.Repository{Name: "alpha"}},
-		{Repository: github.Repository{Name: "zulu"}},
-		{Repository: github.Repository{Name: "bravo"}},
-		{Repository: github.Repository{Name: "alpha"}},
-	}
-	got := renderRepos(prs)
-	require.Equal(t, `alpha
-bravo
-zulu`, got)
-}
-
-func TestRenderURLs(t *testing.T) {
-	prs := []github.PullRequest{
-		{URL: "https://github.com/owner/repo1/pull/1"},
-		{URL: "https://github.com/owner/repo2/pull/2"},
-	}
-	got := renderURLs(prs)
-	want := `https://github.com/owner/repo1/pull/1
-https://github.com/owner/repo2/pull/2`
-	require.Equal(t, want, got)
-}
-
-func TestRenderBullets(t *testing.T) {
-	prs := []github.PullRequest{
-		{URL: "https://github.com/owner/repo1/pull/1"},
-	}
-	got := renderBullets(prs)
-	want := "* https://github.com/owner/repo1/pull/1"
-	require.Equal(t, want, got)
-}
-
 func TestResolveMergeStatus(t *testing.T) {
 	approved := constant.ReviewApproved
 	changes := constant.ReviewChanges
@@ -1167,34 +1133,34 @@ func TestResolveMergeStatus(t *testing.T) {
 		mergeStateStatus string
 		want             github.MergeStatus
 	}{
-		{"ci failed", valueCIFailure, &approved, "", github.MergeStatusCIFailed},
+		{"ci failed", constant.ValueCIFailure, &approved, "", github.MergeStatusCIFailed},
 		{
 			"clean with failed CI",
-			valueCIError,
+			constant.ValueCIError,
 			&approved,
 			valueMergeStateClean,
 			github.MergeStatusCIFailed,
 		},
 		{"ci startup failure", valueCIStartupFailed, &approved, "", github.MergeStatusCIError},
-		{"ci pending", valueCIPending, &approved, "", github.MergeStatusCIPending},
-		{"ci success + approved", valueCISuccess, &approved, "", github.MergeStatusReady},
+		{"ci pending", constant.ValueCIPending, &approved, "", github.MergeStatusCIPending},
+		{"ci success + approved", constant.ValueCISuccess, &approved, "", github.MergeStatusReady},
 		{
 			"behind + ci success + approved",
-			valueCISuccess,
+			constant.ValueCISuccess,
 			&approved,
 			valueMergeStateBehind,
 			github.MergeStatusBehind,
 		},
 		{
 			"behind + ci failed",
-			valueCIFailure,
+			constant.ValueCIFailure,
 			&approved,
 			valueMergeStateBehind,
 			github.MergeStatusCIFailed,
 		},
 		{
 			"behind + ci success + no approval",
-			valueCISuccess,
+			constant.ValueCISuccess,
 			nil,
 			valueMergeStateBehind,
 			github.MergeStatusBlocked,
@@ -1202,7 +1168,7 @@ func TestResolveMergeStatus(t *testing.T) {
 		// CODEOWNERS-only repos: required_reviewers=0 leaves reviewDecision empty but mergeStateStatus=CLEAN
 		{
 			"clean + ci success + empty reviewDecision",
-			valueCISuccess,
+			constant.ValueCISuccess,
 			nil,
 			valueMergeStateClean,
 			github.MergeStatusReady,
@@ -1217,7 +1183,7 @@ func TestResolveMergeStatus(t *testing.T) {
 		},
 		{
 			"ci success + no approval + not clean",
-			valueCISuccess,
+			constant.ValueCISuccess,
 			nil,
 			"",
 			github.MergeStatusBlocked,
@@ -1226,97 +1192,97 @@ func TestResolveMergeStatus(t *testing.T) {
 		// asked for changes.
 		{
 			"clean + changes requested",
-			valueCISuccess,
+			constant.ValueCISuccess,
 			&changes,
 			valueMergeStateClean,
 			github.MergeStatusBlocked,
 		},
 		{
 			"ci success + changes requested + not clean",
-			valueCISuccess,
+			constant.ValueCISuccess,
 			&changes,
 			"",
 			github.MergeStatusBlocked,
 		},
 		{
 			"ci success + no approval + dirty",
-			valueCISuccess,
+			constant.ValueCISuccess,
 			nil,
-			valueMergeStateDirty,
+			constant.ValueMergeStateDirty,
 			github.MergeStatusBlocked,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := resolveMergeStatus(tt.ciState, tt.reviewDecision, tt.mergeStateStatus)
+			got := ResolveMergeStatus(tt.ciState, tt.reviewDecision, tt.mergeStateStatus)
 			require.Equal(t, tt.want, got)
 		})
 	}
 }
 
 func TestCommitCIStateCombinesSuitesAndRollup(t *testing.T) {
-	pass := testCheckSuite(new(valueCISuccess), 1)
-	fail := testCheckSuite(new(valueCIFailure), 1)
+	pass := testCheckSuite(new(constant.ValueCISuccess), 1)
+	fail := testCheckSuite(new(constant.ValueCIFailure), 1)
 	pending := testCheckSuite(nil, 1)
-	phantom := testCheckSuite(new(valueCIFailure), 0)
+	phantom := testCheckSuite(new(constant.ValueCIFailure), 0)
 	startup := testCheckSuite(new(valueCIStartupFailed), 0)
 	for _, tc := range []struct {
 		name, rollup, want string
 		contexts           int
 		suites             []*listCheckSuite
 	}{
-		{"failed legacy status", valueCIFailure, valueCIFailure, 2, []*listCheckSuite{pass}},
-		{"pending legacy status", valueCIPending, valueCIPending, 2, []*listCheckSuite{pass}},
-		{"failed suite after pending suite", valueCIPending, valueCIFailure, 2, []*listCheckSuite{pending, fail}},
-		{"workflow startup failure", valueCISuccess, valueCIStartupFailed, 1, []*listCheckSuite{startup, pass}},
-		{"phantom suites", valueCISuccess, "", 0, []*listCheckSuite{phantom}},
-		{"legacy with phantom suites", valueCIFailure, valueCIFailure, 1, []*listCheckSuite{phantom}},
+		{"failed legacy status", constant.ValueCIFailure, constant.ValueCIFailure, 2, []*listCheckSuite{pass}},
+		{"pending legacy status", constant.ValueCIPending, constant.ValueCIPending, 2, []*listCheckSuite{pass}},
+		{"failed suite after pending suite", constant.ValueCIPending, constant.ValueCIFailure, 2, []*listCheckSuite{pending, fail}},
+		{"workflow startup failure", constant.ValueCISuccess, valueCIStartupFailed, 1, []*listCheckSuite{startup, pass}},
+		{"phantom suites", constant.ValueCISuccess, "", 0, []*listCheckSuite{phantom}},
+		{"legacy with phantom suites", constant.ValueCIFailure, constant.ValueCIFailure, 1, []*listCheckSuite{phantom}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			commit := checkStatusCommit{
+			commit := CheckStatusCommit{
 				CheckSuites:       listCheckSuites{TotalCount: len(tc.suites), Nodes: tc.suites},
 				StatusCheckRollup: &commitStatusRollup{State: tc.rollup},
 			}
 			commit.StatusCheckRollup.Contexts.TotalCount = tc.contexts
-			require.Equal(t, tc.want, commit.ciState())
+			require.Equal(t, tc.want, commit.CIState())
 		})
 	}
 }
 
 func TestHiddenSuitesWithoutRollupUseMergeState(t *testing.T) {
-	commit := checkStatusCommit{CheckSuites: listCheckSuites{
+	commit := CheckStatusCommit{CheckSuites: listCheckSuites{
 		TotalCount: 1,
 		Nodes:      []*listCheckSuite{nil},
 	}}
-	state := commit.ciState()
+	state := commit.CIState()
 	require.Empty(t, state)
 	require.Equal(
 		t,
 		github.MergeStatusReady,
-		resolveMergeStatus(state, new(constant.ReviewApproved), valueMergeStateClean),
+		ResolveMergeStatus(state, new(constant.ReviewApproved), valueMergeStateClean),
 	)
 }
 
 func TestCommitCIStateUsesRollupForIncompleteSuites(t *testing.T) {
 	passes := make([]*listCheckSuite, 50)
 	for i := range passes {
-		passes[i] = testCheckSuite(new(valueCISuccess), 1)
+		passes[i] = testCheckSuite(new(constant.ValueCISuccess), 1)
 	}
 	for _, tc := range []struct {
 		name   string
 		suites listCheckSuites
 		want   string
 	}{
-		{"hidden and empty", listCheckSuites{TotalCount: 2, Nodes: []*listCheckSuite{nil, testCheckSuite(nil, 0)}}, valueCISuccess},
-		{"capped page", listCheckSuites{TotalCount: 60, Nodes: passes}, valueCIPending},
-		{"observed pending", listCheckSuites{TotalCount: 2, Nodes: []*listCheckSuite{testCheckSuite(nil, 1)}}, valueCIPending},
+		{"hidden and empty", listCheckSuites{TotalCount: 2, Nodes: []*listCheckSuite{nil, testCheckSuite(nil, 0)}}, constant.ValueCISuccess},
+		{"capped page", listCheckSuites{TotalCount: 60, Nodes: passes}, constant.ValueCIPending},
+		{"observed pending", listCheckSuites{TotalCount: 2, Nodes: []*listCheckSuite{testCheckSuite(nil, 1)}}, constant.ValueCIPending},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rollup := &commitStatusRollup{State: valueCISuccess}
+			rollup := &commitStatusRollup{State: constant.ValueCISuccess}
 			rollup.Contexts.TotalCount = 3
-			commit := checkStatusCommit{CheckSuites: tc.suites, StatusCheckRollup: rollup}
-			require.Equal(t, tc.want, commit.ciState())
+			commit := CheckStatusCommit{CheckSuites: tc.suites, StatusCheckRollup: rollup}
+			require.Equal(t, tc.want, commit.CIState())
 		})
 	}
 }
@@ -1325,7 +1291,7 @@ func TestCheckSuitesCIStateIgnoresPhantomSuites(t *testing.T) {
 	suites := listCheckSuites{
 		TotalCount: 2,
 		Nodes: []*listCheckSuite{
-			testCheckSuite(new(valueCIFailure), 0),
+			testCheckSuite(new(constant.ValueCIFailure), 0),
 			testCheckSuite(nil, 0),
 		},
 	}
@@ -1340,7 +1306,7 @@ func TestCheckSuitesCIStateReportsStartupFailuresWithoutRuns(t *testing.T) {
 		TotalCount: 2,
 		Nodes: []*listCheckSuite{
 			testCheckSuite(new(valueCIStartupFailed), 0),
-			testCheckSuite(new(valueCISuccess), 1),
+			testCheckSuite(new(constant.ValueCISuccess), 1),
 		},
 	}
 
@@ -1354,35 +1320,35 @@ func TestCheckSuitesCIStatePrefersFailureOverStartupFailure(t *testing.T) {
 		TotalCount: 2,
 		Nodes: []*listCheckSuite{
 			testCheckSuite(new(valueCIStartupFailed), 0),
-			testCheckSuite(new(valueCIFailure), 1),
+			testCheckSuite(new(constant.ValueCIFailure), 1),
 		},
 	}
 
 	got, ok := checkSuitesCIState(suites, nil)
 	require.True(t, ok)
-	require.Equal(t, valueCIFailure, got)
+	require.Equal(t, constant.ValueCIFailure, got)
 }
 
 func TestCheckSuitesCIStateDegradesTruncatedPassToPending(t *testing.T) {
 	suites := listCheckSuites{
 		TotalCount: 2,
-		Nodes:      []*listCheckSuite{testCheckSuite(new(valueCISuccess), 1)},
+		Nodes:      []*listCheckSuite{testCheckSuite(new(constant.ValueCISuccess), 1)},
 	}
 
 	got, ok := checkSuitesCIState(suites, nil)
 	require.True(t, ok)
-	require.Equal(t, valueCIPending, got)
+	require.Equal(t, constant.ValueCIPending, got)
 }
 
 func TestCheckSuitesCIStatePassesWhenAllVisibleSuitesPass(t *testing.T) {
 	suites := listCheckSuites{
 		TotalCount: 1,
-		Nodes:      []*listCheckSuite{testCheckSuite(new(valueCISuccess), 1)},
+		Nodes:      []*listCheckSuite{testCheckSuite(new(constant.ValueCISuccess), 1)},
 	}
 
 	got, ok := checkSuitesCIState(suites, nil)
 	require.True(t, ok)
-	require.Equal(t, valueCISuccess, got)
+	require.Equal(t, constant.ValueCISuccess, got)
 }
 
 func viewerReviewNode(id, login, state string) listViewerReviewNode {

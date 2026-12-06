@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"fmt"
@@ -12,8 +12,8 @@ import (
 	"github.com/gechr/prl/internal/github/event"
 )
 
-// eventPRs copies just the rows that can be updated by this batch.
-func eventPRs(previous []github.PullRequest, changed event.Changes) []github.PullRequest {
+// EventPRs copies just the rows that can be updated by this batch.
+func EventPRs(previous []github.PullRequest, changed event.Changes) []github.PullRequest {
 	var prs []github.PullRequest
 	for _, pr := range previous {
 		if _, ok := changed[github.MakePRKey(pr)]; ok && pr.NodeID != "" {
@@ -23,11 +23,11 @@ func eventPRs(previous []github.PullRequest, changed event.Changes) []github.Pul
 	return prs
 }
 
-func refreshEventFields(
+func RefreshEventFields(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
 	events event.Changes,
-	req listMetadataRequest,
+	req MetadataRequest,
 ) error {
 	_, err := hydrateListMetadataChunk(gql, prs, req, events)
 	return err
@@ -69,34 +69,34 @@ func applyEventState(prs []github.PullRequest, nodes []listMergeStatusNode) erro
 	return nil
 }
 
-func refreshWatchEvents(
+func RefreshWatchEvents(
 	gql *api.GraphQLClient,
 	cli *cli.CLI,
-	params *SearchParams,
+	params *Params,
 	previous []github.PullRequest,
 	changed event.Changes,
-	cache *listMetadataCache,
+	cache *MetadataCache,
 ) ([]github.PullRequest, error) {
-	updates := eventPRs(previous, changed)
-	req := listMetadataRequest{
-		automerge:      true,
-		mergeStatus:    needsListMergeStatus(cli),
-		viewerApproval: cli.ReviewSelfRequired(),
+	updates := EventPRs(previous, changed)
+	req := MetadataRequest{
+		Automerge:      true,
+		MergeStatus:    NeedsMergeStatus(cli),
+		ViewerApproval: cli.ReviewSelfRequired(),
 	}
-	if err := refreshEventFields(gql, updates, changed, req); err != nil {
+	if err := RefreshEventFields(gql, updates, changed, req); err != nil {
 		return nil, err
 	}
 	byKey := make(map[github.PRKey]github.PullRequest, len(updates))
 	for _, pr := range updates {
 		key := github.MakePRKey(pr)
-		if cli.Quick && !req.mergeStatus && pr.State == constant.ValueOpen {
+		if cli.Quick && !req.MergeStatus && pr.State == constant.ValueOpen {
 			pr.MergeStatus = github.MergeStatusBlocked
 		}
 		byKey[key] = pr
-		cache.store(pr, listMetadataRequest{
-			automerge: true, mergeStatus: req.mergeStatus,
-			viewerApproval: req.viewerApproval && changed[key]&event.ScopeReviews != 0,
-		}, newTimelineActors())
+		cache.Store(pr, MetadataRequest{
+			Automerge: true, MergeStatus: req.MergeStatus,
+			ViewerApproval: req.ViewerApproval && changed[key]&event.ScopeReviews != 0,
+		}, NewTimelineActors())
 	}
 
 	prs := make([]github.PullRequest, 0, len(previous))
@@ -114,7 +114,7 @@ func refreshWatchEvents(
 
 // The full search reconciles server-only qualifiers. Direct references skip
 // search qualifiers, just as they do on a full refresh.
-func watchEventMatches(cli *cli.CLI, params *SearchParams, pr github.PullRequest) bool {
+func watchEventMatches(cli *cli.CLI, params *Params, pr github.PullRequest) bool {
 	state := cli.PRState()
 	if state == github.StateReady && pr.MergeStatus != github.MergeStatusReady ||
 		!cli.CIFilter().Matches(pr) ||

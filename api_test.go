@@ -26,15 +26,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var errUnexpectedGraphQLCall = errors.New("unexpected GraphQL call")
-
-// graphQLRequest is the JSON envelope go-gh serializes each GraphQL request
-// into: the operation document plus its variables.
-type graphQLRequest struct {
-	Query     string         `json:"query"`
-	Variables map[string]any `json:"variables"`
-}
-
 // fakeBranchAPI serves PR close, branch-user GraphQL and ref delete requests,
 // recording each as "METHOD escaped-path" (GraphQL adds the queried ref).
 type fakeBranchAPI struct {
@@ -127,7 +118,7 @@ func TestMergeOrAutomergeBlockedStillTriesDirectMergeFirst(t *testing.T) {
 				), nil
 			default:
 				t.Fatalf("unexpected GraphQL call: %s", body)
-				return nil, errUnexpectedGraphQLCall
+				return nil, githubtest.ErrUnexpectedGraphQLCall
 			}
 		case "/repos/owner/repo/pulls/42/merge":
 			restCalls.Add(1)
@@ -184,7 +175,7 @@ func TestMergeOrAutomergeReadyStillPrefersDirectMerge(t *testing.T) {
 			return githubtest.JSONResponse(req, http.StatusOK, `{"merged":true}`), nil
 		case "/graphql":
 			t.Fatalf("unexpected GraphQL call for ready PR: %s", githubtest.ReadBody(t, req.Body))
-			return nil, errUnexpectedGraphQLCall
+			return nil, githubtest.ErrUnexpectedGraphQLCall
 		default:
 			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
@@ -239,7 +230,7 @@ func TestMergeOrAutomergeBlockedFallsBackToAutoMergeWhenQueueUnavailable(t *test
 				), nil
 			default:
 				t.Fatalf("unexpected GraphQL call: %s", body)
-				return nil, errUnexpectedGraphQLCall
+				return nil, githubtest.ErrUnexpectedGraphQLCall
 			}
 		case "/repos/owner/repo/pulls/42/merge":
 			return githubtest.JSONResponse(
@@ -305,7 +296,7 @@ func TestMergeOrAutomergeQueueTakesPriorityOverAutomerge(t *testing.T) {
 				), nil
 			default:
 				t.Fatalf("unexpected GraphQL call: %s", body)
-				return nil, errUnexpectedGraphQLCall
+				return nil, githubtest.ErrUnexpectedGraphQLCall
 			}
 		case "/repos/owner/repo/pulls/42/merge":
 			mergeCalls.Add(1)
@@ -369,7 +360,7 @@ func TestMergeOrAutomergeIgnoresMissingMergeQueueInFinalError(t *testing.T) {
 				), nil
 			default:
 				t.Fatalf("unexpected GraphQL call: %s", body)
-				return nil, errUnexpectedGraphQLCall
+				return nil, githubtest.ErrUnexpectedGraphQLCall
 			}
 		case "/repos/owner/repo/pulls/42/merge":
 			return githubtest.JSONResponse(
@@ -440,7 +431,7 @@ func TestAutomergeMutationsUseCurrentGitHubFieldNames(t *testing.T) {
 			), nil
 		default:
 			t.Fatalf("unexpected GraphQL call: %s", body)
-			return nil, errUnexpectedGraphQLCall
+			return nil, githubtest.ErrUnexpectedGraphQLCall
 		}
 	})
 
@@ -477,7 +468,7 @@ func TestExecuteBulkUnsubscribeResolvesCurrentLoginOnce(t *testing.T) {
 			userCalls.Add(1)
 			return githubtest.JSONResponse(req, http.StatusOK, `{"login":"me"}`), nil
 		case "/graphql":
-			gqlReq := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+			gqlReq := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			require.Equal(t, "mutation Unsubscribe", gqlReq.Query[:len("mutation Unsubscribe")])
 			require.Contains(t, []string{"PR_1", "PR_2"}, gqlReq.Variables["id"])
 			return githubtest.JSONResponse(
@@ -577,7 +568,7 @@ func TestExecuteForceMergeBatchesCheckPolling(t *testing.T) {
 			), nil
 		default:
 			t.Fatalf("unexpected GraphQL request: %s", body)
-			return nil, errUnexpectedGraphQLCall
+			return nil, githubtest.ErrUnexpectedGraphQLCall
 		}
 	})
 
@@ -618,7 +609,7 @@ func TestExecuteForceMergeBatchesCheckPolling(t *testing.T) {
 
 	select {
 	case body := <-checksStarted:
-		gqlReq := decodeGraphQLBody(t, body)
+		gqlReq := githubtest.DecodeGraphQLBody(t, body)
 		require.ElementsMatch(t, []any{"PR_1", "PR_2"}, gqlReq.Variables["ids"])
 	case <-time.After(10 * time.Second):
 		t.Fatal("batched force-merge check poll did not start")
@@ -686,7 +677,7 @@ func TestFetchPRDetailUsesSingleGraphQLPageWhenItFits(t *testing.T) {
 		switch req.URL.Path {
 		case "/graphql":
 			gqlCalls.Add(1)
-			gqlReq := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+			gqlReq := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			require.Equal(t, "query PRDetailPage", gqlReq.Query[:len("query PRDetailPage")])
 			require.Equal(t, "PR_node", gqlReq.Variables["id"])
 			return githubtest.JSONResponse(
@@ -786,7 +777,7 @@ func TestFetchPRDetailPaginatesFilesWhenNeeded(t *testing.T) {
 				}}}`,
 			), nil
 		case strings.Contains(body, "query PRDetailFiles"):
-			require.Equal(t, "files-2", decodeGraphQLBody(t, body).Variables["after"])
+			require.Equal(t, "files-2", githubtest.DecodeGraphQLBody(t, body).Variables["after"])
 			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
@@ -796,7 +787,7 @@ func TestFetchPRDetailPaginatesFilesWhenNeeded(t *testing.T) {
 			), nil
 		default:
 			t.Fatalf("unexpected GraphQL request: %s", body)
-			return nil, errUnexpectedGraphQLCall
+			return nil, githubtest.ErrUnexpectedGraphQLCall
 		}
 	})
 
@@ -912,7 +903,7 @@ func TestApprovePRSkipsWhenViewerKnownApproved(t *testing.T) {
 	var posts atomic.Int32
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected request: %s", req.URL.Path)
-		return nil, errUnexpectedGraphQLCall
+		return nil, githubtest.ErrUnexpectedGraphQLCall
 	})
 	opts := api.ClientOptions{AuthToken: "test", Host: "github.com", Transport: transport}
 	rest, err := api.NewRESTClient(opts)
@@ -960,7 +951,7 @@ func TestApprovePRPostsWhenOnlyOthersApproved(t *testing.T) {
 func TestApprovePRFallsBackToAggregateWhenViewerUnknown(t *testing.T) {
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected request: %s", req.URL.Path)
-		return nil, errUnexpectedGraphQLCall
+		return nil, githubtest.ErrUnexpectedGraphQLCall
 	})
 	rest, err := api.NewRESTClient(
 		api.ClientOptions{AuthToken: "test", Host: "github.com", Transport: transport},
@@ -1148,17 +1139,6 @@ func TestClosePRKeepsBranchWithoutDeleteFlag(t *testing.T) {
 	require.Equal(t, []string{"PATCH /repos/owner/repo/pulls/7"}, fake.requests())
 }
 
-// decodeGraphQLBody parses a serialized GraphQL POST body so tests can assert
-// exact equality on the operation and its variables rather than matching
-// substrings of the whitespace-formatted query document.
-func decodeGraphQLBody(t *testing.T, body string) graphQLRequest {
-	t.Helper()
-
-	var req graphQLRequest
-	require.NoError(t, json.Unmarshal([]byte(body), &req))
-	return req
-}
-
 // approveTestRunner returns an ActionRunner whose GraphQL viewer-review query
 // reports viewerApproved, and counts approval POSTs.
 func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *ActionRunner {
@@ -1173,7 +1153,7 @@ func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *
 			body := githubtest.ReadBody(t, req.Body)
 			if !strings.Contains(body, "viewerReviewNodes") {
 				t.Fatalf("unexpected GraphQL call: %s", body)
-				return nil, errUnexpectedGraphQLCall
+				return nil, githubtest.ErrUnexpectedGraphQLCall
 			}
 			return githubtest.JSONResponse(
 				req,

@@ -1,7 +1,6 @@
-package main
+package search
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,7 +17,6 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/event"
-	xslices "github.com/gechr/x/slices"
 )
 
 const listMetadataCacheMaxAge = 30 * time.Second
@@ -29,19 +27,19 @@ const listMetadataCacheMaxAge = 30 * time.Second
 // what hydrateListMetadataChunk's halving retry is for.
 const hydrateChunkSize = 15
 
-type timelineActors struct {
+type TimelineActors struct {
 	closed map[string]string
 	merged map[string]string
 }
 
-func newTimelineActors() timelineActors {
-	return timelineActors{
+func NewTimelineActors() TimelineActors {
+	return TimelineActors{
 		closed: map[string]string{},
 		merged: map[string]string{},
 	}
 }
 
-type listMetadataCacheKey struct {
+type MetadataCacheKey struct {
 	nodeID    string
 	updatedAt time.Time
 }
@@ -57,7 +55,7 @@ type listMetadataCacheEntry struct {
 	automergeFetchedAt      time.Time
 	reviewDecision          string
 	reviewLoaded            bool
-	viewerApproved          bool
+	ViewerApproved          bool `json:"-"`
 	viewerIsAuthor          bool
 	viewerApprovalLoaded    bool
 	viewerApprovalFetchedAt time.Time
@@ -67,28 +65,28 @@ type listMetadataCacheEntry struct {
 	mergedActorLoaded       bool
 }
 
-type listMetadataCache struct {
+type MetadataCache struct {
 	mu      sync.Mutex
-	entries map[listMetadataCacheKey]listMetadataCacheEntry
+	Entries map[MetadataCacheKey]listMetadataCacheEntry `json:"-"`
 }
 
-func newListMetadataCache() *listMetadataCache {
-	return &listMetadataCache{entries: make(map[listMetadataCacheKey]listMetadataCacheEntry)}
+func NewMetadataCache() *MetadataCache {
+	return &MetadataCache{Entries: make(map[MetadataCacheKey]listMetadataCacheEntry)}
 }
 
-func (c *listMetadataCache) apply(
+func (c *MetadataCache) apply(
 	pr *github.PullRequest,
-	req listMetadataRequest,
-	actors *timelineActors,
+	req MetadataRequest,
+	actors *TimelineActors,
 ) bool {
 	return c.applyWithPolicy(pr, req, actors, nil)
 }
 
-func (c *listMetadataCache) applyWithPolicy(
+func (c *MetadataCache) applyWithPolicy(
 	pr *github.PullRequest,
-	req listMetadataRequest,
-	actors *timelineActors,
-	policy *listRefreshPolicy,
+	req MetadataRequest,
+	actors *TimelineActors,
+	policy *RefreshPolicy,
 ) bool {
 	if c == nil || pr == nil {
 		return false
@@ -97,11 +95,11 @@ func (c *listMetadataCache) applyWithPolicy(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	key, ok := listMetadataKey(*pr)
+	key, ok := MetadataKey(*pr)
 	if !ok {
 		return false
 	}
-	entry, ok := c.entries[key]
+	entry, ok := c.Entries[key]
 	if !ok {
 		return false
 	}
@@ -111,7 +109,7 @@ func (c *listMetadataCache) applyWithPolicy(
 
 	now, maxAge := time.Now(), listMetadataCacheMaxAge
 	if policy != nil {
-		now, maxAge = policy.now, policy.maxAge(*pr, entry.mergeStatus)
+		now, maxAge = policy.Now, policy.MaxAge(*pr, entry.mergeStatus)
 	}
 
 	if req.timelineClosed {
@@ -126,7 +124,7 @@ func (c *listMetadataCache) applyWithPolicy(
 		}
 		actors.merged[pr.NodeID] = entry.mergedActor
 	}
-	if req.mergeStatus && pr.State == constant.ValueOpen {
+	if req.MergeStatus && pr.State == constant.ValueOpen {
 		if !entry.mergeStatusLoaded || !entry.reviewLoaded ||
 			now.Sub(entry.mergeStatusFetchedAt) >= maxAge {
 			// CI can change without updating the PR timestamp or head SHA.
@@ -138,7 +136,7 @@ func (c *listMetadataCache) applyWithPolicy(
 		pr.Behind = entry.behind
 		pr.ReviewDecision = entry.reviewDecision
 		pr.ReviewDecisionLoaded = true
-		if req.automerge {
+		if req.Automerge {
 			if !entry.automergeLoaded ||
 				now.Sub(entry.automergeFetchedAt) >= maxAge {
 				return false
@@ -147,16 +145,16 @@ func (c *listMetadataCache) applyWithPolicy(
 			pr.AutomergeLoaded = true
 		}
 	}
-	if req.viewerApproval {
+	if req.ViewerApproval {
 		if !entry.viewerApprovalLoaded ||
 			now.Sub(entry.viewerApprovalFetchedAt) >= maxAge {
 			return false
 		}
-		pr.ViewerApproved = entry.viewerApproved
+		pr.ViewerApproved = entry.ViewerApproved
 		pr.ViewerIsAuthor = entry.viewerIsAuthor
 		pr.ViewerApprovalLoaded = true
 	}
-	if req.automerge && (!req.mergeStatus || pr.State != constant.ValueOpen) {
+	if req.Automerge && (!req.MergeStatus || pr.State != constant.ValueOpen) {
 		if !entry.automergeLoaded ||
 			now.Sub(entry.automergeFetchedAt) >= maxAge {
 			return false
@@ -167,7 +165,7 @@ func (c *listMetadataCache) applyWithPolicy(
 	return true
 }
 
-func (c *listMetadataCache) pendingHeadChecks(prs []github.PullRequest) []string {
+func (c *MetadataCache) pendingHeadChecks(prs []github.PullRequest) []string {
 	if c == nil || len(prs) == 0 {
 		return nil
 	}
@@ -180,11 +178,11 @@ func (c *listMetadataCache) pendingHeadChecks(prs []github.PullRequest) []string
 		if pr.State != constant.ValueOpen || pr.NodeID == "" || pr.HeadValidated {
 			continue
 		}
-		key, ok := listMetadataKey(pr)
+		key, ok := MetadataKey(pr)
 		if !ok {
 			continue
 		}
-		entry, ok := c.entries[key]
+		entry, ok := c.Entries[key]
 		if !ok || entry.headSHA == "" {
 			continue
 		}
@@ -193,7 +191,7 @@ func (c *listMetadataCache) pendingHeadChecks(prs []github.PullRequest) []string
 	return ids
 }
 
-func (c *listMetadataCache) invalidateHeadMismatches(
+func (c *MetadataCache) invalidateHeadMismatches(
 	prs []github.PullRequest,
 	heads map[string]string,
 ) bool {
@@ -209,11 +207,11 @@ func (c *listMetadataCache) invalidateHeadMismatches(
 		if pr.State != constant.ValueOpen || pr.NodeID == "" || pr.HeadValidated {
 			continue
 		}
-		key, ok := listMetadataKey(pr)
+		key, ok := MetadataKey(pr)
 		if !ok {
 			continue
 		}
-		entry, ok := c.entries[key]
+		entry, ok := c.Entries[key]
 		if !ok || entry.headSHA == "" {
 			continue
 		}
@@ -221,16 +219,16 @@ func (c *listMetadataCache) invalidateHeadMismatches(
 		if !ok || headSHA == "" || headSHA == entry.headSHA {
 			continue
 		}
-		delete(c.entries, key)
+		delete(c.Entries, key)
 		changed = true
 	}
 	return changed
 }
 
-func (c *listMetadataCache) store(
+func (c *MetadataCache) Store(
 	pr github.PullRequest,
-	req listMetadataRequest,
-	actors timelineActors,
+	req MetadataRequest,
+	actors TimelineActors,
 ) {
 	if c == nil {
 		return
@@ -239,12 +237,12 @@ func (c *listMetadataCache) store(
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	key, ok := listMetadataKey(pr)
+	key, ok := MetadataKey(pr)
 	if !ok {
 		return
 	}
 
-	entry := c.entries[key]
+	entry := c.Entries[key]
 	if pr.HeadSHA != "" && entry.headSHA != "" && pr.HeadSHA != entry.headSHA {
 		entry = listMetadataCacheEntry{}
 	}
@@ -259,7 +257,7 @@ func (c *listMetadataCache) store(
 		entry.mergedActor = actors.merged[pr.NodeID]
 		entry.mergedActorLoaded = true
 	}
-	if req.mergeStatus && pr.State == constant.ValueOpen {
+	if req.MergeStatus && pr.State == constant.ValueOpen {
 		entry.headSHA = pr.HeadSHA
 		entry.mergeStatus = pr.MergeStatus
 		entry.behind = pr.Behind
@@ -271,32 +269,32 @@ func (c *listMetadataCache) store(
 		entry.reviewDecision = pr.ReviewDecision
 		entry.reviewLoaded = pr.ReviewDecisionLoaded
 	}
-	if req.viewerApproval {
-		entry.viewerApproved = pr.ViewerApproved
+	if req.ViewerApproval {
+		entry.ViewerApproved = pr.ViewerApproved
 		entry.viewerIsAuthor = pr.ViewerIsAuthor
 		entry.viewerApprovalLoaded = pr.ViewerApprovalLoaded
 		entry.viewerApprovalFetchedAt = time.Now()
 	}
-	if req.automerge && (pr.State != constant.ValueOpen || !req.mergeStatus) {
+	if req.Automerge && (pr.State != constant.ValueOpen || !req.MergeStatus) {
 		entry.automerge = pr.Automerge
 		entry.automergeLoaded = pr.AutomergeLoaded
 		entry.automergeFetchedAt = time.Now()
 	}
-	if req.automerge && req.mergeStatus && pr.State == constant.ValueOpen && pr.AutomergeLoaded {
+	if req.Automerge && req.MergeStatus && pr.State == constant.ValueOpen && pr.AutomergeLoaded {
 		entry.automerge = pr.Automerge
 		entry.automergeLoaded = true
 		entry.automergeFetchedAt = time.Now()
 	}
 
-	c.entries[key] = entry
+	c.Entries[key] = entry
 }
 
-type listMetadataRequest struct {
-	automerge      bool
-	mergeStatus    bool
+type MetadataRequest struct {
+	Automerge      bool `json:"-"`
+	MergeStatus    bool `json:"-"`
 	timelineClosed bool
 	timelineMerged bool
-	viewerApproval bool
+	ViewerApproval bool `json:"-"`
 }
 
 type listTimelineNode struct {
@@ -338,7 +336,7 @@ type listMergeStatusNode struct {
 	} `json:"autoMergeRequest"`
 	Commits struct {
 		Nodes []struct {
-			Commit checkStatusCommit `json:"commit"`
+			Commit CheckStatusCommit `json:"commit"`
 		} `json:"nodes"`
 	} `json:"commits"`
 }
@@ -368,7 +366,7 @@ type listMetadataResult struct {
 
 type listCheckSuites struct {
 	remainingUnreadable bool
-	PageInfo            detailPageInfo `json:"pageInfo"`
+	PageInfo            DetailPageInfo `json:"pageInfo"`
 	TotalCount          int            `json:"totalCount"`
 	// Nullable: GitHub nulls out individual suites the token cannot read, and a
 	// value type would decode those into zero-value suites indistinguishable
@@ -383,15 +381,16 @@ type listCheckSuite struct {
 	Conclusion *string `json:"conclusion"`
 }
 
-type checkStatusCommit struct {
+type CheckStatusCommit struct {
 	ID                string              `json:"id"`
 	CheckSuites       listCheckSuites     `json:"checkSuites"`
 	StatusCheckRollup *commitStatusRollup `json:"statusCheckRollup"`
 }
 
-// The rollup includes legacy commit statuses. Suites can expose startup failures
+// CIState combines the status rollup with check suites. The rollup includes
+// legacy commit statuses. Suites can expose startup failures
 // and pending runs that the rollup has not picked up yet.
-func (c checkStatusCommit) ciState() string {
+func (c CheckStatusCommit) CIState() string {
 	suites, readable := checkSuitesCIState(c.CheckSuites, c.StatusCheckRollup)
 	if c.StatusCheckRollup == nil ||
 		readable && suites == "" && c.StatusCheckRollup.Contexts.TotalCount == 0 {
@@ -399,11 +398,11 @@ func (c checkStatusCommit) ciState() string {
 	}
 	rollup := c.StatusCheckRollup.State
 	switch {
-	case rollup == valueCIFailure || rollup == valueCIError:
+	case rollup == constant.ValueCIFailure || rollup == constant.ValueCIError:
 		return rollup
-	case suites == valueCIFailure || suites == valueCIStartupFailed:
+	case suites == constant.ValueCIFailure || suites == valueCIStartupFailed:
 		return suites
-	case rollup == valueCIPending || rollup == valueCIExpected:
+	case rollup == constant.ValueCIPending || rollup == constant.ValueCIExpected:
 		return rollup
 	case suites != "":
 		return suites
@@ -416,8 +415,8 @@ type commitStatusRollup struct {
 	State    string `json:"state"`
 	Contexts struct {
 		TotalCount int               `json:"totalCount"`
-		PageInfo   detailPageInfo    `json:"pageInfo"`
-		Nodes      []detailCheckNode `json:"nodes"`
+		PageInfo   DetailPageInfo    `json:"pageInfo"`
+		Nodes      []DetailCheckNode `json:"nodes"`
 	} `json:"contexts"`
 }
 
@@ -459,11 +458,27 @@ func (r requestedRoots) satisfiedBy(result *listMetadataResult) bool {
 	return true
 }
 
-func listMetadataKey(pr github.PullRequest) (listMetadataCacheKey, bool) {
+type DetailPageInfo struct {
+	HasNextPage bool    `json:"hasNextPage"`
+	EndCursor   *string `json:"endCursor"`
+}
+
+type DetailCheckNode struct {
+	TypeName    string     `json:"__typename"`
+	Name        string     `json:"name"`
+	Status      string     `json:"status"`
+	Conclusion  string     `json:"conclusion"`
+	StartedAt   *time.Time `json:"startedAt"`
+	CompletedAt *time.Time `json:"completedAt"`
+	Context     string     `json:"context"`
+	State       string     `json:"state"`
+}
+
+func MetadataKey(pr github.PullRequest) (MetadataCacheKey, bool) {
 	if pr.NodeID == "" {
-		return listMetadataCacheKey{}, false
+		return MetadataCacheKey{}, false
 	}
-	return listMetadataCacheKey{nodeID: pr.NodeID, updatedAt: pr.UpdatedAt}, true
+	return MetadataCacheKey{nodeID: pr.NodeID, updatedAt: pr.UpdatedAt}, true
 }
 
 // applyFilters applies local filters (bots, drift) and sorts PRs.
@@ -584,7 +599,7 @@ func fetchAutomergeStatus(
 				}
 			}
 		}`,
-		map[string]any{keyIDs: ids},
+		map[string]any{constant.KeyIDs: ids},
 		&result,
 	); err != nil {
 		return nil, fmt.Errorf("querying automerge status: %w", err)
@@ -678,7 +693,7 @@ func fetchReviewDecisions(
 				}
 			}
 		}`,
-		map[string]any{keyIDs: ids},
+		map[string]any{constant.KeyIDs: ids},
 		&result,
 	); err != nil {
 		return nil, fmt.Errorf("querying review decisions: %w", err)
@@ -712,7 +727,7 @@ func applyReviewDecisions(prs []github.PullRequest, decisions map[string]string)
 	}
 }
 
-func ensureReviewDecisions(gql *api.GraphQLClient, prs []github.PullRequest) error {
+func EnsureReviewDecisions(gql *api.GraphQLClient, prs []github.PullRequest) error {
 	if len(prs) == 0 || allReviewDecisionsLoaded(prs) {
 		return nil
 	}
@@ -764,7 +779,7 @@ func resolveTimelineLogins(rest *api.RESTClient, logins []string) (map[string]bo
 	return resolved, nil
 }
 
-func buildTimelineRoot(req listMetadataRequest) string {
+func buildTimelineRoot(req MetadataRequest) string {
 	var fields []string
 	if req.timelineClosed {
 		fields = append(
@@ -788,7 +803,7 @@ func buildAutomergeRoot() string {
 	return `automergeNodes:nodes(ids:$automergeIDs){... on PullRequest{id autoMergeRequest{enabledAt}}}`
 }
 
-func buildMergeStatusRoot(req listMetadataRequest, includeState bool) string {
+func buildMergeStatusRoot(req MetadataRequest, includeState bool) string {
 	fields := []string{
 		"id",
 		"headRefOid",
@@ -796,13 +811,13 @@ func buildMergeStatusRoot(req listMetadataRequest, includeState bool) string {
 		"reviewDecision",
 		"commits(last:1){nodes{commit{id statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}}",
 	}
-	if !req.mergeStatus {
+	if !req.MergeStatus {
 		fields = []string{"id", "headRefOid", "reviewDecision"}
 	}
 	if includeState {
 		fields = append(fields, "state isDraft updatedAt baseRefName")
 	}
-	if req.automerge {
+	if req.Automerge {
 		fields = append(fields, "autoMergeRequest{enabledAt}")
 	}
 	return `mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{` + strings.Join(fields, " ") + `}}`
@@ -834,7 +849,7 @@ func collectMergeStatusNodeIDs(prs []github.PullRequest) []string {
 	return openIDs
 }
 
-func resolveMergeStatus(
+func ResolveMergeStatus(
 	ciState string,
 	reviewDecision *string,
 	mergeStateStatus string,
@@ -844,18 +859,18 @@ func resolveMergeStatus(
 	// through. Report it as blocked so the status agrees with the review column
 	// (and with --state=ready) rather than inviting a merge over the request.
 	switch {
-	case ciState == valueCIFailure || ciState == valueCIError:
+	case ciState == constant.ValueCIFailure || ciState == constant.ValueCIError:
 		return github.MergeStatusCIFailed
 	case ciState == valueCIStartupFailed:
 		return github.MergeStatusCIError
-	case ciState == valueCIPending || ciState == valueCIExpected:
+	case ciState == constant.ValueCIPending || ciState == constant.ValueCIExpected:
 		return github.MergeStatusCIPending
 	case mergeStateStatus == valueMergeStateClean:
 		if reviewDecision != nil && *reviewDecision == constant.ReviewChanges {
 			return github.MergeStatusBlocked
 		}
 		return github.MergeStatusReady
-	case ciState == valueCISuccess &&
+	case ciState == constant.ValueCISuccess &&
 		reviewDecision != nil &&
 		*reviewDecision == constant.ReviewApproved:
 		if mergeStateStatus == valueMergeStateBehind {
@@ -889,7 +904,7 @@ func checkSuitesCIState(suites listCheckSuites, rollup *commitStatusRollup) (str
 			conclusion = *suite.Conclusion
 		}
 		if isFailingCheckSuiteConclusion(conclusion) && checkSuiteRan(suite) {
-			return valueCIFailure, true
+			return constant.ValueCIFailure, true
 		}
 		// A workflow that fails to start never creates check runs, so GitHub
 		// leaves it out of the rollup and reports the checks as passing. Keep it
@@ -910,7 +925,7 @@ func checkSuitesCIState(suites listCheckSuites, rollup *commitStatusRollup) (str
 	}
 	if pending || suites.PageInfo.HasNextPage ||
 		suites.TotalCount > len(suites.Nodes) && !suites.remainingUnreadable {
-		return valueCIPending, true
+		return constant.ValueCIPending, true
 	}
 	if readable == 0 {
 		return "", false
@@ -920,12 +935,12 @@ func checkSuitesCIState(suites listCheckSuites, rollup *commitStatusRollup) (str
 		if rollup != nil && rollup.Contexts.TotalCount > 0 && rollup.State != "" {
 			return rollup.State, true
 		}
-		return valueCIPending, true
+		return constant.ValueCIPending, true
 	}
 	if !ran {
 		return "", true
 	}
-	return valueCISuccess, true
+	return constant.ValueCISuccess, true
 }
 
 func checkSuiteRan(suite *listCheckSuite) bool {
@@ -934,7 +949,7 @@ func checkSuiteRan(suite *listCheckSuite) bool {
 
 func isFailingCheckSuiteConclusion(conclusion string) bool {
 	switch conclusion {
-	case valueCIFailure,
+	case constant.ValueCIFailure,
 		valueCIStartupFailed,
 		valueCICancelled,
 		valueCITimedOut,
@@ -965,7 +980,7 @@ func applyMergeStatusResult(
 	if reviewDecision != nil {
 		review = *reviewDecision
 	}
-	status := resolveMergeStatus(ciState, reviewDecision, mergeStateStatus)
+	status := ResolveMergeStatus(ciState, reviewDecision, mergeStateStatus)
 	for _, idx := range indices {
 		prs[idx].HeadSHA = headSHA
 		prs[idx].MergeStatus = status
@@ -1024,13 +1039,13 @@ func applyListMergeStatusNodes(
 			prs[idx].StatusFetchedAt = time.Now()
 			prs[idx].HeadValidated = node.HeadRefOID != ""
 		}
-		if node.MergeStateStatus == valueMergeStateDirty {
+		if node.MergeStateStatus == constant.ValueMergeStateDirty {
 			applyConflictNode(prs, openIdx[node.ID], node, includeAutomerge)
 			continue
 		}
 		var ciState string
 		if len(node.Commits.Nodes) > 0 {
-			ciState = node.Commits.Nodes[0].Commit.ciState()
+			ciState = node.Commits.Nodes[0].Commit.CIState()
 		}
 		applyMergeStatusResult(
 			prs,
@@ -1137,8 +1152,8 @@ func applyListViewerReviewNodes(
 	}
 }
 
-func timelineActorsFromNodes(nodes []listTimelineNode) timelineActors {
-	actors := timelineActors{
+func timelineActorsFromNodes(nodes []listTimelineNode) TimelineActors {
+	actors := TimelineActors{
 		closed: make(map[string]string, len(nodes)),
 		merged: make(map[string]string, len(nodes)),
 	}
@@ -1167,7 +1182,7 @@ func fetchHeadRefOIDs(gql *api.GraphQLClient, ids []string) (map[string]string, 
 
 	if err := gql.Do(
 		`query HeadRefOIDs($ids:[ID!]!){nodes(ids:$ids){... on PullRequest{id headRefOid}}}`,
-		map[string]any{keyIDs: ids},
+		map[string]any{constant.KeyIDs: ids},
 		&result,
 	); err != nil {
 		return nil, fmt.Errorf("querying head refs: %w", err)
@@ -1180,31 +1195,31 @@ func fetchHeadRefOIDs(gql *api.GraphQLClient, ids []string) (map[string]string, 
 	return heads, nil
 }
 
-// hydrateListMetadata batches the list-view GraphQL lookups needed for
+// HydrateMetadata batches the list-view GraphQL lookups needed for
 // automerge filtering, timeline filtering, and merge-status enrichment.
 //
 // The work is split into chunks of hydrateChunkSize PRs, each its own query, run
 // concurrently. A single query covering every PR asks GitHub for a check-suite
 // rollup per node, which times out once the result set gets large.
-func hydrateListMetadata(
+func HydrateMetadata(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
-	req listMetadataRequest,
-) (timelineActors, error) {
+	req MetadataRequest,
+) (TimelineActors, error) {
 	if len(prs) == 0 {
-		return newTimelineActors(), nil
+		return NewTimelineActors(), nil
 	}
 	if len(prs) <= hydrateChunkSize {
 		return hydrateListMetadataChunk(gql, prs, req, nil)
 	}
 
-	actors := newTimelineActors()
+	actors := NewTimelineActors()
 	var (
 		mu       sync.Mutex
 		wg       sync.WaitGroup
 		firstErr error
 	)
-	sem := make(chan struct{}, maxConcurrency)
+	sem := make(chan struct{}, constant.MaxConcurrency)
 
 	// Chunks are subslices of prs, so each batch enriches the caller's PRs in place.
 	for start := 0; start < len(prs); start += hydrateChunkSize {
@@ -1242,9 +1257,9 @@ func hydrateListMetadata(
 func hydrateListMetadataChunk(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
-	req listMetadataRequest,
+	req MetadataRequest,
 	events event.Changes,
-) (timelineActors, error) {
+) (TimelineActors, error) {
 	actors, err := hydrateListMetadataBatch(gql, prs, req, events)
 	if err == nil || len(prs) < 2 || !isRetryableHydrateErr(err) {
 		return actors, err
@@ -1257,8 +1272,8 @@ func hydrateListMetadataChunk(
 	left, leftErr := hydrateListMetadataChunk(gql, prs[:mid], req, events)
 	right, rightErr := hydrateListMetadataChunk(gql, prs[mid:], req, events)
 
-	merged := newTimelineActors()
-	for _, half := range []timelineActors{left, right} {
+	merged := NewTimelineActors()
+	for _, half := range []TimelineActors{left, right} {
 		maps.Copy(merged.closed, half.closed)
 		maps.Copy(merged.merged, half.merged)
 	}
@@ -1287,11 +1302,11 @@ func isRetryableHydrateErr(err error) bool {
 func hydrateListMetadataBatch(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
-	req listMetadataRequest,
+	req MetadataRequest,
 	events event.Changes,
-) (timelineActors, error) {
+) (TimelineActors, error) {
 	if len(prs) == 0 {
-		return newTimelineActors(), nil
+		return NewTimelineActors(), nil
 	}
 
 	timelineIDs := []string{}
@@ -1302,7 +1317,7 @@ func hydrateListMetadataBatch(
 	mergeIDs := []string{}
 	if len(events) > 0 {
 		mergeIDs = collectPRNodeIDs(prs) // a closed PR may have reopened
-	} else if req.mergeStatus {
+	} else if req.MergeStatus {
 		mergeIDs = collectMergeStatusNodeIDs(prs)
 	}
 	mergeIDSet := make(map[string]bool, len(mergeIDs))
@@ -1311,7 +1326,7 @@ func hydrateListMetadataBatch(
 	}
 
 	automergeIDs := []string{}
-	if req.automerge {
+	if req.Automerge {
 		for _, pr := range prs {
 			if pr.NodeID == "" || mergeIDSet[pr.NodeID] {
 				continue
@@ -1321,13 +1336,13 @@ func hydrateListMetadataBatch(
 	}
 
 	viewerReviewIDs := []string{}
-	if req.viewerApproval && len(events) > 0 {
+	if req.ViewerApproval && len(events) > 0 {
 		for _, pr := range prs {
 			if events[github.MakePRKey(pr)]&event.ScopeReviews != 0 && pr.NodeID != "" {
 				viewerReviewIDs = append(viewerReviewIDs, pr.NodeID)
 			}
 		}
-	} else if req.viewerApproval {
+	} else if req.ViewerApproval {
 		viewerReviewIDs = collectMergeStatusNodeIDs(prs)
 	}
 
@@ -1362,7 +1377,7 @@ func hydrateListMetadataBatch(
 	}
 
 	if len(queryRoots) == 0 {
-		return newTimelineActors(), nil
+		return NewTimelineActors(), nil
 	}
 
 	var result listMetadataResult
@@ -1389,7 +1404,7 @@ func hydrateListMetadataBatch(
 		if !errors.As(err, &gqlErr) ||
 			!errorsConfinedToCIRollup(gqlErr) ||
 			!roots.satisfiedBy(&result) {
-			return timelineActors{}, fmt.Errorf("querying list metadata: %w", err)
+			return TimelineActors{}, fmt.Errorf("querying list metadata: %w", err)
 		}
 		clog.Debug().
 			Int("errors", len(gqlErr.Errors)).
@@ -1397,26 +1412,26 @@ func hydrateListMetadataBatch(
 			Msg("Partial list metadata response")
 	}
 
-	var commits []*checkStatusCommit
+	var commits []*CheckStatusCommit
 	for _, node := range result.MergeNodes {
-		if node.MergeStateStatus != valueMergeStateDirty && len(node.Commits.Nodes) > 0 {
+		if node.MergeStateStatus != constant.ValueMergeStateDirty && len(node.Commits.Nodes) > 0 {
 			commit := &node.Commits.Nodes[0].Commit
 			if commit.CheckSuites.PageInfo.HasNextPage {
 				commits = append(commits, commit)
 			}
 		}
 	}
-	if err := fetchCheckSuitePages(gql, commits); err != nil {
-		return timelineActors{}, err
+	if err := FetchCheckSuitePages(gql, commits); err != nil {
+		return TimelineActors{}, err
 	}
 	if len(events) > 0 {
 		if err := applyEventState(prs, result.MergeNodes); err != nil {
-			return timelineActors{}, err
+			return TimelineActors{}, err
 		}
 	}
 	applyListAutomergeNodes(prs, automergeIDs, result.AutomergeNodes)
-	if req.mergeStatus {
-		applyListMergeStatusNodes(prs, result.MergeNodes, req.automerge)
+	if req.MergeStatus {
+		applyListMergeStatusNodes(prs, result.MergeNodes, req.Automerge)
 	}
 	applyListViewerReviewNodes(prs, result.Viewer.Login, result.ViewerReviewNodes)
 
@@ -1426,24 +1441,24 @@ func hydrateListMetadataBatch(
 func hydrateListMetadataCached(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
-	req listMetadataRequest,
-	cache *listMetadataCache,
-) (timelineActors, error) {
+	req MetadataRequest,
+	cache *MetadataCache,
+) (TimelineActors, error) {
 	return hydrateListMetadataForRefresh(gql, prs, req, cache, nil)
 }
 
 func hydrateListMetadataForRefresh(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
-	req listMetadataRequest,
-	cache *listMetadataCache,
-	policy *listRefreshPolicy,
-) (timelineActors, error) {
+	req MetadataRequest,
+	cache *MetadataCache,
+	policy *RefreshPolicy,
+) (TimelineActors, error) {
 	if cache == nil || len(prs) == 0 {
-		return hydrateListMetadata(gql, prs, req)
+		return HydrateMetadata(gql, prs, req)
 	}
 
-	actors := newTimelineActors()
+	actors := NewTimelineActors()
 	missingPRs := make([]github.PullRequest, 0, len(prs))
 	missingIdx := make([]int, 0, len(prs))
 
@@ -1453,13 +1468,13 @@ func hydrateListMetadataForRefresh(
 			continue
 		}
 		missing := prs[i]
-		if req.mergeStatus {
+		if req.MergeStatus {
 			missing.ReviewDecisionLoaded = false
 		}
-		if req.viewerApproval {
+		if req.ViewerApproval {
 			missing.ViewerApprovalLoaded = false
 		}
-		if req.automerge {
+		if req.Automerge {
 			missing.AutomergeLoaded = false
 		}
 		missingPRs = append(missingPRs, missing)
@@ -1479,11 +1494,11 @@ func hydrateListMetadataForRefresh(
 	// discarding them would grey out the whole list over one bad request. The
 	// cache is left untouched in that case, so the next refresh retries rather
 	// than remembering a half-filled round.
-	freshActors, err := hydrateListMetadata(gql, missingPRs, req)
+	freshActors, err := HydrateMetadata(gql, missingPRs, req)
 	for i, idx := range missingIdx {
 		prs[idx] = missingPRs[i]
 		if err == nil {
-			cache.store(prs[idx], req, freshActors)
+			cache.Store(prs[idx], req, freshActors)
 		}
 	}
 	maps.Copy(actors.closed, freshActors.closed)
@@ -1492,10 +1507,10 @@ func hydrateListMetadataForRefresh(
 	return actors, err
 }
 
-func validateCachedHeads(
+func ValidateCachedHeads(
 	gql *api.GraphQLClient,
 	prs []github.PullRequest,
-	cache *listMetadataCache,
+	cache *MetadataCache,
 ) (bool, error) {
 	if cache == nil || len(prs) == 0 {
 		return false, nil
@@ -1517,7 +1532,7 @@ func filterByTimelineActorsLoaded(
 	prs []github.PullRequest,
 	closedAllowed map[string]bool,
 	mergedAllowed map[string]bool,
-	actors timelineActors,
+	actors TimelineActors,
 ) []github.PullRequest {
 	filtered := make([]github.PullRequest, 0, len(prs))
 	for _, pr := range prs {
@@ -1592,42 +1607,4 @@ func sortPRs(prs []github.PullRequest, field github.SortField) {
 			return prs[i].UpdatedAt.Before(prs[j].UpdatedAt)
 		})
 	}
-}
-
-// renderURLs outputs one URL per line.
-func renderURLs(prs []github.PullRequest) string {
-	lines := make([]string, 0, len(prs))
-	for _, pr := range prs {
-		lines = append(lines, pr.URL)
-	}
-	return strings.Join(lines, constant.Newline)
-}
-
-// renderBullets outputs "* <url>" per line.
-func renderBullets(prs []github.PullRequest) string {
-	lines := make([]string, 0, len(prs))
-	for _, pr := range prs {
-		lines = append(lines, "* "+pr.URL)
-	}
-	return strings.Join(lines, constant.Newline)
-}
-
-// renderRepos outputs unique repo names in alphabetical order.
-func renderRepos(prs []github.PullRequest) string {
-	names := make([]string, 0, len(prs))
-	for _, pr := range prs {
-		names = append(names, pr.Repository.Name)
-	}
-	names = xslices.Unique(names)
-	xslices.SortNatural(names)
-	return strings.Join(names, constant.Newline)
-}
-
-// renderJSON outputs pretty-printed sorted JSON.
-func renderJSON(prs []github.PullRequest) (string, error) {
-	data, err := json.MarshalIndent(prs, "", "  ")
-	if err != nil {
-		return "", fmt.Errorf("marshaling JSON: %w", err)
-	}
-	return string(data), nil
 }

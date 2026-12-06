@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"crypto/sha256"
@@ -17,20 +17,20 @@ import (
 )
 
 const (
-	listResultCacheVersion   = 5
-	listResultCacheDirPerm   = 0o755
-	listResultCacheFilePerm  = 0o600
-	tuiListResultCacheMaxAge = 15 * time.Minute
+	listResultCacheVersion = 5
+	listResultCacheDirPerm = 0o755
+	ResultCacheFilePerm    = 0o600
+	TUIResultCacheMaxAge   = 15 * time.Minute
 )
 
 type listResultCacheFile struct {
 	Version int                 `json:"version"`
 	Key     string              `json:"key"`
 	SavedAt time.Time           `json:"savedAt"`
-	PRs     []cachedPullRequest `json:"prs"`
+	PRs     []CachedPullRequest `json:"prs"`
 }
 
-type cachedPullRequest struct {
+type CachedPullRequest struct {
 	Automerge            bool              `json:"automerge"`
 	AutomergeLoaded      bool              `json:"automergeLoaded"`
 	Behind               bool              `json:"behind"`
@@ -62,7 +62,7 @@ type cachedPullRequest struct {
 	ViewerIsAuthor       bool              `json:"viewerIsAuthor"`
 }
 
-func (pr cachedPullRequest) pullRequest() github.PullRequest {
+func (pr CachedPullRequest) PullRequest() github.PullRequest {
 	return github.PullRequest{
 		Automerge:            pr.Automerge,
 		Author:               pr.Author,
@@ -127,8 +127,8 @@ type listResultCacheLocalIdentity struct {
 	ViewerNeeds bool     `json:"viewerNeeds"`
 }
 
-func cachedPR(pr github.PullRequest) cachedPullRequest {
-	return cachedPullRequest{
+func CachedPR(pr github.PullRequest) CachedPullRequest {
+	return CachedPullRequest{
 		Automerge:            pr.Automerge,
 		AutomergeLoaded:      pr.AutomergeLoaded,
 		Author:               pr.Author,
@@ -161,13 +161,13 @@ func cachedPR(pr github.PullRequest) cachedPullRequest {
 	}
 }
 
-func saveListResultCache(cli *cli.CLI, params *SearchParams, prs []github.PullRequest) error {
-	return saveListResultCacheAt(cli, params, prs, time.Now())
+func SaveResultCache(cli *cli.CLI, params *Params, prs []github.PullRequest) error {
+	return SaveResultCacheAt(cli, params, prs, time.Now())
 }
 
-func saveListResultCacheAt(
+func SaveResultCacheAt(
 	cli *cli.CLI,
-	params *SearchParams,
+	params *Params,
 	prs []github.PullRequest,
 	membershipAt time.Time,
 ) error {
@@ -178,9 +178,9 @@ func saveListResultCacheAt(
 	if err = xos.EnsureDir(filepath.Dir(path), listResultCacheDirPerm); err != nil {
 		return fmt.Errorf("creating list cache directory: %w", err)
 	}
-	cached := make([]cachedPullRequest, len(prs))
+	cached := make([]CachedPullRequest, len(prs))
 	for i, pr := range prs {
-		cached[i] = cachedPR(pr)
+		cached[i] = CachedPR(pr)
 	}
 	data, err := json.Marshal(listResultCacheFile{
 		Version: listResultCacheVersion,
@@ -191,21 +191,21 @@ func saveListResultCacheAt(
 	if err != nil {
 		return fmt.Errorf("marshalling list cache: %w", err)
 	}
-	return xos.AtomicWrite(path, data, listResultCacheFilePerm)
+	return xos.AtomicWrite(path, data, ResultCacheFilePerm)
 }
 
 func loadListResultCache(
 	cli *cli.CLI,
-	params *SearchParams,
+	params *Params,
 	maxAge time.Duration,
 ) ([]github.PullRequest, bool, error) {
-	prs, checkedAt, err := loadListResultSnapshot(cli, params, maxAge)
+	prs, checkedAt, err := LoadResultSnapshot(cli, params, maxAge)
 	return prs, !checkedAt.IsZero(), err
 }
 
-func loadListResultSnapshot(
+func LoadResultSnapshot(
 	cli *cli.CLI,
-	params *SearchParams,
+	params *Params,
 	maxAge time.Duration,
 ) ([]github.PullRequest, time.Time, error) {
 	path, key, err := listResultCachePath(cli, params)
@@ -231,12 +231,12 @@ func loadListResultSnapshot(
 	}
 	prs := make([]github.PullRequest, len(cache.PRs))
 	for i, pr := range cache.PRs {
-		prs[i] = pr.pullRequest()
+		prs[i] = pr.PullRequest()
 	}
 	return prs, cache.SavedAt, nil
 }
 
-func listResultCachePath(cli *cli.CLI, params *SearchParams) (string, string, error) {
+func listResultCachePath(cli *cli.CLI, params *Params) (string, string, error) {
 	key, err := listResultCacheKey(cli, params)
 	if err != nil {
 		return "", "", err
@@ -248,7 +248,7 @@ func listResultCachePath(cli *cli.CLI, params *SearchParams) (string, string, er
 	return filepath.Join(dir, "prl", "lists", key+".json"), key, nil
 }
 
-func listResultCacheKey(cli *cli.CLI, params *SearchParams) (string, error) {
+func listResultCacheKey(cli *cli.CLI, params *Params) (string, error) {
 	if cli == nil || params == nil {
 		return "", fmt.Errorf("list cache requires cli and search params")
 	}
@@ -262,7 +262,7 @@ func listResultCacheKey(cli *cli.CLI, params *SearchParams) (string, error) {
 	}
 	identity := listResultCacheIdentity{
 		Version: listResultCacheVersion,
-		Auth:    hashString(github.Token()),
+		Auth:    HashString(github.Token()),
 		Search: listResultCacheSearchIdentity{
 			// Older named snapshots lack the original reference for repository redirects.
 			Named:      len(params.PRRefs) > 0,
@@ -291,10 +291,10 @@ func listResultCacheKey(cli *cli.CLI, params *SearchParams) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("marshalling list cache key: %w", err)
 	}
-	return hashString(string(data)), nil
+	return HashString(string(data)), nil
 }
 
-func hashString(value string) string {
+func HashString(value string) string {
 	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:])
 }

@@ -1,4 +1,4 @@
-package main
+package search //nolint:testpackage // exercises unexported internals
 
 import (
 	"encoding/json"
@@ -41,7 +41,7 @@ func TestAuthorSearchFallback(t *testing.T) {
 			if tc.unscoped {
 				owner = cli.CSVFlag{}
 			}
-			params, err := buildSearchQuery(
+			params, err := BuildQuery(
 				&cli.CLI{
 					Owner:   owner,
 					Author:  &author,
@@ -151,7 +151,7 @@ func TestAuthorSearchRejectsIncompleteCounts(t *testing.T) {
 				"is:pr",
 				"sample-user",
 				constant.ValueCreated,
-				valueDesc,
+				constant.ValueDesc,
 				0,
 				searchWindow{time.Unix(1, 0), time.Unix(1, 0)},
 			)
@@ -212,7 +212,7 @@ func TestAuthorSearchPrefetchKeepsOrderAndCancels(t *testing.T) {
 		"is:pr",
 		"sample-user",
 		constant.ValueCreated,
-		valueDesc,
+		constant.ValueDesc,
 		1,
 		searchWindow{time.Unix(1, 0), time.Now()},
 	)
@@ -287,7 +287,7 @@ func TestAuthorSearchSplitsBusyWindows(t *testing.T) {
 				query,
 				"sample-user",
 				constant.ValueUpdated,
-				valueDesc,
+				constant.ValueDesc,
 				tc.limit,
 				searchWindow{start, start.Add(7 * time.Second)},
 			)
@@ -349,7 +349,7 @@ func TestAuthorSearchRetriesThrottledPage(t *testing.T) {
 		"is:pr",
 		"sample-user",
 		constant.ValueCreated,
-		valueDesc,
+		constant.ValueDesc,
 		1,
 	)
 	require.NoError(t, err)

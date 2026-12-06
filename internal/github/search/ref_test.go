@@ -1,4 +1,4 @@
-package main
+package search_test
 
 import (
 	"net/http"
@@ -10,6 +10,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
@@ -100,7 +101,7 @@ func TestParsePRRefs(t *testing.T) {
 
 func TestBuildSearchQueryUsesPRRefs(t *testing.T) {
 	cli := &cli.CLI{Query: []string{"https://github.com/org/repo/pull/1", "org/repo#2"}}
-	params, err := buildSearchQuery(cli, &config.Config{})
+	params, err := search.BuildQuery(cli, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -116,12 +117,12 @@ func TestBuildSearchQueryUsesPRRefs(t *testing.T) {
 
 func TestFetchPRsByRef(t *testing.T) {
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+		body := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		require.Equal(t, "query PullRequestsByRef("+
 			"$o0: String!, $r0: String!, $n0: Int!, $o1: String!, $r1: String!, $n1: Int!) {\n"+
 			"pr0: repository(owner: $o0, name: $r0) { pullRequest(number: $n0) { ...prFields } }\n"+
 			"pr1: repository(owner: $o1, name: $r1) { pullRequest(number: $n1) { ...prFields } }\n"+
-			"}\n"+prFieldsFragment, body.Query)
+			"}\n"+search.PRFieldsFragment, body.Query)
 		require.Equal(t, "org", body.Variables["o1"])
 		require.Equal(t, "other", body.Variables["r1"])
 		require.InDelta(t, 7, body.Variables["n1"], 0)
@@ -139,7 +140,7 @@ func TestFetchPRsByRef(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs, err := fetchPRsByRef(
+	prs, err := search.FetchPRsByRef(
 		gql,
 		[]github.Ref{
 			{Owner: "org", Repo: "repo", Number: 1},

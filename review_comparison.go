@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 )
 
 type diffBase struct {
@@ -59,7 +60,7 @@ func (c *diffComparison) checkedHead(a *ActionRunner, path string, changed error
 		return "", err
 	}
 	if actual.Head.SHA != c.Head.SHA || actual.Base.Ref != c.Base.Ref ||
-		hashString(raw) != c.patchDigest {
+		search.HashString(raw) != c.patchDigest {
 		return "", changed
 	}
 	c.Base = actual.Base

@@ -1,14 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"regexp"
-	"strings"
 	"testing"
-	"time"
 
 	"bloomfx.dev/bloom"
 	"bloomfx.dev/bloom/canvas"
@@ -17,13 +12,11 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/table"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
-	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
 )
@@ -35,7 +28,7 @@ func TestStackSortUsesOnlyTopPR(t *testing.T) {
 				defs := testPRL.allColumnDefs(tableLayout{})
 				columns := []Column{defs[column]}
 				renderer := newTestRenderer(columns, table.WithReverse(false))
-				rows := renderer.Render(buildPRRowModels(stackTestPRs(), "", nil)).Rows
+				rows := renderer.Render(buildPRRowModels(prtest.Stacked(), "", nil)).Rows
 				grouped := groupStackRows(rows, columns, column, asc)
 				want := []int{2, 99, 1, 10}
 				if !asc {
@@ -48,7 +41,7 @@ func TestStackSortUsesOnlyTopPR(t *testing.T) {
 }
 
 func TestStackDefaultOrderUsesTopPRPosition(t *testing.T) {
-	prs := stackTestPRs()
+	prs := prtest.Stacked()
 	rows := stackRows([]github.PullRequest{prs[0], prs[3], prs[2], prs[1]})
 	grouped := groupStackRows(rows, nil, "", false)
 	require.Equal(t, []int{10, 2, 99, 1}, stackRowNumbers(grouped))
@@ -56,7 +49,7 @@ func TestStackDefaultOrderUsesTopPRPosition(t *testing.T) {
 }
 
 func TestStackNativeIdentityHandlesMissingIntermediatePR(t *testing.T) {
-	prs := stackTestPRs()
+	prs := prtest.Stacked()
 	grouped := groupStackRows(stackRows([]github.PullRequest{prs[0], prs[2]}), nil, "", false)
 	require.Equal(t, []int{2, 1}, stackRowNumbers(grouped))
 	require.Equal(t, grouped[0].Item.StackKey, grouped[1].Item.StackKey)
@@ -64,7 +57,7 @@ func TestStackNativeIdentityHandlesMissingIntermediatePR(t *testing.T) {
 }
 
 func TestStackLegacyBranchChain(t *testing.T) {
-	prs := stackTestPRs()[:3]
+	prs := prtest.Stacked()[:3]
 	for i := range prs {
 		prs[i].Stack = nil
 		if i > 0 {
@@ -79,7 +72,7 @@ func TestStackLegacyBranchChain(t *testing.T) {
 func TestStackLegacyRejectsAmbiguousOrUnrelatedBranches(t *testing.T) {
 	for _, scenario := range []string{"fork", "different repo", "branching", "duplicate head", "cycle"} {
 		t.Run(scenario, func(t *testing.T) {
-			prs := stackTestPRs()[:3]
+			prs := prtest.Stacked()[:3]
 			for i := range prs {
 				prs[i].Stack = nil
 			}
@@ -352,57 +345,6 @@ func TestStackFooterTracksAvailableActions(t *testing.T) {
 	}
 }
 
-func TestStackMetadataGraphQLShapeAndCache(t *testing.T) {
-	var node graphQLSearchPRNode
-	require.NoError(t, json.Unmarshal([]byte(`{
-		"id":"example-pr","number":3,"headRefName":"feature/top","baseRefName":"feature/base",
-		"repository":{"name":"repo","nameWithOwner":"owner/repo"},
-		"headRepository":{"name":"repo","nameWithOwner":"owner/repo"},
-		"stack":{"id":"example-stack","baseRefName":"main"},"stackEntry":{"position":3}
-	}`), &node))
-	pr := toPullRequestGraphQL(node)
-	require.Equal(t, "example-stack", pr.Stack.ID)
-	require.Equal(t, 3, pr.StackPosition)
-	require.Equal(t, "owner/repo", pr.HeadRepoNWO)
-	pr.Labels = nil // the cache normalizes empty labels to nil
-	require.Equal(t, pr, cachedPR(pr).pullRequest())
-}
-
-func TestHydrateStackMetadataRESTFallback(t *testing.T) {
-	requests := 0
-	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		requests++
-		body, err := io.ReadAll(req.Body)
-		require.NoError(t, err)
-		var payload struct {
-			Variables struct {
-				IDs []string `json:"ids"`
-			} `json:"variables"`
-		}
-		require.NoError(t, json.Unmarshal(body, &payload))
-		require.Equal(t, []string{"example-pr"}, payload.Variables.IDs)
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Header:     http.Header{},
-			Body: io.NopCloser(strings.NewReader(`{
-			"data":{"nodes":[{"id":"example-pr","headRefName":"feature/top","baseRefName":"feature/base",
-			"headRepository":{"nameWithOwner":"owner/repo"},"stack":{"id":"example-stack","baseRefName":"main"},
-			"stackEntry":{"position":3}}]}}`)),
-		}, nil
-	})
-	gql, err := api.NewGraphQLClient(
-		api.ClientOptions{AuthToken: "test", Host: "github.com", Transport: transport},
-	)
-	require.NoError(t, err)
-	prs := []github.PullRequest{{NodeID: "example-pr"}}
-	require.NoError(t, hydrateStackMetadata(gql, prs))
-	require.Equal(t, "feature/top", prs[0].HeadRefName)
-	require.Equal(t, "main", prs[0].Stack.BaseRefName)
-	require.Equal(t, 3, prs[0].StackPosition)
-	require.NoError(t, hydrateStackMetadata(gql, prs))
-	require.Equal(t, 1, requests, "GraphQL search metadata needs no extra hydration")
-}
-
 func TestStackKeyboardControlsAndNumericJumps(t *testing.T) {
 	h := newTUIHarness(t, newStackTestModel(t))
 	h.KeyLeft().Wait("❯ 1  ▸").Key("2").Wait("❯ 2 ").AssertNot("1a ")
@@ -412,7 +354,7 @@ func TestStackKeyboardControlsAndNumericJumps(t *testing.T) {
 func TestStackRefreshRetainsFoldAndVisibleCursor(t *testing.T) {
 	m := newStackTestModel(t)
 	m.toggleStack(m.rows[0].Item.StackKey)
-	prs := stackTestPRs()
+	prs := prtest.Stacked()
 	newTop := prs[2]
 	newTop.Number, newTop.StackPosition = 100, 4
 	prs = append(prs, newTop)
@@ -597,35 +539,6 @@ func TestStackLabelMarksShortenedPrefixes(t *testing.T) {
 	}
 }
 
-func stackTestPRs() []github.PullRequest {
-	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
-	repo := github.Repository{Name: "repo", NameWithOwner: "owner/repo"}
-	stack := &github.Stack{ID: "example-stack", BaseRefName: "main"}
-	prs := make([]github.PullRequest, 4)
-	for i := range prs {
-		prs[i] = github.PullRequest{
-			Number: i + 1, Title: "middle", State: constant.ValueOpen,
-			Repository: repo, HeadRepoNWO: repo.NameWithOwner,
-			HeadRefName: fmt.Sprintf("feature/layer-%d", i+1), BaseRefName: "main",
-			CreatedAt: now, UpdatedAt: now, Author: github.Author{Login: "middle"},
-			URL: fmt.Sprintf("https://github.com/owner/repo/pull/%d", i+1),
-		}
-		if i < 3 {
-			prs[i].Stack = stack
-			prs[i].StackPosition = i + 1
-		}
-	}
-	// Both children have extreme sort values, straddling the representative.
-	prs[0].Title, prs[0].Number, prs[0].Author.Login = "aardvark", 1, "aardvark"
-	prs[0].CreatedAt, prs[0].UpdatedAt = now.Add(-time.Hour), now.Add(time.Hour)
-	prs[1].Title, prs[1].Number, prs[1].Author.Login = "zulu", 99, "zulu"
-	prs[1].CreatedAt, prs[1].UpdatedAt = now.Add(time.Hour), now.Add(-time.Hour)
-	prs[2].Number = 2
-	prs[3].Title, prs[3].Number, prs[3].Author.Login = "zulu", 10, "zulu"
-	prs[3].CreatedAt, prs[3].UpdatedAt = now.Add(time.Minute), now.Add(time.Minute)
-	return prs
-}
-
 func stackRows(prs []github.PullRequest) []TableRow {
 	models := buildPRRowModels(prs, "", nil)
 	rows := make([]TableRow, len(models))
@@ -647,7 +560,7 @@ func newStackTestModel(t *testing.T) tuiModel {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := tuiModel{
-		items: buildPRRowModels(stackTestPRs(), "", nil),
+		items: buildPRRowModels(prtest.Stacked(), "", nil),
 		p:     testPRL,
 		cli:   testCLI(),
 		cfg: &config.Config{

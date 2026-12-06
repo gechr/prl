@@ -9,6 +9,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/event"
+	"github.com/gechr/prl/internal/github/search"
 )
 
 // changedPRsMsg carries a batch of individual PR reads after actions or stream events.
@@ -140,10 +141,10 @@ func (m *tuiModel) refreshChangedPRs() tea.Cmd {
 	queryGen := m.queryGen
 	return func() tea.Msg {
 		msg := changedPRsMsg{gens: gens, queryGen: queryGen}
-		prs, err := fetchPRsByRef(gql, refs)
+		prs, err := search.FetchPRsByRef(gql, refs)
 		if err == nil {
-			_, err = hydrateListMetadata(gql, prs, listMetadataRequest{
-				automerge: true, mergeStatus: true, viewerApproval: true,
+			_, err = search.HydrateMetadata(gql, prs, search.MetadataRequest{
+				Automerge: true, MergeStatus: true, ViewerApproval: true,
 			})
 		}
 		msg.err = err
@@ -220,11 +221,11 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		*pr = item.PR
 		m.projectPR(key)
 		m.reconcileVisibility(key)
-		m.metadataCache.store(item.PR, listMetadataRequest{
-			mergeStatus:    true,
-			viewerApproval: msg.events == nil || msg.events[key]&event.ScopeReviews != 0,
-			automerge:      msg.events != nil,
-		}, newTimelineActors())
+		m.metadataCache.Store(item.PR, search.MetadataRequest{
+			MergeStatus:    true,
+			ViewerApproval: msg.events == nil || msg.events[key]&event.ScopeReviews != 0,
+			Automerge:      msg.events != nil,
+		}, search.NewTimelineActors())
 		if msg.events != nil {
 			if msg.events[key]&event.ScopeReviews != 0 && item.PR.ViewerApprovalLoaded {
 				if m.diffStatus == nil {
@@ -448,7 +449,7 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 	for key := range changed {
 		gens[key] = m.prChangeGen[key]
 	}
-	prs := eventPRs(m.confirmed.prs, changed)
+	prs := search.EventPRs(m.confirmed.prs, changed)
 	if len(prs) == 0 {
 		return nil
 	}
@@ -460,11 +461,11 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 	gen := m.queryGen
 	return func() tea.Msg {
 		msg := changedPRsMsg{events: changed, gens: gens, queryGen: gen}
-		msg.err = refreshEventFields(
+		msg.err = search.RefreshEventFields(
 			gql,
 			prs,
 			changed,
-			listMetadataRequest{automerge: true, mergeStatus: true, viewerApproval: true},
+			search.MetadataRequest{Automerge: true, MergeStatus: true, ViewerApproval: true},
 		)
 		if msg.err == nil {
 			msg.items = buildPRRowModels(prs, owner, resolver)

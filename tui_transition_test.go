@@ -22,6 +22,7 @@ import (
 	"github.com/gechr/prl/internal/github/event/eventtest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
@@ -96,7 +97,7 @@ func TestStartInDiffUsesArgumentOrder(t *testing.T) {
 	last.RequestedRef = "org/previous#3"
 	middle := prtest.PR(4)
 	for _, interactive := range []bool{false, true} {
-		m := approvalTestModel("", first, hidden, cachedPR(last).pullRequest(), middle)
+		m := approvalTestModel("", first, hidden, search.CachedPR(last).PullRequest(), middle)
 		m.cli.Diff, m.cli.Interactive = true, interactive
 		m.cli.Query = []string{
 			"https://github.com/org/previous/pull/3",
@@ -511,7 +512,7 @@ func TestSubscribedReviewRevalidatesContentAfterQuietInterval(t *testing.T) {
 	m.eventStreams = eventtest.Streams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.Close)
 	m.eventStreams.Listeners[key] = func() {}
-	old := time.Now().Add(-quietStatusInterval)
+	old := time.Now().Add(-search.QuietStatusInterval)
 	m.detailCache = map[github.PRKey]detailFetchedMsg{key: {
 		reviewVersion: m.reviewVersion(pr), fetchedAt: old, detail: PRDetail{Body: "Earlier body"},
 	}}
@@ -659,12 +660,18 @@ func TestNewDiffQueueBypassesListSnapshots(t *testing.T) {
 
 	cli := testCLI()
 	cli.CI, cli.Interactive = github.CIStatusFailure, true
-	params := testCacheParams()
+	params := &search.Params{
+		Query:      "is:pr archived:false author:@me",
+		Sort:       constant.ValueUpdated,
+		Order:      constant.ValueDesc,
+		PerPage:    30,
+		TotalLimit: 30,
+	}
 	for _, status := range []github.MergeStatus{github.MergeStatusReady, github.MergeStatusCIFailed} {
 		// Cached rows may all be hidden, or may match despite having since disappeared.
 		pr := prtest.PR(1)
 		pr.MergeStatus = status
-		require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{pr}))
+		require.NoError(t, search.SaveResultCache(cli, params, []github.PullRequest{pr}))
 		cached, at := initialTUISnapshot(cli, params, nil)
 		require.Len(t, cached, 1)
 		require.False(t, at.IsZero())

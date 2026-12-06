@@ -13,6 +13,7 @@ import (
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,7 +29,7 @@ func TestInlineRetargetPreservesReviewedLines(t *testing.T) {
 					config.ThemeDark,
 					func(r *http.Request) (*http.Response, error) {
 						t.Fatalf("unexpected %s", r.Method)
-						return nil, errUnexpectedGraphQLCall
+						return nil, githubtest.ErrUnexpectedGraphQLCall
 					},
 				)
 				require.NoError(t, m.loadInlineState("reviewer"))
@@ -44,7 +45,7 @@ func TestInlineRetargetPreservesReviewedLines(t *testing.T) {
 					changed.diff = ""
 				}
 				changed.patch = parseDiff(m.diffConfig(), changed.diff, "")
-				changed.patchDigest = hashString(changed.diff)
+				changed.patchDigest = search.HashString(changed.diff)
 				m, _ = updateModel(t, m, changed)
 				require.Same(t, oldPatch, m.patch)
 				require.Equal(t, errInlineHeadChanged.Error(), m.inline.err)
@@ -156,7 +157,7 @@ func TestInlineBasePushPreservesDraftAcrossSessions(t *testing.T) {
 
 	current.diff = strings.Replace(current.diff, "old version", "unreviewed deletion", 1)
 	current.patch = parseDiff(restarted.diffConfig(), current.diff, "")
-	current.patchDigest = hashString(current.diff)
+	current.patchDigest = search.HashString(current.diff)
 	current.base.SHA = "other-base"
 	restarted, _ = updateModel(t, restarted, current)
 	require.Equal(t, errInlineHeadChanged.Error(), restarted.inline.err)

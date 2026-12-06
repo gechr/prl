@@ -11,6 +11,7 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 	xansi "github.com/gechr/x/ansi"
 	"github.com/stretchr/testify/require"
 )
@@ -180,45 +181,45 @@ func TestGroupSearchQualifier(t *testing.T) {
 
 func TestGroupSearchQuery_ReplacesBroadAuthorScope(t *testing.T) {
 	params := groupTestSearchParams(
-		searchQueryTerm{query: "is:pr"},
-		searchQueryTerm{query: "archived:false"},
-		searchQueryTerm{query: "user:acme", key: cli.GroupOwner, grouped: true},
-		searchQueryTerm{query: "created:>=2026-01-01"},
-		searchQueryTerm{
-			query:   "(author:alice OR author:bob OR author:carol)",
-			key:     cli.GroupAuthor,
-			grouped: true,
+		search.QueryTerm{Query: "is:pr"},
+		search.QueryTerm{Query: "archived:false"},
+		search.QueryTerm{Query: "user:acme", Key: cli.GroupOwner, Grouped: true},
+		search.QueryTerm{Query: "created:>=2026-01-01"},
+		search.QueryTerm{
+			Query:   "(author:alice OR author:bob OR author:carol)",
+			Key:     cli.GroupAuthor,
+			Grouped: true,
 		},
 	)
 
-	repoPath := []groupSearchFilter{{
-		key:   cli.GroupRepo,
-		query: "repo:acme/api",
+	repoPath := []search.GroupFilter{{
+		Key:   cli.GroupRepo,
+		Query: "repo:acme/api",
 	}}
 	require.Equal(
 		t,
 		"is:pr archived:false user:acme created:>=2026-01-01 "+
 			"repo:acme/api (author:alice OR author:bob OR author:carol)",
-		params.groupSearchQuery(repoPath),
+		params.GroupQuery(repoPath),
 	)
 
 	authorPath := slices.Clone(repoPath)
-	authorPath = append(authorPath, groupSearchFilter{
-		key:   cli.GroupAuthor,
-		query: "author:alice",
+	authorPath = append(authorPath, search.GroupFilter{
+		Key:   cli.GroupAuthor,
+		Query: "author:alice",
 	})
 	require.Equal(
 		t,
 		"is:pr archived:false user:acme created:>=2026-01-01 "+
 			"repo:acme/api author:alice",
-		params.groupSearchQuery(authorPath),
+		params.GroupQuery(authorPath),
 	)
 }
 
 func TestBuildGroupNodesWithLinks_AccumulatesAncestorFilters(t *testing.T) {
 	params := groupTestSearchParams(
-		searchQueryTerm{query: "is:pr"},
-		searchQueryTerm{query: "archived:false"},
+		search.QueryTerm{Query: "is:pr"},
+		search.QueryTerm{Query: "archived:false"},
 	)
 	baseQuery := params.Query
 	prs := groupTestPRs()
@@ -228,18 +229,18 @@ func TestBuildGroupNodesWithLinks_AccumulatesAncestorFilters(t *testing.T) {
 
 	api := nodes[0]
 	require.Equal(t, "api", api.Value)
-	require.Equal(t, githubRepoPullsURL("acme/api", baseQuery), api.url)
+	require.Equal(t, search.RepoPullsURL("acme/api", baseQuery), api.url)
 
 	alice := api.Children[0]
 	require.Equal(t, "alice", alice.Value)
 	require.Equal(
 		t,
-		githubRepoPullsURL("acme/api", baseQuery+" author:alice"),
+		search.RepoPullsURL("acme/api", baseQuery+" author:alice"),
 		alice.url,
 	)
 	require.Equal(
 		t,
-		githubRepoPullsURL(
+		search.RepoPullsURL(
 			"acme/api",
 			baseQuery+" author:alice state:open",
 		),
@@ -250,7 +251,7 @@ func TestBuildGroupNodesWithLinks_AccumulatesAncestorFilters(t *testing.T) {
 	require.Equal(t, "bob", bob.Value)
 	require.Equal(
 		t,
-		githubRepoPullsURL(
+		search.RepoPullsURL(
 			"acme/api",
 			baseQuery+" author:bob is:merged",
 		),
@@ -265,13 +266,13 @@ func TestBuildGroupNodesWithLinks_AccumulatesAncestorFilters(t *testing.T) {
 	require.Equal(t, constant.ValueMerged, merged.Value)
 	require.Equal(
 		t,
-		githubRepoPullsURL("acme/api", baseQuery+" is:merged"),
+		search.RepoPullsURL("acme/api", baseQuery+" is:merged"),
 		merged.url,
 	)
 	require.Equal(t, "bob", merged.Children[0].Value)
 	require.Equal(
 		t,
-		githubRepoPullsURL(
+		search.RepoPullsURL(
 			"acme/api",
 			baseQuery+" is:merged author:bob",
 		),
@@ -281,8 +282,8 @@ func TestBuildGroupNodesWithLinks_AccumulatesAncestorFilters(t *testing.T) {
 
 func TestGroupNodeLabel_HyperlinksNestedSearch(t *testing.T) {
 	params := groupTestSearchParams(
-		searchQueryTerm{query: "is:pr"},
-		searchQueryTerm{query: "archived:false"},
+		search.QueryTerm{Query: "is:pr"},
+		search.QueryTerm{Query: "archived:false"},
 	)
 	nodes := buildGroupNodesWithLinks(
 		groupTestPRs(),
@@ -291,7 +292,7 @@ func TestGroupNodeLabel_HyperlinksNestedSearch(t *testing.T) {
 		params,
 	)
 	merged := nodes[0].Children[1].Children[0]
-	wantURL := githubRepoPullsURL(
+	wantURL := search.RepoPullsURL(
 		"acme/api",
 		params.Query+" author:bob is:merged",
 	)
@@ -717,14 +718,14 @@ func TestRenderGroup_Empty(t *testing.T) {
 	require.Empty(t, out)
 }
 
-func groupTestSearchParams(terms ...searchQueryTerm) *SearchParams {
+func groupTestSearchParams(terms ...search.QueryTerm) *search.Params {
 	queries := make([]string, len(terms))
 	for i, term := range terms {
-		queries[i] = term.query
+		queries[i] = term.Query
 	}
-	return &SearchParams{
+	return &search.Params{
 		Query:      strings.Join(queries, " "),
-		queryTerms: terms,
+		QueryTerms: terms,
 	}
 }
 

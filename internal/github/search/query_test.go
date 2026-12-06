@@ -1,4 +1,4 @@
-package main
+package search_test
 
 import (
 	"testing"
@@ -7,6 +7,7 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin/plugintest"
 	"github.com/stretchr/testify/require"
 )
@@ -24,14 +25,14 @@ func TestParseDate_ISO_Passthrough(t *testing.T) {
 		{"2024-01-15T10:30:00", "2024-01-15T10:30:00"},
 	}
 	for _, tt := range tests {
-		got, err := parseDate(tt.input)
+		got, err := search.ParseDate(tt.input)
 		require.NoError(t, err, "parseDate(%q)", tt.input)
 		require.Equal(t, tt.want, got, "parseDate(%q)", tt.input)
 	}
 }
 
 func TestParseDate_Today(t *testing.T) {
-	got, err := parseDate("today")
+	got, err := search.ParseDate("today")
 	require.NoError(t, err)
 	today := time.Now().UTC().Format("2006-01-02")
 	want := ">=" + today
@@ -39,14 +40,14 @@ func TestParseDate_Today(t *testing.T) {
 }
 
 func TestParseDate_Yesterday(t *testing.T) {
-	got, err := parseDate("yesterday")
+	got, err := search.ParseDate("yesterday")
 	require.NoError(t, err)
 	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
 	require.Equal(t, yesterday, got)
 }
 
 func TestParseDate_YesterdayWithOperator(t *testing.T) {
-	got, err := parseDate(">yesterday")
+	got, err := search.ParseDate(">yesterday")
 	require.NoError(t, err)
 	yesterday := time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")
 	want := ">" + yesterday
@@ -54,7 +55,7 @@ func TestParseDate_YesterdayWithOperator(t *testing.T) {
 }
 
 func TestParseDate_RelativeDays(t *testing.T) {
-	got, err := parseDate("3days")
+	got, err := search.ParseDate("3days")
 	require.NoError(t, err)
 	threeDaysAgo := time.Now().UTC().AddDate(0, 0, -3).Format("2006-01-02")
 	want := ">=" + threeDaysAgo
@@ -62,7 +63,7 @@ func TestParseDate_RelativeDays(t *testing.T) {
 }
 
 func TestParseDate_RelativeWeeks(t *testing.T) {
-	got, err := parseDate("2weeks")
+	got, err := search.ParseDate("2weeks")
 	require.NoError(t, err)
 	twoWeeksAgo := time.Now().UTC().AddDate(0, 0, -14).Format("2006-01-02")
 	want := ">=" + twoWeeksAgo
@@ -80,7 +81,7 @@ func TestParseDate_OperatorFlipping(t *testing.T) {
 		{"<=3days", ">="},
 	}
 	for _, tt := range tests {
-		got, err := parseDate(tt.input)
+		got, err := search.ParseDate(tt.input)
 		require.NoError(t, err, "parseDate(%q)", tt.input)
 		require.Equal(t, tt.wantOp, got[:len(tt.wantOp)],
 			"parseDate(%q) = %q, want prefix %q", tt.input, got, tt.wantOp)
@@ -89,7 +90,7 @@ func TestParseDate_OperatorFlipping(t *testing.T) {
 
 func TestParseDate_RelativeHours(t *testing.T) {
 	expected := ">=" + time.Now().UTC().Add(-2*time.Hour).Format("2006-01-02T15:04:05Z")
-	got, err := parseDate("2hours")
+	got, err := search.ParseDate("2hours")
 	require.NoError(t, err)
 	require.Equal(t, expected, got)
 }
@@ -110,7 +111,7 @@ func TestParseDate_UnitAliases(t *testing.T) {
 		"1years",
 	}
 	for _, a := range aliases {
-		got, err := parseDate(a)
+		got, err := search.ParseDate(a)
 		require.NoError(t, err, "parseDate(%q)", a)
 		require.NotEqual(t, a, got, "parseDate(%q) was not parsed (returned unchanged)", a)
 	}
@@ -136,7 +137,7 @@ func TestParseDate_CompoundDurations(t *testing.T) {
 		{"1d1h30m", now.AddDate(0, 0, -1).Add(-1*time.Hour - 30*time.Minute), true},
 	}
 	for _, tt := range tests {
-		got, err := parseDate(tt.input)
+		got, err := search.ParseDate(tt.input)
 		require.NoError(t, err, "parseDate(%q)", tt.input)
 		var wantDate string
 		if tt.dt {
@@ -162,7 +163,7 @@ func TestParseDate_CompoundWithOperator(t *testing.T) {
 		{"<=1mo2w", ">=", now.AddDate(0, -1, -14)},
 	}
 	for _, tt := range tests {
-		got, err := parseDate(tt.input)
+		got, err := search.ParseDate(tt.input)
 		require.NoError(t, err, "parseDate(%q)", tt.input)
 		wantDate := tt.wantOp + tt.want.Format("2006-01-02")
 		require.Equal(t, wantDate, got, "parseDate(%q)", tt.input)
@@ -177,13 +178,13 @@ func TestParseDate_CompoundOrderingViolation(t *testing.T) {
 		"1w1w",
 	}
 	for _, input := range tests {
-		_, err := parseDate(input)
+		_, err := search.ParseDate(input)
 		require.Error(t, err, "parseDate(%q) should error on ordering violation", input)
 	}
 }
 
 func TestParseDate_Empty(t *testing.T) {
-	got, err := parseDate("")
+	got, err := search.ParseDate("")
 	require.NoError(t, err)
 	require.Empty(t, got)
 }
@@ -195,7 +196,7 @@ func TestParseDate_InvalidInput(t *testing.T) {
 		">",
 	}
 	for _, input := range tests {
-		_, err := parseDate(input)
+		_, err := search.ParseDate(input)
 		require.Error(t, err, "parseDate(%q) should error on invalid input", input)
 	}
 }
@@ -316,32 +317,32 @@ func TestParseDrift(t *testing.T) {
 }
 
 func TestBuildORQualifier_Single(t *testing.T) {
-	got := buildORQualifier("author", []string{"user1"})
+	got := search.BuildORQualifier("author", []string{"user1"})
 	require.Equal(t, "author:user1", got)
 }
 
 func TestBuildORQualifier_Multiple(t *testing.T) {
-	got := buildORQualifier("author", []string{"user1", "user2", "user3"})
+	got := search.BuildORQualifier("author", []string{"user1", "user2", "user3"})
 	require.Equal(t, "(author:user1 OR author:user2 OR author:user3)", got)
 }
 
 func TestBuildORQualifier_Empty(t *testing.T) {
-	got := buildORQualifier("author", []string{})
+	got := search.BuildORQualifier("author", []string{})
 	require.Empty(t, got)
 }
 
 func TestBuildORQualifier_Two(t *testing.T) {
-	got := buildORQualifier("author", []string{"a", "b"})
+	got := search.BuildORQualifier("author", []string{"a", "b"})
 	require.Equal(t, "(author:a OR author:b)", got)
 }
 
 func TestBuildOwnerQualifier(t *testing.T) {
-	got := buildOwnerQualifier([]string{"acme", "octocat"})
+	got := search.BuildOwnerQualifier([]string{"acme", "octocat"})
 	require.Equal(t, "(user:acme OR user:octocat)", got)
 }
 
 func TestBuildExcludedOwnerQualifiers(t *testing.T) {
-	got := buildExcludedOwnerQualifiers([]string{"acme", "octocat"})
+	got := search.BuildExcludedOwnerQualifiers([]string{"acme", "octocat"})
 	require.Equal(t, []string{"-org:acme", "-user:acme", "-org:octocat", "-user:octocat"}, got)
 }
 
@@ -351,7 +352,7 @@ func TestBuildSearchQuery_MergesAuthorAndTeamWithoutDuplicates(t *testing.T) {
 	plugintest.ResetCache(t)
 
 	author := cli.CSVFlag{Values: []string{"user-1", "user-2"}}
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Author: &author,
 		Team:   cli.CSVFlag{Values: []string{"ops"}},
 	}, &config.Config{
@@ -369,15 +370,15 @@ func TestBuildSearchQuery_MergesAuthorAndTeamWithoutDuplicates(t *testing.T) {
 	require.Equal(
 		t,
 		"is:pr archived:false state:open author:user-1",
-		params.groupSearchQuery([]groupSearchFilter{{
-			key:   cli.GroupAuthor,
-			query: "author:user-1",
+		params.GroupQuery([]search.GroupFilter{{
+			Key:   cli.GroupAuthor,
+			Query: "author:user-1",
 		}}),
 	)
 }
 
 func TestBuildSearchQuery_UsesOwnerQualifier(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Owner: cli.CSVFlag{Values: []string{"acme"}},
 	}, &config.Config{})
 	require.NoError(t, err)
@@ -385,7 +386,7 @@ func TestBuildSearchQuery_UsesOwnerQualifier(t *testing.T) {
 }
 
 func TestBuildSearchQuery_SelfRequiredUsesGitHubRequiredQualifier(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Review: constant.ReviewFilterSelfRequired,
 	}, &config.Config{})
 	require.NoError(t, err)
@@ -410,7 +411,7 @@ exit 1
 	plugintest.ResetCache(t)
 
 	author := cli.CSVFlag{Values: []string{"dependabot", "dependabot[bot]", "alice"}}
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Author: &author,
 	}, &config.Config{Plugin: pluginPath})
 	require.NoError(t, err)
@@ -434,23 +435,23 @@ func TestSplitNegated_CancelsOpposingValues(t *testing.T) {
 }
 
 func TestBuildFilterQualifiers(t *testing.T) {
-	got := buildFilterQualifiers("involves", []string{"alice", "!bob", "carol"})
+	got := search.BuildFilterQualifiers("involves", []string{"alice", "!bob", "carol"})
 	require.Equal(t, []string{"(involves:alice OR involves:carol)", "-involves:bob"}, got)
 }
 
 func TestBuildFilterQualifiers_AllNegated(t *testing.T) {
-	got := buildFilterQualifiers("commenter", []string{"!bob"})
+	got := search.BuildFilterQualifiers("commenter", []string{"!bob"})
 	require.Equal(t, []string{"-commenter:bob"}, got)
 }
 
 func TestBuildFilterQualifiers_CancelsOpposingValues(t *testing.T) {
-	got := buildFilterQualifiers("involves", []string{"alice", "!ALICE", "bob"})
+	got := search.BuildFilterQualifiers("involves", []string{"alice", "!ALICE", "bob"})
 	require.Equal(t, []string{"involves:bob"}, got)
 }
 
 func TestBuildSearchQuery_NegatedAuthor(t *testing.T) {
 	author := cli.CSVFlag{Values: []string{"user-1", "!user-2"}}
-	params, err := buildSearchQuery(&cli.CLI{Author: &author}, &config.Config{})
+	params, err := search.BuildQuery(&cli.CLI{Author: &author}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "is:pr archived:false state:open author:user-1 -author:user-2", params.Query)
 }
@@ -460,7 +461,7 @@ func TestBuildSearchQuery_NegatedTeamExcludesMembers(t *testing.T) {
 	pluginPath := plugintest.WriteExecutable(t, dir, "prl-plugin-example", "#!/bin/sh\nexit 1\n")
 	plugintest.ResetCache(t)
 
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Team: cli.CSVFlag{Values: []string{"!ops"}},
 	}, &config.Config{
 		Plugin: pluginPath,
@@ -482,7 +483,7 @@ func TestBuildSearchQuery_NegatedTeamCancelsOverlappingPositiveAuthor(t *testing
 	plugintest.ResetCache(t)
 
 	author := cli.CSVFlag{Values: []string{"user-1"}}
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Author: &author,
 		Team:   cli.CSVFlag{Values: []string{"!ops"}},
 	}, &config.Config{
@@ -516,7 +517,7 @@ func TestBuildSearchQuery_MixedTeamsOverrideDefaultAuthorScope(t *testing.T) {
 		},
 	}
 	cli.Normalize(cfg)
-	params, err := buildSearchQuery(cli, cfg)
+	params, err := search.BuildQuery(cli, cfg)
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -526,7 +527,7 @@ func TestBuildSearchQuery_MixedTeamsOverrideDefaultAuthorScope(t *testing.T) {
 }
 
 func TestBuildSearchQuery_NegatedRequestedReviewers(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		ReviewRequested: cli.CSVFlag{Values: []string{
 			"alice",
 			"!bob",
@@ -544,24 +545,8 @@ func TestBuildSearchQuery_NegatedRequestedReviewers(t *testing.T) {
 	)
 }
 
-func TestBuildSearchQuery_NegatedRepo(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
-		Repo: cli.CSVFlag{Values: []string{"acme/foo", "!acme/bar"}},
-	}, &config.Config{})
-	require.NoError(t, err)
-	require.Equal(t, "is:pr archived:false state:open repo:acme/foo -repo:acme/bar", params.Query)
-	require.Equal(
-		t,
-		githubRepoPullsURL("acme/foo", "is:pr archived:false state:open author:alice"),
-		groupSearchURL(params, []groupSearchFilter{{
-			key:   cli.GroupAuthor,
-			query: "author:alice",
-		}}),
-	)
-}
-
 func TestBuildSearchQuery_RepoCancellationUsesQualifiedNames(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Owner: cli.CSVFlag{Values: []string{"acme"}},
 		Repo:  cli.CSVFlag{Values: []string{"foo", "!acme/foo"}},
 	}, &config.Config{})
@@ -570,7 +555,7 @@ func TestBuildSearchQuery_RepoCancellationUsesQualifiedNames(t *testing.T) {
 }
 
 func TestBuildSearchQuery_PurelyNegatedRepoStillScopesByOwner(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Owner: cli.CSVFlag{Values: []string{"acme"}},
 		Repo:  cli.CSVFlag{Values: []string{"!acme/bar"}},
 	}, &config.Config{})
@@ -579,7 +564,7 @@ func TestBuildSearchQuery_PurelyNegatedRepoStillScopesByOwner(t *testing.T) {
 }
 
 func TestBuildSearchQuery_NegatedOwner(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Owner: cli.CSVFlag{Values: []string{"acme", "!other"}},
 	}, &config.Config{})
 	require.NoError(t, err)
@@ -591,7 +576,7 @@ func TestBuildSearchQuery_NegatedOwner(t *testing.T) {
 }
 
 func TestBuildSearchQuery_NegatedOwnerStillAppliesWithPositiveRepo(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Owner: cli.CSVFlag{Values: []string{"!acme"}},
 		Repo:  cli.CSVFlag{Values: []string{"acme/foo"}},
 	}, &config.Config{})
@@ -604,7 +589,7 @@ func TestBuildSearchQuery_NegatedOwnerStillAppliesWithPositiveRepo(t *testing.T)
 }
 
 func TestBuildSearchQuery_NegatedOwnerDoesNotQualifyShorthandRepo(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Owner: cli.CSVFlag{Values: []string{"!acme"}},
 		Repo:  cli.CSVFlag{Values: []string{"foo"}},
 	}, &config.Config{})
@@ -617,7 +602,7 @@ func TestBuildSearchQuery_NegatedOwnerDoesNotQualifyShorthandRepo(t *testing.T) 
 }
 
 func TestBuildSearchQuery_MultipleOwnersQualifyShorthandRepoWithFirst(t *testing.T) {
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Owner: cli.CSVFlag{Values: []string{"acme", "other"}},
 		Repo:  cli.CSVFlag{Values: []string{"foo"}},
 	}, &config.Config{})
@@ -636,7 +621,7 @@ exit 1
 `)
 	plugintest.ResetCache(t)
 
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Owner: cli.CSVFlag{Values: []string{"acme", "other"}},
 		Topic: "platform",
 	}, &config.Config{Plugin: pluginPath})
@@ -660,7 +645,7 @@ exit 1
 `)
 	plugintest.ResetCache(t)
 
-	params, err := buildSearchQuery(&cli.CLI{
+	params, err := search.BuildQuery(&cli.CLI{
 		Owner: cli.CSVFlag{Values: []string{"!acme"}},
 		Topic: "platform",
 	}, &config.Config{Plugin: pluginPath})
@@ -676,7 +661,7 @@ func TestBuildSearchQuery_TopicRequiresPlugin(t *testing.T) {
 	plugintest.ResetCache(t)
 	t.Setenv("PATH", "")
 
-	_, err := buildSearchQuery(&cli.CLI{
+	_, err := search.BuildQuery(&cli.CLI{
 		Topic: "platform",
 	}, &config.Config{})
 	require.EqualError(t, err, "--topic requires a plugin (no prl-plugin-* binary found)")

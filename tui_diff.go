@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -51,7 +52,7 @@ func (m *tuiModel) fetchDiffCmd(key github.PRKey) tea.Cmd {
 			err:              err,
 		}
 		if err == nil {
-			msg.patchDigest = hashString(raw)
+			msg.patchDigest = search.HashString(raw)
 			if raw == cached.diff && cached.patch != nil {
 				msg.patch = cached.patch
 			} else {

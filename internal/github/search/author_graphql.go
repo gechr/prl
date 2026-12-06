@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 )
 
@@ -104,7 +105,7 @@ func (w searchWindow) partitions(count int, order string) []searchWindow {
 		last := start + (i+1)*(end-start)/n - 1
 		windows[i] = searchWindow{time.Unix(first, 0).UTC(), time.Unix(last, 0).UTC()}
 	}
-	if order == valueDesc {
+	if order == constant.ValueDesc {
 		slices.Reverse(windows)
 	}
 	return windows

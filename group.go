@@ -15,6 +15,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 	xstrings "github.com/gechr/x/strings"
@@ -52,12 +53,6 @@ type groupNode struct {
 	Children []groupNode `json:"children,omitempty"`
 	colorKey string
 	url      string
-}
-
-type groupSearchFilter struct {
-	key   cli.GroupKey
-	query string
-	repo  string
 }
 
 // groupAuthorResolver lazily creates an author resolver only when an author
@@ -98,7 +93,7 @@ func commonOwner(prs []github.PullRequest) string {
 // names. Multiple positive owner scopes stay qualified even when the fetched
 // sample happens to contain results from only one of them.
 func shouldStripGroupRepoOwner(prs []github.PullRequest, owners []string) bool {
-	positive, _ := cli.SplitNegated(filterAllValue(owners))
+	positive, _ := cli.SplitNegated(search.FilterAllValue(owners))
 	return len(positive) <= 1 && commonOwner(prs) != ""
 }
 
@@ -162,7 +157,7 @@ func buildGroupNodesWithLinks(
 	prs []github.PullRequest,
 	keys []cli.GroupKey,
 	stripRepoOwner bool,
-	params *SearchParams,
+	params *search.Params,
 ) []groupNode {
 	return buildGroupNodesRecursive(
 		prs,
@@ -181,8 +176,8 @@ func buildGroupNodesRecursive(
 	prs []github.PullRequest,
 	keys []cli.GroupKey,
 	stripRepoOwner bool,
-	params *SearchParams,
-	path []groupSearchFilter,
+	params *search.Params,
+	path []search.GroupFilter,
 	linkable bool,
 ) []groupNode {
 	if len(keys) == 0 {
@@ -205,12 +200,12 @@ func buildGroupNodesRecursive(
 			qualifier := groupSearchQualifier(key, value, sub)
 			nodeLinkable = qualifier != ""
 			if nodeLinkable {
-				filter := groupSearchFilter{
-					key:   key,
-					query: qualifier,
+				filter := search.GroupFilter{
+					Key:   key,
+					Query: qualifier,
 				}
 				if key == cli.GroupRepo {
-					filter.repo = groupSearchRepo(value, sub)
+					filter.Repo = groupSearchRepo(value, sub)
 				}
 				nodePath = append(slices.Clone(path), filter)
 			}
@@ -238,24 +233,24 @@ func buildGroupNodesRecursive(
 	return nodes
 }
 
-func groupSearchURL(params *SearchParams, path []groupSearchFilter) string {
+func groupSearchURL(params *search.Params, path []search.GroupFilter) string {
 	for _, filter := range slices.Backward(path) {
-		if filter.repo != "" {
-			return githubRepoPullsURL(
-				filter.repo,
-				params.groupSearchQueryScoped(path, true),
+		if filter.Repo != "" {
+			return search.RepoPullsURL(
+				filter.Repo,
+				params.GroupQueryScoped(path, true),
 			)
 		}
 	}
-	for _, term := range params.queryTerms {
-		if term.repo != "" {
-			return githubRepoPullsURL(
-				term.repo,
-				params.groupSearchQueryScoped(path, true),
+	for _, term := range params.QueryTerms {
+		if term.Repo != "" {
+			return search.RepoPullsURL(
+				term.Repo,
+				params.GroupQueryScoped(path, true),
 			)
 		}
 	}
-	return githubSearchURL(params.groupSearchQuery(path))
+	return search.URL(params.GroupQuery(path))
 }
 
 // groupSearchQualifier maps a bucket to the GitHub search expression that
@@ -382,7 +377,7 @@ func renderGroup(
 	entityColor func(string) color.Color,
 	termWidth, termHeight int,
 	authorResolver *author.Resolver,
-	params *SearchParams,
+	params *search.Params,
 	stripRepoOwner bool,
 	method xansi.Method,
 ) (string, error) {

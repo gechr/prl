@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"errors"
@@ -22,8 +22,17 @@ import (
 
 const graphQLVarFirst = "first"
 
-// SearchParams holds the parameters for a GitHub search API call.
-type SearchParams struct {
+const (
+	valueCIActionNeeded   = "ACTION_REQUIRED"
+	valueCICancelled      = "CANCELLED"
+	valueCIStartupFailed  = "STARTUP_FAILURE"
+	valueCITimedOut       = "TIMED_OUT"
+	valueMergeStateBehind = "BEHIND"
+	valueMergeStateClean  = "CLEAN"
+)
+
+// Params holds the parameters for a GitHub search API call.
+type Params struct {
 	Query      string
 	Sort       string
 	Order      string
@@ -32,26 +41,26 @@ type SearchParams struct {
 	// PRRefs lists pull requests named directly on the command line. When set,
 	// they are fetched as-is and Query only describes them.
 	PRRefs           []github.Ref
-	queryTerms       []searchQueryTerm
+	QueryTerms       []QueryTerm `json:"-"`
 	createdQualifier string
 }
 
-func (p *SearchParams) groupSearchQuery(path []groupSearchFilter) string {
-	return p.groupSearchQueryScoped(path, false)
+func (p *Params) GroupQuery(path []GroupFilter) string {
+	return p.GroupQueryScoped(path, false)
 }
 
-func (p *SearchParams) groupSearchQueryScoped(
-	path []groupSearchFilter,
+func (p *Params) GroupQueryScoped(
+	path []GroupFilter,
 	repoScoped bool,
 ) string {
 	replaced := make(map[cli.GroupKey]bool, len(path))
 	var pathQueries []string
 	for _, filter := range path {
-		if filter.key != cli.GroupLabel {
-			replaced[filter.key] = true
+		if filter.Key != cli.GroupLabel {
+			replaced[filter.Key] = true
 		}
-		if !repoScoped || (filter.key != cli.GroupRepo && filter.key != cli.GroupOwner) {
-			pathQueries = append(pathQueries, filter.query)
+		if !repoScoped || (filter.Key != cli.GroupRepo && filter.Key != cli.GroupOwner) {
+			pathQueries = append(pathQueries, filter.Query)
 		}
 	}
 	if repoScoped {
@@ -59,41 +68,41 @@ func (p *SearchParams) groupSearchQueryScoped(
 		replaced[cli.GroupOwner] = true
 	}
 
-	terms := p.queryTerms
+	terms := p.QueryTerms
 	if len(terms) == 0 && p.Query != "" {
-		terms = []searchQueryTerm{{query: p.Query}}
+		terms = []QueryTerm{{Query: p.Query}}
 	}
-	kept := xslices.Filter(terms, func(term searchQueryTerm) bool {
-		return !term.grouped || !replaced[term.key]
+	kept := xslices.Filter(terms, func(term QueryTerm) bool {
+		return !term.Grouped || !replaced[term.Key]
 	})
 
 	// Insert exact path qualifiers before any remaining generated OR scope.
-	// This preserves the query shape GitHub already accepts from buildSearchQuery.
+	// This preserves the query shape GitHub already accepts from BuildQuery.
 	insertAt := len(kept)
 	for i, term := range kept {
-		if strings.HasPrefix(term.query, "(") && strings.Contains(term.query, " OR ") {
+		if strings.HasPrefix(term.Query, "(") && strings.Contains(term.Query, " OR ") {
 			insertAt = i
 			break
 		}
 	}
 	queries := make([]string, 0, len(kept)+len(pathQueries))
-	queries = append(queries, xslices.Map(kept[:insertAt], func(term searchQueryTerm) string {
-		return term.query
+	queries = append(queries, xslices.Map(kept[:insertAt], func(term QueryTerm) string {
+		return term.Query
 	})...)
 	queries = append(queries, pathQueries...)
-	queries = append(queries, xslices.Map(kept[insertAt:], func(term searchQueryTerm) string {
-		return term.query
+	queries = append(queries, xslices.Map(kept[insertAt:], func(term QueryTerm) string {
+		return term.Query
 	})...)
 	return strings.Join(queries, " ")
 }
 
-// searchQueryTerm retains the dimension that produced a generated qualifier so
+// QueryTerm retains the dimension that produced a generated qualifier so
 // group links can replace broad scopes without parsing the rendered query.
-type searchQueryTerm struct {
-	query   string
-	key     cli.GroupKey
-	grouped bool
-	repo    string
+type QueryTerm struct {
+	Query   string       `json:"-"`
+	Key     cli.GroupKey `json:"-"`
+	Grouped bool         `json:"-"`
+	Repo    string       `json:"-"`
 }
 
 // searchResponse matches the GitHub Search Issues API JSON response.
@@ -176,34 +185,20 @@ type graphQLSearchPRNode struct {
 	URL        string            `json:"url"`
 }
 
-// buildDryRunOutput returns the search query string for dry-run display.
-func (p *prl) buildDryRunOutput(params *SearchParams, opts *cli.CLI) string {
-	var parts []string
-	parts = append(parts, p.theme.Bold.Render("query:")+" "+params.Query)
-	if params.Sort != "" {
-		parts = append(parts, p.theme.Bold.Render("sort:")+" "+params.Sort)
-		parts = append(parts, p.theme.Bold.Render("order:")+" "+params.Order)
-	}
-	parts = append(parts, fmt.Sprintf("%s %d", p.theme.Bold.Render("limit:"), params.TotalLimit))
-	if opts.Drift != "" {
-		if op, threshold, err := cli.ParseDrift(opts.Drift); err == nil {
-			parts = append(parts, p.theme.Bold.Render("drift:")+" "+formatDrift(op, threshold))
-		}
-	}
-	if opts.Send {
-		parts = append(parts, p.theme.Bold.Render("slack:")+" "+formatSlackDryRun(opts))
-	}
-	return strings.Join(parts, constant.Newline)
+type GroupFilter struct {
+	Key   cli.GroupKey `json:"-"`
+	Query string       `json:"-"`
+	Repo  string       `json:"-"`
 }
 
-// buildSearchQuery constructs a GitHub search query and parameters.
-func buildSearchQuery(opts *cli.CLI, cfg *config.Config) (*SearchParams, error) {
+// BuildQuery constructs a GitHub search query and parameters.
+func BuildQuery(opts *cli.CLI, cfg *config.Config) (*Params, error) {
 	refs, err := github.ParseRefs(opts.Query)
 	if err != nil {
 		return nil, err
 	}
 	if len(refs) > 0 {
-		return &SearchParams{
+		return &Params{
 			Query:      strings.Join(xslices.Map(refs, github.Ref.String), " "),
 			PerPage:    len(refs),
 			TotalLimit: len(refs),
@@ -211,21 +206,21 @@ func buildSearchQuery(opts *cli.CLI, cfg *config.Config) (*SearchParams, error) 
 		}, nil
 	}
 
-	var terms []searchQueryTerm
+	var terms []QueryTerm
 	add := func(queries ...string) {
 		for _, query := range queries {
 			if query != "" {
-				terms = append(terms, searchQueryTerm{query: query})
+				terms = append(terms, QueryTerm{Query: query})
 			}
 		}
 	}
 	addGroup := func(key cli.GroupKey, queries ...string) {
 		for _, query := range queries {
 			if query != "" {
-				terms = append(terms, searchQueryTerm{
-					query:   query,
-					key:     key,
-					grouped: true,
+				terms = append(terms, QueryTerm{
+					Query:   query,
+					Key:     key,
+					Grouped: true,
 				})
 			}
 		}
@@ -252,7 +247,7 @@ func buildSearchQuery(opts *cli.CLI, cfg *config.Config) (*SearchParams, error) 
 	// positive owner scope used to qualify shorthand repository names. With
 	// several positive owners the first one wins - GitHub rejects an unqualified
 	// "repo:name" outright, so a best guess beats a guaranteed 422.
-	ownerVals := filterAllValue(opts.Owner.Values)
+	ownerVals := FilterAllValue(opts.Owner.Values)
 	positiveOwners, negativeOwners := cli.SplitNegated(ownerVals)
 	qualifiedOwner := firstOwner(positiveOwners)
 
@@ -274,7 +269,7 @@ func buildSearchQuery(opts *cli.CLI, cfg *config.Config) (*SearchParams, error) 
 		if q := buildORQualifier("repo", positiveRepos); q != "" {
 			addGroup(cli.GroupRepo, q)
 			if len(positiveRepos) == 1 && strings.Contains(positiveRepos[0], "/") {
-				terms[len(terms)-1].repo = positiveRepos[0]
+				terms[len(terms)-1].Repo = positiveRepos[0]
 			}
 		}
 		for _, r := range negativeRepos {
@@ -341,24 +336,24 @@ func buildSearchQuery(opts *cli.CLI, cfg *config.Config) (*SearchParams, error) 
 		authorValues = opts.Author.Values
 	}
 	authorPositive, authorNegative := cli.SplitNegated(
-		xslices.UniqueFold(filterAllValue(authorValues)),
+		xslices.UniqueFold(FilterAllValue(authorValues)),
 	)
 	bots := author.DiscoverBots(cfg)
 
 	// Commenter filter
-	commenterVals := filterAllValue(opts.Commenter.Values)
+	commenterVals := FilterAllValue(opts.Commenter.Values)
 	add(buildFilterQualifiers("commenter", commenterVals)...)
 
 	// Involves filter
-	involvesVals := filterAllValue(opts.Involves.Values)
+	involvesVals := FilterAllValue(opts.Involves.Values)
 	add(buildFilterQualifiers("involves", involvesVals)...)
 
 	// Reviewed-by filter
-	reviewedByVals := filterAllValue(opts.ReviewedBy.Values)
+	reviewedByVals := FilterAllValue(opts.ReviewedBy.Values)
 	add(buildFilterQualifiers("reviewed-by", reviewedByVals)...)
 
 	// Review-requested: split into user and team while preserving negation.
-	reqVals := filterAllValue(opts.ReviewRequested.Values)
+	reqVals := FilterAllValue(opts.ReviewRequested.Values)
 	if len(reqVals) > 0 {
 		var userReqs, teamReqs []string
 		for _, v := range reqVals {
@@ -424,7 +419,7 @@ func buildSearchQuery(opts *cli.CLI, cfg *config.Config) (*SearchParams, error) 
 		}
 		addGroup(cli.GroupRepo, buildORQualifier("repo", qualifiedRepos))
 		if len(qualifiedRepos) == 1 && strings.Contains(qualifiedRepos[0], "/") {
-			terms[len(terms)-1].repo = qualifiedRepos[0]
+			terms[len(terms)-1].Repo = qualifiedRepos[0]
 		}
 	}
 
@@ -498,7 +493,7 @@ func buildSearchQuery(opts *cli.CLI, cfg *config.Config) (*SearchParams, error) 
 	// descending order so that the most recent/relevant results are returned
 	// first, which matters when results are truncated by the limit.
 	sortField := ""
-	order := valueDesc
+	order := constant.ValueDesc
 	switch opts.SortField() {
 	case github.SortCreated:
 		sortField = constant.ValueCreated
@@ -513,17 +508,17 @@ func buildSearchQuery(opts *cli.CLI, cfg *config.Config) (*SearchParams, error) 
 	}
 
 	limit := opts.LimitValue()
-	perPage := min(limit, maxPerPage)
+	perPage := min(limit, constant.MaxPerPage)
 
-	return &SearchParams{
-		Query: strings.Join(xslices.Map(terms, func(term searchQueryTerm) string {
-			return term.query
+	return &Params{
+		Query: strings.Join(xslices.Map(terms, func(term QueryTerm) string {
+			return term.Query
 		}), " "),
 		Sort:             sortField,
 		Order:            order,
 		PerPage:          perPage,
 		TotalLimit:       limit,
-		queryTerms:       slices.Clone(terms),
+		QueryTerms:       slices.Clone(terms),
 		createdQualifier: createdQualifier,
 	}, nil
 }
@@ -581,8 +576,8 @@ func firstOwner(positiveOwners []string) string {
 	return positiveOwners[0]
 }
 
-// shouldShowAuthor returns true if the author column should be shown in table mode.
-func shouldShowAuthor(cli *cli.CLI) bool {
+// ShouldShowAuthor returns true if the author column should be shown in table mode.
+func ShouldShowAuthor(cli *cli.CLI) bool {
 	if len(cli.Team.Values) > 0 {
 		return true
 	}
@@ -637,7 +632,7 @@ func toPullRequest(item searchItem) github.PullRequest {
 }
 
 // executeSearch queries the GitHub Search Issues API and returns parsed PRs.
-func executeSearch(rest *api.RESTClient, params *SearchParams) ([]github.PullRequest, error) {
+func executeSearch(rest *api.RESTClient, params *Params) ([]github.PullRequest, error) {
 	var allPRs []github.PullRequest
 	page := 1
 
@@ -682,7 +677,7 @@ func executeSearch(rest *api.RESTClient, params *SearchParams) ([]github.PullReq
 func executeListSearch(
 	rest *api.RESTClient,
 	getGQL func() (*api.GraphQLClient, error),
-	params *SearchParams,
+	params *Params,
 	preferGraphQL bool,
 ) ([]github.PullRequest, error) {
 	if len(params.PRRefs) > 0 {
@@ -690,7 +685,7 @@ func executeListSearch(
 		if err != nil {
 			return nil, err
 		}
-		return fetchPRsByRef(gql, params.PRRefs)
+		return FetchPRsByRef(gql, params.PRRefs)
 	}
 	if preferGraphQL {
 		if prs, ok := tryExecuteListSearchGraphQL(getGQL, params); ok {
@@ -706,7 +701,7 @@ func executeListSearch(
 
 func tryExecuteListSearchGraphQL(
 	getGQL func() (*api.GraphQLClient, error),
-	params *SearchParams,
+	params *Params,
 ) ([]github.PullRequest, bool) {
 	if getGQL == nil {
 		return nil, false
@@ -732,13 +727,13 @@ func tryExecuteListSearchGraphQL(
 
 // executeSearchGraphQL queries GitHub's GraphQL search endpoint and returns
 // parsed PRs. It deliberately selects only cheap per-node fields: merge status
-// and review decision are hydrated afterwards by hydrateListMetadata, which
+// and review decision are hydrated afterwards by HydrateMetadata, which
 // batches them into chunked node queries. Selecting them here as well made a
 // full page of results expensive enough for GitHub to time the search out at
 // higher --limit values.
 func executeSearchGraphQL(
 	gql *api.GraphQLClient,
-	params *SearchParams,
+	params *Params,
 ) ([]github.PullRequest, error) {
 	var allPRs []github.PullRequest
 	var cursor *string
@@ -806,7 +801,7 @@ func executeSearchGraphQL(
 	return allPRs, nil
 }
 
-func graphQLSearchQuery(params *SearchParams) string {
+func graphQLSearchQuery(params *Params) string {
 	query := params.Query
 	if params.Sort != "" {
 		query += " sort:" + params.Sort + "-" + params.Order
@@ -869,9 +864,9 @@ func toPullRequestGraphQL(node graphQLSearchPRNode) github.PullRequest {
 	}
 }
 
-// executeCount queries the GitHub Search Issues API and returns the total result count.
+// ExecuteCount queries the GitHub Search Issues API and returns the total result count.
 // It fetches a single item to minimise data transfer.
-func executeCount(rest *api.RESTClient, params *SearchParams) (int, error) {
+func ExecuteCount(rest *api.RESTClient, params *Params) (int, error) {
 	if len(params.PRRefs) > 0 {
 		return len(params.PRRefs), nil
 	}
@@ -897,39 +892,31 @@ func executeCount(rest *api.RESTClient, params *SearchParams) (int, error) {
 	return resp.TotalCount, nil
 }
 
-// executeWebSearch opens the GitHub search in the browser.
-func executeWebSearch(params *SearchParams) error {
+// ExecuteWebSearch opens the GitHub search in the browser.
+func ExecuteWebSearch(params *Params) error {
 	if len(params.PRRefs) > 0 {
 		return desktop.OpenURL(xslices.Map(params.PRRefs, github.Ref.URL)...)
 	}
-	return desktop.OpenURL(githubSearchURL(params.Query))
+	return desktop.OpenURL(URL(params.Query))
 }
 
-// githubSearchURL returns the GitHub pull-request search page for query.
-func githubSearchURL(query string) string {
+// URL returns the GitHub pull-request search page for query.
+func URL(query string) string {
 	return "https://github.com/search?q=" + url.QueryEscape(query) + "&type=pullrequests"
 }
 
-// githubRepoPullsURL returns a repository-local pull-request search page.
-func githubRepoPullsURL(repo, query string) string {
+// RepoPullsURL returns a repository-local pull-request search page.
+func RepoPullsURL(repo, query string) string {
 	owner, name, ok := strings.Cut(repo, "/")
 	if !ok {
-		return githubSearchURL(query)
+		return URL(query)
 	}
 	return "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(name) +
 		"/pulls?q=" + url.QueryEscape(query)
 }
 
-// formatSlackDryRun returns a human-readable summary of where --send will route.
-func formatSlackDryRun(cli *cli.CLI) string {
-	if cli.SendTo != "" {
-		return cli.SendTo + " (--send-to override)"
-	}
-	return "(via plugin)"
-}
-
-// filterAllValue removes "all" from a values slice (meaning "don't filter").
-func filterAllValue(values []string) []string {
+// FilterAllValue removes "all" from a values slice (meaning "don't filter").
+func FilterAllValue(values []string) []string {
 	var result []string
 	for _, v := range values {
 		if strings.ToLower(v) != constant.ValueAll {

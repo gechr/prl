@@ -22,7 +22,7 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 	pr := testReviewPullRequest()
 	var calls []string
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		g := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+		g := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		require.Equal(t, 1, strings.Count(g.Query, " url createdAt "))
 		require.Equal(t, 1, strings.Count(g.Query, "viewerCanDelete"))
 		require.Equal(t, 1, strings.Count(g.Query, "viewerCanUpdate"))
@@ -90,7 +90,7 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 func TestDiffReviewCommentsDisabled(t *testing.T) {
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Errorf("unexpected comment request: %s", req.Method)
-		return nil, errUnexpectedGraphQLCall
+		return nil, githubtest.ErrUnexpectedGraphQLCall
 	})
 	m := inlineDiffModel(t, 100, config.ThemeDark, transport)
 	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
@@ -194,7 +194,7 @@ func TestFetchDiffRechecksComparisonAroundPatch(t *testing.T) {
 
 func TestThreadResolutionSupersedesOutstandingRead(t *testing.T) {
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		g := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+		g := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		if strings.Contains(g.Query, "mutation") {
 			return githubtest.JSONResponse(req, http.StatusOK, `{"data":{"update":{"thread":{
 				"id":"topic","isResolved":true,"viewerCanUnresolve":true}}}}`), nil

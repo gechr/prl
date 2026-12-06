@@ -93,7 +93,7 @@ func cloneRepos(clients *github.Clients, prs []github.PullRequest, vcs string) e
 	var cloned atomic.Int32
 
 	// Limit concurrent clones to avoid overwhelming the network/system.
-	sem := make(chan struct{}, maxConcurrency)
+	sem := make(chan struct{}, constant.MaxConcurrency)
 
 	for _, t := range toClone {
 		key, url, label := prLink(t)
@@ -217,7 +217,7 @@ func fetchHeadBranchesGraphQL(
 					}
 				}
 			}`,
-			map[string]any{keyIDs: ids},
+			map[string]any{constant.KeyIDs: ids},
 			&result,
 		); err != nil {
 			return nil, fmt.Errorf("querying head branch names by node id: %w", err)

@@ -31,6 +31,7 @@ import (
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/event"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
@@ -210,10 +211,10 @@ func run(c *cli.CLI, rt *conductor.Runtime, prl *prl) error {
 	cli.ApplyOutputOverrides()
 
 	// The browser applies its saved filters before resolving the query.
-	var params *SearchParams
+	var params *search.Params
 	var err error
 	if mode == "" || cli.Dry {
-		params, err = buildSearchQuery(cli, cfg)
+		params, err = search.BuildQuery(cli, cfg)
 		if err != nil {
 			return err
 		}
@@ -227,7 +228,7 @@ func run(c *cli.CLI, rt *conductor.Runtime, prl *prl) error {
 
 	// Web mode
 	if cli.Web {
-		return executeWebSearch(params)
+		return search.ExecuteWebSearch(params)
 	}
 
 	if mode != "" && !terminal.Is(os.Stdout) {
@@ -247,7 +248,7 @@ func run(c *cli.CLI, rt *conductor.Runtime, prl *prl) error {
 
 	// Count mode: use API total_count (single lightweight request)
 	if cli.Count {
-		count, cErr := executeCount(clients.REST, params)
+		count, cErr := search.ExecuteCount(clients.REST, params)
 		if cErr != nil {
 			return cErr
 		}
@@ -391,7 +392,7 @@ func runWatch(
 	opts *cli.CLI,
 	cfg *config.Config,
 	tty bool,
-	params *SearchParams,
+	params *search.Params,
 	s spinner,
 ) error {
 	// First fetch with spinner before entering the alternate screen.
@@ -405,7 +406,7 @@ func runWatch(
 		changed bool
 		err     error
 	}
-	cache := newListMetadataCache()
+	cache := search.NewMetadataCache()
 	read := func(readCLI *cli.CLI, previous []github.PullRequest, changed event.Changes) fetchResult {
 		if len(changed) == 0 {
 			out, prs, err := buildOutput(p, clients, readCLI, cfg, tty, params, cache)
@@ -415,7 +416,7 @@ func runWatch(
 		if err != nil {
 			return fetchResult{events: changed, err: err}
 		}
-		prs, err := refreshWatchEvents(gql, readCLI, params, previous, changed, cache)
+		prs, err := search.RefreshWatchEvents(gql, readCLI, params, previous, changed, cache)
 		var out string
 		if err == nil && len(prs) > 0 {
 			out, err = renderOutput(p, readCLI, cfg, tty, prs)
@@ -430,7 +431,7 @@ func runWatch(
 	}
 	// Watch mode keeps its previous startup behaviour and can render any saved
 	// result immediately while it refreshes in the background.
-	cachedPRs, membershipAt, cachedErr := loadListResultSnapshot(opts, params, 0)
+	cachedPRs, membershipAt, cachedErr := search.LoadResultSnapshot(opts, params, 0)
 	cachedOK := !membershipAt.IsZero()
 	if cachedErr != nil {
 		clog.Debug().Err(cachedErr).Msg("list cache load failed")
@@ -445,7 +446,7 @@ func runWatch(
 			return read(initialCLI, nil, nil)
 		})
 		if r.err == nil && !initialFetchDeferred {
-			if err := saveListResultCache(opts, params, r.prs); err != nil {
+			if err := search.SaveResultCache(opts, params, r.prs); err != nil {
 				clog.Debug().Err(err).Msg("list cache save failed")
 			}
 		}
@@ -487,8 +488,8 @@ func runWatch(
 			return
 		}
 		validating++
-		go func(prs []github.PullRequest, cache *listMetadataCache) {
-			changed, err := validateCachedHeads(validationClient, prs, cache)
+		go func(prs []github.PullRequest, cache *search.MetadataCache) {
+			changed, err := search.ValidateCachedHeads(validationClient, prs, cache)
 			validations <- validationResult{changed: changed, err: err}
 		}(append([]github.PullRequest(nil), prs...), cache)
 	}
@@ -559,7 +560,7 @@ func runWatch(
 				lastPRs = nil
 			}
 			streams.Sync(lastPRs)
-			if r.events != nil && r.err == nil && needsListMergeStatus(opts) {
+			if r.events != nil && r.err == nil && search.NeedsMergeStatus(opts) {
 				for _, pr := range r.prs {
 					streams.FollowUpHead(pr, r.events[github.MakePRKey(pr)])
 				}
@@ -575,7 +576,12 @@ func runWatch(
 				}
 			}
 			if r.err == nil && !membershipAt.IsZero() {
-				if err := saveListResultCacheAt(opts, params, lastPRs, membershipAt); err != nil {
+				if err := search.SaveResultCacheAt(
+					opts,
+					params,
+					lastPRs,
+					membershipAt,
+				); err != nil {
 					clog.Debug().Err(err).Msg("list cache save failed")
 				}
 			}
@@ -655,13 +661,6 @@ func shouldDeferInitialWatchEnrichment(cli *cli.CLI, tty bool) bool {
 	return true
 }
 
-// Grouped output uses search fields unless a readiness or CI filter needs enrichment.
-func needsListMergeStatus(cli *cli.CLI) bool {
-	needsEnrich := cli.PRState() == github.StateReady || cli.CIFilter().Active()
-	return needsEnrich ||
-		!cli.Quick && cli.OutputFormat() == config.OutputTable && !cli.GroupActive()
-}
-
 // buildOutput runs the search+filter+enrich+render pipeline and returns the
 // rendered output string, the PRs (for re-rendering on resize), and any error.
 func buildOutput(
@@ -670,15 +669,15 @@ func buildOutput(
 	cli *cli.CLI,
 	cfg *config.Config,
 	tty bool,
-	params *SearchParams,
-	cache *listMetadataCache,
+	params *search.Params,
+	cache *search.MetadataCache,
 ) (string, []github.PullRequest, error) {
-	loader := listLoader{rest: clients.REST, graphQL: clients.GraphQL, cache: cache}
-	result, err := loader.load(cli, params)
-	if err != nil || len(result.prs) == 0 {
+	loader := search.Loader{REST: clients.REST, GraphQL: clients.GraphQL, Cache: cache}
+	result, err := loader.Load(cli, params)
+	if err != nil || len(result.PRs) == 0 {
 		return "", nil, err
 	}
-	prs := result.prs
+	prs := result.PRs
 
 	// Render output
 	out, rErr := renderOutput(p, cli, cfg, tty, prs)
@@ -692,14 +691,14 @@ func buildOutput(
 func groupCapSuffix(
 	rest *api.RESTClient,
 	cli *cli.CLI,
-	params *SearchParams,
+	params *search.Params,
 	rawFetched int,
 	tty bool,
 ) string {
 	if cli.LimitExplicit || rawFetched < constant.MaxGroupResults {
 		return ""
 	}
-	total, err := executeCount(rest, params)
+	total, err := search.ExecuteCount(rest, params)
 	if err != nil || total <= rawFetched {
 		return ""
 	}
@@ -745,23 +744,23 @@ func runOnce(
 	cli *cli.CLI,
 	cfg *config.Config,
 	tty bool,
-	params *SearchParams,
+	params *search.Params,
 	stopSpinner func(),
 ) (string, error) {
 	prl = prl.forTerminal(tty)
 
-	loader := listLoader{rest: clients.REST, graphQL: clients.GraphQL}
-	result, err := loader.load(cli, params)
+	loader := search.Loader{REST: clients.REST, GraphQL: clients.GraphQL}
+	result, err := loader.Load(cli, params)
 	if err != nil {
 		return "", err
 	}
-	if len(result.prs) == 0 {
-		if cli.ExitZero && !result.matched {
+	if len(result.PRs) == 0 {
+		if cli.ExitZero && !result.Matched {
 			return "", app.ErrFatal
 		}
 		return "", nil
 	}
-	prs := result.prs
+	prs := result.PRs
 
 	// Group-by breakdown: bucket the fetched results locally (no extra API
 	// calls) instead of rendering the usual output.
@@ -792,7 +791,7 @@ func runOnce(
 			return "", gErr
 		}
 		if !asJSON {
-			out += groupCapSuffix(clients.REST, cli, params, result.rawFetched, tty)
+			out += groupCapSuffix(clients.REST, cli, params, result.RawFetched, tty)
 		}
 		return out, nil
 	}

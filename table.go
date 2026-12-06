@@ -13,6 +13,7 @@ import (
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/x/ansi"
 	xterminal "github.com/gechr/x/terminal"
 )
@@ -356,7 +357,7 @@ func hasTimeColumns(columns []string) bool {
 
 // singleOwner returns the owner name if exactly one positive owner is specified, otherwise "".
 func singleOwner(values []string) string {
-	positive, _ := cli.SplitNegated(filterAllValue(values))
+	positive, _ := cli.SplitNegated(search.FilterAllValue(values))
 	if len(positive) == 1 {
 		return positive[0]
 	}
@@ -368,7 +369,7 @@ func resolveColumns(cli *cli.CLI) []string {
 	if len(cli.Columns.Values) > 0 {
 		return config.NormalizeColumns(cli.Columns.Values)
 	}
-	if shouldShowAuthor(cli) {
+	if search.ShouldShowAuthor(cli) {
 		return defaultColumnsWithAuthor()
 	}
 	return defaultColumns()

@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"errors"
@@ -6,13 +6,15 @@ import (
 	"strings"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
 )
 
-// Page by commit ID so a push cannot splice suites from two different heads.
-// Each round batches all heads that still need more suites to determine CI.
-func fetchCheckSuitePages(gql *api.GraphQLClient, commits []*checkStatusCommit) error {
+// FetchCheckSuitePages loads the remaining check suites for commits. It pages
+// by commit ID so a push cannot splice suites from two different heads. Each
+// round batches all heads that still need more suites to determine CI.
+func FetchCheckSuitePages(gql *api.GraphQLClient, commits []*CheckStatusCommit) error {
 	for len(commits) > 0 {
-		var pending []*checkStatusCommit
+		var pending []*CheckStatusCommit
 		var defs, roots []string
 		vars := make(map[string]any)
 		for _, commit := range commits {
@@ -20,8 +22,8 @@ func fetchCheckSuitePages(gql *api.GraphQLClient, commits []*checkStatusCommit) 
 			if !page.HasNextPage {
 				continue
 			}
-			switch commit.ciState() {
-			case valueCIFailure, valueCIError:
+			switch commit.CIState() {
+			case constant.ValueCIFailure, constant.ValueCIError:
 				continue // More suites cannot change a known failure.
 			}
 			if commit.ID == "" || page.EndCursor == nil || *page.EndCursor == "" {
@@ -57,7 +59,7 @@ func fetchCheckSuitePages(gql *api.GraphQLClient, commits []*checkStatusCommit) 
 			CheckSuites *listCheckSuites `json:"checkSuites"`
 		}
 		err := gql.Do(query, vars, &result)
-		denied := deniedCheckSuites(err)
+		denied := DeniedCheckSuites(err)
 		if err != nil && len(denied) == 0 {
 			return fmt.Errorf("querying check suites: %w", err)
 		}
@@ -74,7 +76,7 @@ func fetchCheckSuitePages(gql *api.GraphQLClient, commits []*checkStatusCommit) 
 					return fmt.Errorf("missing check suites for commit %s", commit.ID)
 				}
 				suites.remainingUnreadable = true
-				suites.PageInfo = detailPageInfo{}
+				suites.PageInfo = DetailPageInfo{}
 				continue
 			}
 			if next.PageInfo.HasNextPage &&
@@ -90,9 +92,9 @@ func fetchCheckSuitePages(gql *api.GraphQLClient, commits []*checkStatusCommit) 
 	return nil
 }
 
-// An inaccessible suite can be null even when GitHub returns the rest of the
-// response. Other errors must propagate so incomplete results are not cached.
-func deniedCheckSuites(err error) map[string]bool {
+// DeniedCheckSuites returns the suites GitHub refused to show. An inaccessible
+// suite can be null even when GitHub returns the rest of the response. Other errors must propagate so incomplete results are not cached.
+func DeniedCheckSuites(err error) map[string]bool {
 	partial, ok := errors.AsType[*api.GraphQLError](err)
 	if !ok {
 		return nil

@@ -32,7 +32,7 @@ func (a *ActionRunner) unapprovePR(pr github.PullRequest, message string) error 
 			} `json:"user"`
 		}
 		if err := a.rest.Get(
-			fmt.Sprintf("%s?per_page=%d&page=%d", path, maxPerPage, page),
+			fmt.Sprintf("%s?per_page=%d&page=%d", path, constant.MaxPerPage, page),
 			&reviews,
 		); err != nil {
 			return err
@@ -43,7 +43,7 @@ func (a *ActionRunner) unapprovePR(pr github.PullRequest, message string) error 
 				ids = append(ids, review.ID)
 			}
 		}
-		if len(reviews) < maxPerPage {
+		if len(reviews) < constant.MaxPerPage {
 			break
 		}
 	}

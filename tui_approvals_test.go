@@ -24,6 +24,7 @@ import (
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,7 +36,7 @@ func (m *tuiModel) cacheDiffForTest(key github.PRKey, headSHA string) {
 	}
 	m.diffCache[key] = diffFetchedMsg{
 		index: -1, key: key, headSHA: headSHA, base: reviewTestBase(),
-		patchDigest: hashString(""), fetchedAt: time.Now(),
+		patchDigest: search.HashString(""), fetchedAt: time.Now(),
 	}
 }
 
@@ -1090,7 +1091,7 @@ func TestWaitingForCIFollowsSearchedAuthors(t *testing.T) {
 			if tt.wantQuery != "" {
 				// Without a plugin on PATH, teams resolve from config.
 				t.Setenv("PATH", "")
-				params, err := buildSearchQuery(cli, &config.Config{
+				params, err := search.BuildQuery(cli, &config.Config{
 					Teams: map[string][]string{"ops": {"alice", "bob"}},
 				})
 				require.NoError(t, err)
@@ -1216,7 +1217,7 @@ func approvalTestModel(review string, prs ...github.PullRequest) tuiModel {
 		selected:      make(github.PRKeys),
 		styles:        newTuiStyles(),
 		login:         "viewer",
-		metadataCache: newListMetadataCache(),
+		metadataCache: search.NewMetadataCache(),
 		width:         80,
 		height:        20,
 		p:             testPRL,

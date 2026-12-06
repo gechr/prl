@@ -23,6 +23,7 @@ import (
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/event"
+	"github.com/gechr/prl/internal/github/search"
 )
 
 const (
@@ -125,7 +126,7 @@ func (a *ActionRunner) Execute(cli *cli.CLI, prs []github.PullRequest) error {
 		}
 	}
 	if cli.Approve && a.gql != nil {
-		if err := ensureReviewDecisions(a.gql, prs); err != nil {
+		if err := search.EnsureReviewDecisions(a.gql, prs); err != nil {
 			clog.Debug().Err(err).Msg("Failed to preload review decisions")
 		}
 	}
@@ -210,7 +211,7 @@ func (a *ActionRunner) forceMergeAll(prs []github.PullRequest, revisions []*diff
 
 	group := clog.Group(
 		context.Background(),
-		cfx.WithParallelism(maxConcurrency),
+		cfx.WithParallelism(constant.MaxConcurrency),
 		cfx.WithHideDone(),
 		cfx.WithMaxHeightPercent(0.5), //nolint:mnd // half the terminal window
 		cfx.WithFooter(
@@ -444,7 +445,7 @@ func (a *ActionRunner) runParallel(
 	var mu sync.Mutex
 	var errs []string
 
-	sem := make(chan struct{}, maxConcurrency)
+	sem := make(chan struct{}, constant.MaxConcurrency)
 	for i, pr := range prs {
 		sem <- struct{}{}
 		wg.Go(func() {
@@ -491,7 +492,11 @@ func (a *ActionRunner) approvePRAt(
 	// client, or an approve-and-merge whose merge leg failed).
 	if !pr.ViewerApproved && a.gql != nil && pr.NodeID != "" {
 		snapshot := []github.PullRequest{pr}
-		_, err := hydrateListMetadata(a.gql, snapshot, listMetadataRequest{viewerApproval: true})
+		_, err := search.HydrateMetadata(
+			a.gql,
+			snapshot,
+			search.MetadataRequest{ViewerApproval: true},
+		)
 		if err == nil {
 			pr = snapshot[0]
 		}
@@ -518,7 +523,7 @@ func (a *ActionRunner) approvePRAt(
 func (a *ActionRunner) aggregateApproved(pr github.PullRequest) bool {
 	if !pr.ReviewDecisionLoaded && a.gql != nil && pr.NodeID != "" {
 		snapshot := []github.PullRequest{pr}
-		if err := ensureReviewDecisions(a.gql, snapshot); err == nil {
+		if err := search.EnsureReviewDecisions(a.gql, snapshot); err == nil {
 			pr = snapshot[0]
 		}
 	}
@@ -918,7 +923,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 			MergeStateStatus string  `json:"mergeStateStatus"`
 			ReviewDecision   *string `json:"reviewDecision"`
 			Reviews          struct {
-				PageInfo detailPageInfo `json:"pageInfo"`
+				PageInfo search.DetailPageInfo `json:"pageInfo"`
 				Nodes    []struct {
 					Author *struct {
 						Login string `json:"login"`
@@ -927,7 +932,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 				} `json:"nodes"`
 			} `json:"reviews"`
 			Files struct {
-				PageInfo detailPageInfo `json:"pageInfo"`
+				PageInfo search.DetailPageInfo `json:"pageInfo"`
 				Nodes    []struct {
 					Path       string `json:"path"`
 					ChangeType string `json:"changeType"`
@@ -937,7 +942,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 			} `json:"files"`
 			Commits struct {
 				Nodes []struct {
-					Commit checkStatusCommit `json:"commit"`
+					Commit search.CheckStatusCommit `json:"commit"`
 				} `json:"nodes"`
 			} `json:"commits"`
 		} `json:"node"`
@@ -1019,7 +1024,7 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 		map[string]any{"id": nodeID},
 		&result,
 	)
-	if err != nil && (result.Node == nil || !deniedCheckSuites(err)["node"]) {
+	if err != nil && (result.Node == nil || !search.DeniedCheckSuites(err)["node"]) {
 		return prDetailFirstPage{}, err
 	}
 	if result.Node == nil {
@@ -1027,19 +1032,23 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 	}
 
 	ciState := ""
-	if result.Node.MergeStateStatus != valueMergeStateDirty && len(result.Node.Commits.Nodes) > 0 {
+	if result.Node.MergeStateStatus != constant.ValueMergeStateDirty &&
+		len(result.Node.Commits.Nodes) > 0 {
 		commit := &result.Node.Commits.Nodes[0].Commit
-		if err := fetchCheckSuitePages(a.gql, []*checkStatusCommit{commit}); err != nil {
+		if err := search.FetchCheckSuitePages(
+			a.gql,
+			[]*search.CheckStatusCommit{commit},
+		); err != nil {
 			return prDetailFirstPage{}, err
 		}
-		ciState = commit.ciState()
+		ciState = commit.CIState()
 	}
-	mergeStatus := resolveMergeStatus(
+	mergeStatus := search.ResolveMergeStatus(
 		ciState,
 		result.Node.ReviewDecision,
 		result.Node.MergeStateStatus,
 	)
-	if result.Node.MergeStateStatus == valueMergeStateDirty {
+	if result.Node.MergeStateStatus == constant.ValueMergeStateDirty {
 		mergeStatus = github.MergeStatusConflict
 	}
 
@@ -1081,11 +1090,11 @@ func (a *ActionRunner) fetchPRDetailFirstPage(nodeID string) (prDetailFirstPage,
 func (a *ActionRunner) fetchPRDetailReviewPage(
 	nodeID string,
 	after *string,
-) ([]PRReview, detailPageInfo, error) {
+) ([]PRReview, search.DetailPageInfo, error) {
 	var result struct {
 		Node *struct {
 			Reviews struct {
-				PageInfo detailPageInfo `json:"pageInfo"`
+				PageInfo search.DetailPageInfo `json:"pageInfo"`
 				Nodes    []struct {
 					Author *struct {
 						Login string `json:"login"`
@@ -1117,10 +1126,10 @@ func (a *ActionRunner) fetchPRDetailReviewPage(
 		&result,
 	)
 	if err != nil {
-		return nil, detailPageInfo{}, err
+		return nil, search.DetailPageInfo{}, err
 	}
 	if result.Node == nil {
-		return nil, detailPageInfo{}, fmt.Errorf("pull request not found")
+		return nil, search.DetailPageInfo{}, fmt.Errorf("pull request not found")
 	}
 
 	reviews := make([]PRReview, 0, len(result.Node.Reviews.Nodes))
@@ -1139,11 +1148,11 @@ func (a *ActionRunner) fetchPRDetailReviewPage(
 func (a *ActionRunner) fetchPRDetailFilePage(
 	nodeID string,
 	after *string,
-) ([]PRFile, detailPageInfo, error) {
+) ([]PRFile, search.DetailPageInfo, error) {
 	var result struct {
 		Node *struct {
 			Files struct {
-				PageInfo detailPageInfo `json:"pageInfo"`
+				PageInfo search.DetailPageInfo `json:"pageInfo"`
 				Nodes    []struct {
 					Path       string `json:"path"`
 					ChangeType string `json:"changeType"`
@@ -1177,10 +1186,10 @@ func (a *ActionRunner) fetchPRDetailFilePage(
 		&result,
 	)
 	if err != nil {
-		return nil, detailPageInfo{}, err
+		return nil, search.DetailPageInfo{}, err
 	}
 	if result.Node == nil {
-		return nil, detailPageInfo{}, fmt.Errorf("pull request not found")
+		return nil, search.DetailPageInfo{}, fmt.Errorf("pull request not found")
 	}
 
 	files := make([]PRFile, 0, len(result.Node.Files.Nodes))
@@ -1198,7 +1207,7 @@ func (a *ActionRunner) fetchPRDetailFilePage(
 func (a *ActionRunner) fetchPRDetailCheckPage(
 	nodeID string,
 	after *string,
-) ([]PRCheck, detailPageInfo, error) {
+) ([]PRCheck, search.DetailPageInfo, error) {
 	var result struct {
 		Node *struct {
 			Commits struct {
@@ -1206,8 +1215,8 @@ func (a *ActionRunner) fetchPRDetailCheckPage(
 					Commit struct {
 						StatusCheckRollup *struct {
 							Contexts struct {
-								PageInfo detailPageInfo    `json:"pageInfo"`
-								Nodes    []detailCheckNode `json:"nodes"`
+								PageInfo search.DetailPageInfo    `json:"pageInfo"`
+								Nodes    []search.DetailCheckNode `json:"nodes"`
 							} `json:"contexts"`
 						} `json:"statusCheckRollup"`
 					} `json:"commit"`
@@ -1255,14 +1264,14 @@ func (a *ActionRunner) fetchPRDetailCheckPage(
 		&result,
 	)
 	if err != nil {
-		return nil, detailPageInfo{}, err
+		return nil, search.DetailPageInfo{}, err
 	}
 	if result.Node == nil || len(result.Node.Commits.Nodes) == 0 {
-		return nil, detailPageInfo{}, nil
+		return nil, search.DetailPageInfo{}, nil
 	}
 	rollup := result.Node.Commits.Nodes[0].Commit.StatusCheckRollup
 	if rollup == nil {
-		return nil, detailPageInfo{}, nil
+		return nil, search.DetailPageInfo{}, nil
 	}
 	return appendCheckNodes(nil, rollup.Contexts.Nodes), rollup.Contexts.PageInfo, nil
 }
@@ -1488,8 +1497,8 @@ func (a *ActionRunner) fetchChecksGraphQL(nodeID string) ([]PRCheck, error) {
 						Commit struct {
 							StatusCheckRollup *struct {
 								Contexts struct {
-									PageInfo detailPageInfo    `json:"pageInfo"`
-									Nodes    []detailCheckNode `json:"nodes"`
+									PageInfo search.DetailPageInfo    `json:"pageInfo"`
+									Nodes    []search.DetailCheckNode `json:"nodes"`
 								} `json:"contexts"`
 							} `json:"statusCheckRollup"`
 						} `json:"commit"`
@@ -1635,7 +1644,7 @@ func (a *ActionRunner) queryCheckStates(nodeIDs []string) (map[string]checkState
 				}
 			}
 		}`,
-		map[string]any{keyIDs: nodeIDs},
+		map[string]any{constant.KeyIDs: nodeIDs},
 		&result,
 	)
 	if err != nil {
@@ -1750,11 +1759,6 @@ type PRFile struct {
 	Deletions int    `json:"deletions"`
 }
 
-type detailPageInfo struct {
-	HasNextPage bool    `json:"hasNextPage"`
-	EndCursor   *string `json:"endCursor"`
-}
-
 type prDetailFirstPage struct {
 	BaseRef        string
 	HeadSHA        string
@@ -1762,11 +1766,11 @@ type prDetailFirstPage struct {
 	MergeableState string
 	MergeStatus    github.MergeStatus
 	Reviews        []PRReview
-	ReviewsPage    detailPageInfo
+	ReviewsPage    search.DetailPageInfo
 	Files          []PRFile
-	FilesPage      detailPageInfo
+	FilesPage      search.DetailPageInfo
 	Checks         []PRCheck
-	ChecksPage     detailPageInfo
+	ChecksPage     search.DetailPageInfo
 }
 
 // checkState represents the aggregate CI check state for a PR.
@@ -1979,17 +1983,6 @@ func (b *checkStateBatcher) wait(
 	}
 }
 
-type detailCheckNode struct {
-	TypeName    string     `json:"__typename"`
-	Name        string     `json:"name"`
-	Status      string     `json:"status"`
-	Conclusion  string     `json:"conclusion"`
-	StartedAt   *time.Time `json:"startedAt"`
-	CompletedAt *time.Time `json:"completedAt"`
-	Context     string     `json:"context"`
-	State       string     `json:"state"`
-}
-
 // jsonBody marshals v to a JSON io.Reader for REST API calls.
 func jsonBody(v any) *bytes.Buffer {
 	// json.Marshal only fails for unmarshalable types (channels, funcs, etc.);
@@ -2004,11 +1997,11 @@ func fetchPRStatus(gql *api.GraphQLClient, pr github.PullRequest) (github.PullRe
 		return pr, fmt.Errorf("GraphQL client unavailable")
 	}
 	snapshot := []github.PullRequest{pr}
-	err := refreshEventFields(
+	err := search.RefreshEventFields(
 		gql,
 		snapshot,
 		event.Changes{github.MakePRKey(pr): event.ScopeStatusAndReviews},
-		listMetadataRequest{automerge: true, mergeStatus: true, viewerApproval: true},
+		search.MetadataRequest{Automerge: true, MergeStatus: true, ViewerApproval: true},
 	)
 	return snapshot[0], err
 }
@@ -2079,18 +2072,18 @@ func sortChecks(checks []PRCheck) {
 
 func mapStatusContextState(state string) (string, string) {
 	switch strings.ToUpper(state) {
-	case valueCISuccess:
+	case constant.ValueCISuccess:
 		return ciStatusCompleted, github.CIStatusSuccess
-	case valueCIFailure, valueCIError:
+	case constant.ValueCIFailure, constant.ValueCIError:
 		return ciStatusCompleted, github.CIStatusFailure
-	case valueCIPending, valueCIExpected:
+	case constant.ValueCIPending, constant.ValueCIExpected:
 		return github.CIStatusPending, ""
 	default:
 		return github.CIStatusPending, ""
 	}
 }
 
-func appendCheckNodes(checks []PRCheck, nodes []detailCheckNode) []PRCheck {
+func appendCheckNodes(checks []PRCheck, nodes []search.DetailCheckNode) []PRCheck {
 	for _, node := range nodes {
 		switch node.TypeName {
 		case "CheckRun":
@@ -2153,7 +2146,7 @@ func resolveCheckStateSnapshot(node checkStateQueryNode) checkStateSnapshot {
 	anyInProgress := false
 	for _, c := range contexts {
 		if c.Status == valueCIInProgress || c.Status == valueCIQueued ||
-			c.State == valueCIPending || c.State == valueCIExpected {
+			c.State == constant.ValueCIPending || c.State == constant.ValueCIExpected {
 			anyInProgress = true
 			break
 		}
@@ -2183,11 +2176,11 @@ func resolveCheckStateSnapshot(node checkStateQueryNode) checkStateSnapshot {
 	}
 
 	switch rollupState {
-	case valueCISuccess:
+	case constant.ValueCISuccess:
 		return checkStateSnapshot{state: checksSuccess, prState: prState}
-	case valueCIFailure, valueCIError:
+	case constant.ValueCIFailure, constant.ValueCIError:
 		return checkStateSnapshot{state: checksFailed, prState: prState}
-	case valueCIPending, valueCIExpected:
+	case constant.ValueCIPending, constant.ValueCIExpected:
 		return checkStateSnapshot{state: checksPending, prState: prState}
 	default:
 		return checkStateSnapshot{state: checksNone, prState: prState}

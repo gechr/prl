@@ -6,6 +6,7 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,7 +57,7 @@ func TestValidate_RepositoryURLs(t *testing.T) {
 			require.NoError(t, cli.Validate())
 			require.Equal(t, []string{"owner/repo"}, cli.Repo.Values)
 			cli.Normalize(&config.Config{})
-			params, err := buildSearchQuery(cli, &config.Config{})
+			params, err := search.BuildQuery(cli, &config.Config{})
 			require.NoError(t, err)
 			require.Equal(t, "is:pr archived:false state:open repo:owner/repo", params.Query)
 		})
@@ -70,7 +71,7 @@ func TestValidate_RepositoryURLsPreserveExclusions(t *testing.T) {
 		"-git@github.com:owner/other.git",
 	}}}
 	require.NoError(t, cli.Validate())
-	params, err := buildSearchQuery(cli, &config.Config{})
+	params, err := search.BuildQuery(cli, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t,
 		"is:pr archived:false state:open repo:owner/repo -repo:owner/excluded -repo:owner/other",

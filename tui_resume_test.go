@@ -18,6 +18,7 @@ import (
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
@@ -194,7 +195,7 @@ func TestResumeApprovalUsesConfirmedVisibility(t *testing.T) {
 	m.saveSession()
 	saved := loadSession(root, strings.TrimPrefix(m.session.command.Args[1], resumeFlag))
 	require.NotNil(t, saved)
-	restored := resumeTestModel([]github.PullRequest{saved.PRs[0].pullRequest()})
+	restored := resumeTestModel([]github.PullRequest{saved.PRs[0].PullRequest()})
 	saved.applySettings(restored.cli, restored.cfg)
 	saved.restore(&restored)
 	require.Equal(t, []int{0}, restored.visibleIndices())
@@ -340,6 +341,6 @@ func resumeTestModel(prs []github.PullRequest) tuiModel {
 	m.filterInput = textinput.New()
 	m.replaceListItems(buildPRRowModels(prs, "", m.resolver))
 	m.applyWindowSize(90, 15)
-	m.lastRefreshAt = time.Now().Add(-2 * tuiListResultCacheMaxAge).UTC()
+	m.lastRefreshAt = time.Now().Add(-2 * search.TUIResultCacheMaxAge).UTC()
 	return m
 }

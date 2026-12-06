@@ -22,42 +22,26 @@ const valueEllipsis = "…"
 const (
 	valueAdded   = "added"
 	valueDeleted = "deleted"
-	valueDesc    = "desc"
 	valueHide    = "hide"
 	valueRemoved = "removed"
 	valueRenamed = "renamed"
 
 	// JSON/GraphQL field names exchanged with the GitHub API.
 	keyAfter = "after"
-	keyIDs   = "ids"
 
 	mediaTypeGitHubDiff = "application/vnd.github.diff"
 )
 
 // GitHub API status values.
 const (
-	valueCIError          = "ERROR"
-	valueCIActionNeeded   = "ACTION_REQUIRED"
-	valueCICancelled      = "CANCELLED"
-	valueCIExpected       = "EXPECTED"
-	valueCIFailure        = "FAILURE"
-	valueCIInProgress     = "IN_PROGRESS"
-	valueCIPending        = "PENDING"
-	valueCIQueued         = "QUEUED"
-	valueCIStartupFailed  = "STARTUP_FAILURE"
-	valueCISuccess        = "SUCCESS"
-	valueCITimedOut       = "TIMED_OUT"
-	valueCIUnknown        = "UNKNOWN"
-	valueMergeStateBehind = "BEHIND"
-	valueMergeStateClean  = "CLEAN"
-	valueMergeStateDirty  = "DIRTY"
+	valueCIInProgress = "IN_PROGRESS"
+	valueCIQueued     = "QUEUED"
+	valueCIUnknown    = "UNKNOWN"
 )
 
 // Defaults.
 const (
-	maxConcurrency = 10
-	maxPerPage     = 100
-	maxTitleLen    = 100
+	maxTitleLen = 100
 )
 
 // Layout: terminal width thresholds and column width estimates.

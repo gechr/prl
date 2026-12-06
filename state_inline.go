@@ -14,6 +14,7 @@ import (
 	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	"github.com/gofrs/flock"
@@ -45,10 +46,10 @@ type storedInlineDraft struct {
 
 func (t inlineTarget) fileName() string {
 	if t.commentID != 0 {
-		return hashString(fmt.Sprintf("%q/edit/%d", t.key, t.commentID)) + ".json"
+		return search.HashString(fmt.Sprintf("%q/edit/%d", t.key, t.commentID)) + ".json"
 	}
 	if t.thread != "" {
-		return hashString(fmt.Sprintf("%q/thread/%q", t.key, t.thread)) + ".json"
+		return search.HashString(fmt.Sprintf("%q/thread/%q", t.key, t.thread)) + ".json"
 	}
 	// Preserve existing same-side draft filenames. A unified range can start
 	// on the other side at the same numeric coordinate.
@@ -61,7 +62,7 @@ func (t inlineTarget) fileName() string {
 	} else if t.base != (diffBase{}) {
 		side += fmt.Sprintf("/%q/%q", t.base.Ref, t.base.SHA)
 	}
-	return hashString(
+	return search.HashString(
 		fmt.Sprintf(
 			"%q/%q/%q/%t/%d/%d%s",
 			t.key,
@@ -84,9 +85,9 @@ func (m *tuiModel) loadInlineState(login string) error {
 	}
 	account := strings.ToLower(login)
 	if account == "" {
-		account = hashString(github.Token())
+		account = search.HashString(github.Token())
 	}
-	accountDir := hashString(account)
+	accountDir := search.HashString(account)
 	m.draftDir = filepath.Join(dir, app.Name, "drafts", accountDir)
 	m.threadFoldDir = filepath.Join(dir, app.Name, "thread-folds", accountDir)
 	_, err = os.Stat(m.draftDir)

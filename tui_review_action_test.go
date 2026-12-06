@@ -15,6 +15,7 @@ import (
 	"github.com/gechr/prl/internal/github/event/eventtest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
@@ -159,7 +160,7 @@ func TestReviewWaitsForMissingComparisonMetadata(t *testing.T) {
 				requestedHeadSHA: legacy.HeadSHA,
 				baseRef:          legacy.BaseRefName,
 				fetchedAt:        time.Now(),
-				patchDigest:      hashString("unchanged patch"),
+				patchDigest:      search.HashString("unchanged patch"),
 			}}
 			_, err := m.reviewedRevision().resolve(m.actions, legacy)
 			require.ErrorIs(t, err, errReviewChanged)
@@ -173,7 +174,7 @@ func TestReviewWaitsForMissingComparisonMetadata(t *testing.T) {
 			require.True(t, m.diffInFlight[key])
 			m, _ = updateModel(t, m, diffFetchedMsg{
 				key: key, requestedHeadSHA: fresh.HeadSHA, baseRef: fresh.BaseRefName,
-				diff: "unchanged patch", patchDigest: hashString("unchanged patch"),
+				diff: "unchanged patch", patchDigest: search.HashString("unchanged patch"),
 			})
 			require.False(t, m.reviewOutdated())
 		})
@@ -186,7 +187,7 @@ func TestReviewWithoutCommentMetadataVerifiesDiff(t *testing.T) {
 	revision := &reviewedRevision{
 		head:        "revision",
 		base:        diffBase{Ref: "main"},
-		patchDigest: hashString(raw),
+		patchDigest: search.HashString(raw),
 		verifyDiff:  true,
 	}
 	for _, current := range []string{raw, "+different"} {
@@ -248,7 +249,7 @@ func TestRetargetBetweenReviewWrites(t *testing.T) {
 					writes = append(writes, "merge")
 					return githubtest.JSONResponse(req, http.StatusMethodNotAllowed, "{}"), nil
 				default:
-					request := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+					request := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 					if strings.HasPrefix(request.Query, "query") {
 						return githubtest.JSONResponse(
 							req,
@@ -296,7 +297,7 @@ func TestDiffReviewRechecksPatchOnBaseAdvance(t *testing.T) {
 			m := diffTestModel(pr)
 			cached := diffFetchedMsg{
 				key: m.diffKey, headSHA: "reviewed", base: reviewTestBase(), diff: displayed,
-				patchDigest: hashString(displayed),
+				patchDigest: search.HashString(displayed),
 			}
 			m.diffCache = map[github.PRKey]diffFetchedMsg{m.diffKey: cached}
 			m.diff = displayed

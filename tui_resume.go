@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	"github.com/gofrs/flock"
@@ -45,7 +46,7 @@ func newTUISession(root string, args []string, previous string) *tuiSession {
 		return nil
 	}
 	id := rand.Text()
-	dir := filepath.Join(root, hashString(id))
+	dir := filepath.Join(root, search.HashString(id))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil
 	}
@@ -76,10 +77,10 @@ func newTUISession(root string, args []string, previous string) *tuiSession {
 }
 
 type sessionContent struct {
-	PRs     []cachedPullRequest `json:"prs"`
-	Diff    string              `json:"diff"`
-	RawDiff bool                `json:"rawDiff,omitempty"`
-	Detail  PRDetail            `json:"detail"`
+	PRs     []search.CachedPullRequest `json:"prs"`
+	Diff    string                     `json:"diff"`
+	RawDiff bool                       `json:"rawDiff,omitempty"`
+	Detail  PRDetail                   `json:"detail"`
 }
 
 type sessionPosition struct {
@@ -295,9 +296,9 @@ func (m *tuiModel) saveSession() {
 		return
 	}
 	if contentChanged {
-		content := sessionContent{PRs: make([]cachedPullRequest, len(m.confirmed.prs))}
+		content := sessionContent{PRs: make([]search.CachedPullRequest, len(m.confirmed.prs))}
 		for i, pr := range m.confirmed.prs {
-			content.PRs[i] = cachedPR(pr)
+			content.PRs[i] = search.CachedPR(pr)
 		}
 		switch m.view {
 		case tuiViewDiff:
@@ -312,7 +313,7 @@ func (m *tuiModel) saveSession() {
 			xos.AtomicWrite(
 				filepath.Join(s.dir, sessionContentName(slot)),
 				bulk,
-				listResultCacheFilePerm,
+				search.ResultCacheFilePerm,
 				xos.WithNoSync(),
 			) != nil {
 			return
@@ -321,7 +322,7 @@ func (m *tuiModel) saveSession() {
 	if xos.AtomicWrite(
 		filepath.Join(s.dir, "position.json"),
 		data,
-		listResultCacheFilePerm,
+		search.ResultCacheFilePerm,
 		xos.WithNoSync(),
 	) != nil {
 		return
@@ -354,7 +355,7 @@ func sessionRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, app.Name, "sessions", "v1", hashString(github.Token())), nil
+	return filepath.Join(dir, app.Name, "sessions", "v1", search.HashString(github.Token())), nil
 }
 
 func sessionContentName(slot bool) string {
@@ -368,7 +369,7 @@ func loadSession(root, id string) *savedSession {
 	if id == "" {
 		return nil
 	}
-	dir := filepath.Join(root, hashString(id))
+	dir := filepath.Join(root, search.HashString(id))
 	data, err := os.ReadFile(filepath.Join(dir, "position.json"))
 	var saved savedSession
 	if err != nil || json.Unmarshal(data, &saved.sessionPosition) != nil {
@@ -386,7 +387,7 @@ func pruneSessions(root string) {
 	const retention = 30 * 24 * time.Hour
 	entries, _ := os.ReadDir(root)
 	for _, entry := range entries {
-		if !entry.IsDir() || len(entry.Name()) != len(hashString("")) ||
+		if !entry.IsDir() || len(entry.Name()) != len(search.HashString("")) ||
 			strings.Trim(entry.Name(), "0123456789abcdef") != "" {
 			continue
 		}

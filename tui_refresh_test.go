@@ -20,6 +20,7 @@ import (
 	"github.com/gechr/prl/internal/github/event/eventtest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
 )
 
@@ -394,7 +395,7 @@ func TestDiffStatusCacheFollowsEventCoverage(t *testing.T) {
 	require.NotNil(t, m.statusCmd(key))
 	require.Nil(t, m.statusCmd(key), "reopening reuses the in-flight read")
 	old := m.diffStatus[key]
-	old.fetchedAt = time.Now().Add(-2 * visibleStatusInterval)
+	old.fetchedAt = time.Now().Add(-2 * search.VisibleStatusInterval)
 	m.diffStatus[key] = old
 	require.Nil(t, m.statusCmd(key), "an unchanged subscribed PR stays current")
 	delete(m.eventStreams.Listeners, key)
@@ -424,6 +425,185 @@ func TestEventPreservesInFlightMutationRead(t *testing.T) {
 	require.Equal(t, event.ScopeReviews, m.pendingEvents[key])
 }
 
+func TestScopedCacheInvalidationIsolatesOldWriters(t *testing.T) {
+	prs := []github.PullRequest{prtest.Ready(1), prtest.Ready(2)}
+	m := approvalTestModel("", prs...)
+	req := search.MetadataRequest{MergeStatus: true}
+	for _, pr := range prs {
+		m.metadataCache.Store(pr, req, search.NewTimelineActors())
+	}
+	old := m.metadataCache
+	key1, _ := search.MetadataKey(prs[0])
+	key2, _ := search.MetadataKey(prs[1])
+	original := old.Entries[key2]
+	m.invalidatePRMetadata(github.PRKeys{github.MakePRKey(prs[0]): true})
+	_, exists := m.metadataCache.Entries[key1]
+	require.False(t, exists)
+	require.Equal(t, original, m.metadataCache.Entries[key2])
+	old.Store(prs[0], req, search.NewTimelineActors())
+	prs[1].MergeStatus = github.MergeStatusCIFailed
+	old.Store(prs[1], req, search.NewTimelineActors())
+	require.Len(t, m.metadataCache.Entries, 1)
+	require.Equal(t, original, m.metadataCache.Entries[key2])
+}
+
+func TestTargetedReadKeepsActionUntilSearchCatchesUp(t *testing.T) {
+	pr := prtest.Ready(1)
+	m := approvalTestModel("", pr)
+	m.cli.State = constant.ValueAll
+	key := github.MakePRKey(pr)
+	m.applyActionState(key, tuiActionClosed)
+	closed := pr
+	closed.State = constant.ValueClosed
+	m, _ = updateModel(
+		t,
+		m,
+		changedPRsMsg{items: buildPRRowModels([]github.PullRequest{closed}, "", nil)},
+	)
+	require.Equal(t, constant.ValueClosed, m.items[0].PR.State)
+	require.Len(t, m.pendingActions, 1)
+	m, _ = updateModel(
+		t,
+		m,
+		refreshResultMsg{items: buildPRRowModels([]github.PullRequest{pr}, "", nil)},
+	)
+	require.Equal(t, constant.ValueClosed, m.items[0].PR.State)
+	require.Len(t, m.pendingActions, 1)
+	m, _ = updateModel(
+		t,
+		m,
+		refreshResultMsg{items: buildPRRowModels([]github.PullRequest{closed}, "", nil)},
+	)
+	require.Empty(t, m.pendingActions)
+}
+
+func TestTargetedSnapshotPreservesAgesAndConfirmedRows(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(github.EnvKeyToken, "test")
+	prs := []github.PullRequest{prtest.Ready(1), prtest.Ready(2)}
+	m := approvalTestModel("", prs...)
+	m.params = &search.Params{
+		Query:      "is:pr archived:false author:@me",
+		Sort:       constant.ValueUpdated,
+		Order:      constant.ValueDesc,
+		PerPage:    30,
+		TotalLimit: 30,
+	}
+	m.lastRefreshAt = time.Now().Add(-4 * time.Minute).UTC()
+	m.beginApproval([]github.PRKey{github.MakePRKey(prs[1])})
+	prs[0].StatusFetchedAt = time.Now().UTC()
+	prs[0].ViewerApproved = true
+	m.applyChangedPRs(changedPRsMsg{items: buildPRRowModels(prs[:1], "", nil)})
+	loaded, checkedAt, err := search.LoadResultSnapshot(
+		m.cli,
+		m.params,
+		search.TUIResultCacheMaxAge,
+	)
+	require.NoError(t, err)
+	require.Equal(t, m.lastRefreshAt, checkedAt)
+	require.True(t, loaded[0].StatusFetchedAt.Equal(prs[0].StatusFetchedAt))
+	require.True(t, loaded[1].StatusFetchedAt.Equal(prs[1].StatusFetchedAt))
+	require.True(t, loaded[0].ViewerApproved)
+	require.False(t, loaded[1].ViewerApproved, "do not persist an approval still in flight")
+	key, _ := search.MetadataKey(prs[0])
+	require.True(t, m.metadataCache.Entries[key].ViewerApproved)
+	m.lastRefreshAt = time.Now().Add(-search.TUIResultCacheMaxAge - time.Minute)
+	m.saveSnapshot()
+	loaded, checkedAt, err = search.LoadResultSnapshot(m.cli, m.params, search.TUIResultCacheMaxAge)
+	require.NoError(t, err)
+	require.Nil(t, loaded)
+	require.True(t, checkedAt.IsZero(), "a fresh row cannot renew stale membership")
+}
+
+func TestRefreshKeepsCursorScreenLine(t *testing.T) {
+	var prs []github.PullRequest
+	for n := 1; n <= 25; n++ {
+		prs = append(prs, prtest.Ready(n))
+	}
+	m := approvalTestModel("", prs...)
+	m.cursor, m.offset = 12, 8
+	key := m.rowKeyAt(m.cursor)
+	line := m.cursorLinePosition(m.listLines()) - m.offset
+	newPRs := append([]github.PullRequest{prtest.Ready(26)}, prs...)
+	newModel := approvalTestModel("", newPRs...)
+	m.replaceListItems(newModel.items)
+	m = m.mergeRefresh(newModel.rows)
+	require.Equal(t, key, m.rowKeyAt(m.cursor))
+	require.Equal(t, line, m.cursorLinePosition(m.listLines())-m.offset)
+	newPRs = append(newPRs[:m.cursor:m.cursor], newPRs[m.cursor+1:]...)
+	newModel = approvalTestModel("", newPRs...)
+	oldCursor := m.cursor
+	m.replaceListItems(newModel.items)
+	m = m.mergeRefresh(newModel.rows)
+	require.Equal(t, oldCursor, m.cursor, "keep the nearest surviving row")
+}
+
+func TestRefreshAtTopRevealsNewRows(t *testing.T) {
+	var prs []github.PullRequest
+	for n := 1; n <= 25; n++ {
+		prs = append(prs, prtest.Ready(n))
+	}
+	for _, reindex := range []bool{false, true} {
+		m := approvalTestModel("", prs...)
+		key := m.rowKeyAt(0)
+		newPRs := append([]github.PullRequest{prtest.Ready(26)}, prs...)
+		newModel := approvalTestModel("", newPRs...)
+		if reindex {
+			m = m.reindexRows(m.rows, newModel.rows)
+		} else {
+			m.replaceListItems(newModel.items)
+			m = m.mergeRefresh(newModel.rows)
+		}
+		require.Zero(t, m.offset)
+		require.Equal(t, key, m.rowKeyAt(m.cursor))
+		require.Equal(t, github.MakePRKey(newPRs[0]), m.rowKeyAt(m.listLines()[m.offset].row))
+	}
+}
+
+func TestRefreshPolicyUsesViewport(t *testing.T) {
+	var prs []github.PullRequest
+	for n := 1; n <= 25; n++ {
+		prs = append(prs, prtest.Ready(n))
+	}
+	m := approvalTestModel("", prs...)
+	m.offset = 3
+	policy := m.refreshPolicy()
+	lines := m.listLines()
+	first := m.rows[lines[m.offset].row].Item.PR
+	outside := m.rows[lines[m.offset+m.listViewport()].row].Item.PR
+	require.Len(t, policy.Visible, m.listViewport())
+	require.Equal(t, time.Minute, policy.MaxAge(first, github.MergeStatusReady))
+	require.Equal(t, 3*time.Minute, policy.MaxAge(outside, github.MergeStatusReady))
+	require.False(t, policy.Visible[m.rowKeyAt(0)])
+}
+
+func TestFocusCatchupKeepsToastQuiet(t *testing.T) {
+	m := approvalTestModel("", prtest.Ready(1))
+	m.autoRefresh = true
+	m.lastRefreshAt = time.Now().Add(-10 * time.Minute)
+	m.lastInteraction = time.Now().Add(-time.Hour)
+	m, _ = updateModel(t, m, tea.FocusMsg{})
+	require.True(t, m.refreshing)
+	require.Less(t, time.Since(m.lastInteraction), time.Second)
+	gen := m.queryGen
+	m, _ = updateModel(t, m, tea.FocusMsg{})
+	require.Equal(t, gen, m.queryGen)
+	require.True(t, m.View().ReportFocus)
+	m, _ = updateModel(t, m, tea.BlurMsg{})
+	require.True(t, m.autoRefresh)
+	m.refreshing = false
+	m.autoRefresh = false
+	m, _ = updateModel(t, m, tea.FocusMsg{})
+	require.False(t, m.refreshing)
+	m.lastRefreshAt = time.Now()
+	m.items[0].PR.StatusFetchedAt = time.Now().Add(-2*time.Minute - time.Second)
+	m.rows[0].Item = m.items[0]
+	require.Empty(t, m.toasts.latest().text)
+	m.lastRefreshAt = time.Now().Add(-4*time.Minute - time.Second)
+	m.refreshing = true
+	require.Empty(t, m.toasts.latest().text)
+}
+
 func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
 	t.Helper()
 	calls := 0
@@ -432,7 +612,7 @@ func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
 		Host:      "github.com",
 		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			calls++
-			body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+			body := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			operation, _, _ := strings.Cut(body.Query, "(")
 			data := map[string]any{}
 			if calls == 1 {

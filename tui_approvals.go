@@ -10,6 +10,7 @@ import (
 	"github.com/gechr/clog"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 )
 
 // A diff opened without inline reviews has no verified head. Compare its displayed
@@ -41,7 +42,7 @@ func (r *reviewedRevision) resolve(
 	}
 	head := comparison.Head.SHA
 	if r.head != head || r.base.Ref != comparison.Base.Ref ||
-		hashString(raw) != r.patchDigest {
+		search.HashString(raw) != r.patchDigest {
 		return nil, errReviewChanged
 	}
 	return newDiffComparison(head, comparison.Base, r.patchDigest), nil

@@ -17,6 +17,7 @@ import (
 	"github.com/gechr/prl/internal/github/event/eventtest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/x/ansi"
 	"github.com/stretchr/testify/require"
 )
@@ -356,20 +357,20 @@ func TestWatchEventReadsOnlyChangedStatus(t *testing.T) {
 	other.NodeID = "other"
 	prs := []github.PullRequest{pr, other}
 	changed := event.Changes{github.MakePRKey(pr): event.ScopeStatus}
-	got, err := refreshWatchEvents(
+	got, err := search.RefreshWatchEvents(
 		eventTestClient(t, mergedEventNode, event.ScopeStatus),
 		testCLI(),
-		&SearchParams{},
+		&search.Params{},
 		prs,
 		changed,
 		nil,
 	)
 	require.NoError(t, err)
 	require.Equal(t, []github.PullRequest{other}, got)
-	got, err = refreshWatchEvents(
+	got, err = search.RefreshWatchEvents(
 		eventTestClient(t, mergedEventNode, event.ScopeStatus),
 		testCLI(),
-		&SearchParams{PRRefs: []github.Ref{{Number: 1}}},
+		&search.Params{PRRefs: []github.Ref{{Number: 1}}},
 		prs,
 		changed,
 		nil,
@@ -402,7 +403,7 @@ func TestMixedEventBatchRequestsOnlyAffectedViewerReviews(t *testing.T) {
 	gql, err := api.NewGraphQLClient(api.ClientOptions{
 		Host: "github.com", AuthToken: "test",
 		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-			body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+			body := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			require.Equal(t, []any{"review", "check"}, body.Variables["mergeIDs"])
 			require.Equal(t, []any{"review"}, body.Variables["viewerReviewIDs"])
 			require.Equal(
@@ -420,11 +421,11 @@ func TestMixedEventBatchRequestsOnlyAffectedViewerReviews(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(
 		t,
-		refreshEventFields(
+		search.RefreshEventFields(
 			gql,
 			prs,
 			events,
-			listMetadataRequest{mergeStatus: true, viewerApproval: true},
+			search.MetadataRequest{MergeStatus: true, ViewerApproval: true},
 		),
 	)
 	require.Equal(t, constant.ValueOpen, prs[0].State)
@@ -480,7 +481,7 @@ func eventTestClient(t *testing.T, node string, scope event.Scope) *api.GraphQLC
 	gql, err := api.NewGraphQLClient(api.ClientOptions{
 		Host: "github.com", AuthToken: "test",
 		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-			body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+			body := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			require.Equal(t, []any{"PR_node"}, body.Variables["mergeIDs"])
 			vars := "$mergeIDs: [ID!]!"
 			fields := "mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{" + eventStatusFields + " autoMergeRequest{enabledAt}}}"

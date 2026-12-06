@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"fmt"
@@ -42,8 +42,8 @@ const prFieldsFragment = `fragment prFields on PullRequest {
 	labels(first: 100) { nodes { name } }
 }`
 
-// fetchPRsByRef fetches the given pull requests directly, bypassing search.
-func fetchPRsByRef(gql *api.GraphQLClient, refs []github.Ref) ([]github.PullRequest, error) {
+// FetchPRsByRef fetches the given pull requests directly, bypassing search.
+func FetchPRsByRef(gql *api.GraphQLClient, refs []github.Ref) ([]github.PullRequest, error) {
 	prs := make([]github.PullRequest, 0, len(refs))
 	for start := 0; start < len(refs); start += prRefBatchSize {
 		batch := refs[start:min(start+prRefBatchSize, len(refs))]

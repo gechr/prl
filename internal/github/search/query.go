@@ -1,4 +1,4 @@
-package main
+package search
 
 import (
 	"fmt"
@@ -144,8 +144,8 @@ func parseDate(input string) (string, error) {
 	return op + t.Format("2006-01-02"), nil
 }
 
-// formatDrift returns a human-readable description of a drift filter.
-func formatDrift(op string, threshold int64) string {
+// FormatDrift returns a human-readable description of a drift filter.
+func FormatDrift(op string, threshold int64) string {
 	dur := formatDuration(threshold)
 	switch op {
 	case "<=":

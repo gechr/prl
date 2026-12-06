@@ -11,6 +11,7 @@ import (
 
 	"github.com/gechr/clog"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 	xos "github.com/gechr/x/os"
 )
 
@@ -47,7 +48,7 @@ func (f threadFolds) withFold(id string, collapsed bool) threadFolds {
 }
 
 func (m tuiModel) threadFoldPath(key github.PRKey) string {
-	return filepath.Join(m.threadFoldDir, hashString(strings.ToLower(string(key)))+".json")
+	return filepath.Join(m.threadFoldDir, search.HashString(strings.ToLower(string(key)))+".json")
 }
 
 func (m tuiModel) loadThreadFolds(key github.PRKey) threadFolds {

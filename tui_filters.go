@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/search"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -462,7 +463,7 @@ func (m tuiModel) applyFilterOptions() (tea.Model, tea.Cmd) {
 // applyFilterChange rebuilds the search for the current filters, hides rows
 // that clearly no longer match, and starts an authoritative refresh.
 func (m tuiModel) applyFilterChange() (tea.Model, tea.Cmd) {
-	params, err := buildSearchQuery(m.cli, m.cfg)
+	params, err := search.BuildQuery(m.cli, m.cfg)
 	if err != nil {
 		return m, flashResult(&m, err.Error(), "", "", true)
 	}
@@ -546,7 +547,7 @@ func (m tuiModel) activePreset(selfScope bool) (config.TUIPresetConfig, config.P
 }
 
 // searchesSelf reports whether the search lists only the viewer's PRs. It
-// resolves authors as buildSearchQuery does: negated values only narrow the
+// resolves authors as search.BuildQuery does: negated values only narrow the
 // search, "all" adds nothing, and opposing values cancel. Any team rules it
 // out: team members join the author lists, where a negated team can cancel
 // the viewer's own author restriction.
@@ -557,7 +558,7 @@ func (m tuiModel) searchesSelf() bool {
 	if m.cli.Author == nil {
 		return false
 	}
-	authors, _ := cli.SplitNegated(xslices.UniqueFold(filterAllValue(m.cli.Author.Values)))
+	authors, _ := cli.SplitNegated(xslices.UniqueFold(search.FilterAllValue(m.cli.Author.Values)))
 	if len(authors) == 0 {
 		return false
 	}
@@ -866,9 +867,9 @@ func filterChoiceIndex(row filterRow, value string) int {
 	return 0
 }
 
-func initialTUISearchQuery(cli *cli.CLI, cfg *config.Config) (*SearchParams, error) {
+func initialTUISearchQuery(cli *cli.CLI, cfg *config.Config) (*search.Params, error) {
 	applyTUIFilterDefaults(cli, cfg)
-	params, err := buildSearchQuery(cli, cfg)
+	params, err := search.BuildQuery(cli, cfg)
 	if err != nil || len(params.PRRefs) == 0 {
 		return params, err
 	}

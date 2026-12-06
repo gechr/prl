@@ -230,7 +230,7 @@ func TestApproveForceMergePinsRevisionAcrossChecks(t *testing.T) {
 							approvals = append(approvals, body["commit_id"])
 							return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 						}
-						var request graphQLRequest
+						var request githubtest.GraphQLRequest
 						if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
 							return nil, err
 						}

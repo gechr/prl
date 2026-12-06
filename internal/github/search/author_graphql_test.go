@@ -1,4 +1,4 @@
-package main
+package search //nolint:testpackage // exercises unexported internals
 
 import (
 	"encoding/json"
@@ -19,7 +19,7 @@ func TestCompactAuthorSearchOrdersMatchesAcrossWindows(t *testing.T) {
 	const middle = "Z..2025-03-01T12:00:"
 	const suffix = "Z sort:created-desc"
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+		body := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		switch body.Query {
 		case compactAuthorPage:
 			// The newest range needs two pages. The next range supplies the
@@ -83,7 +83,7 @@ func TestCompactAuthorSearchOrdersMatchesAcrossWindows(t *testing.T) {
 		base,
 		"sample-user",
 		constant.ValueCreated,
-		valueDesc,
+		constant.ValueDesc,
 		2,
 		searchWindow{start, start.Add(7 * time.Second)},
 	)
