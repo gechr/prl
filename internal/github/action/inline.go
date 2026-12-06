@@ -65,55 +65,6 @@ func (n ReviewThreadNode) CanChangeResolution() bool {
 	return n.ViewerCanResolve
 }
 
-func (a *Runner) readThread(n ReviewThreadNode) (diff.Thread, error) {
-	start, end := n.StartLine, n.Line
-	if n.IsOutdated {
-		start, end = n.OriginalStartLine, n.OriginalLine
-	}
-	last := diff.Anchor{Path: n.Path, Old: n.DiffSide == inlineLeftSide, Line: end}
-	first := last
-	if start > 0 {
-		first.Line, first.Old = start, n.StartDiffSide == inlineLeftSide
-	}
-	t := diff.Thread{
-		ID:                  n.ID,
-		Range:               diff.LineRange{Start: first, End: last},
-		Outdated:            n.IsOutdated,
-		Resolved:            n.IsResolved,
-		CanReply:            n.ViewerCanReply,
-		CanChangeResolution: n.CanChangeResolution(),
-	}
-	page := n.Comments
-	var after *string
-	for {
-		page.appendTo(&t)
-		if !page.PageInfo.HasNextPage {
-			t.CanReply = t.CanReply && t.RootID > 0
-			return t, nil
-		}
-		cursor, err := reviewPageCursor(page.PageInfo, after)
-		if err != nil {
-			return t, err
-		}
-		after = cursor
-		var more struct {
-			Node *struct{ Comments threadCommentsPage }
-		}
-		const query = `query InlineThreadComments($id: ID!, $after: String!) {
-			node(id: $id) {
-				... on PullRequestReviewThread { comments(first: 100, after: $after) { ` + inlineCommentFields + ` } }
-			}
-		}`
-		if err := a.GQL.Do(query, map[string]any{"id": n.ID, KeyAfter: after}, &more); err != nil {
-			return t, err
-		}
-		if more.Node == nil {
-			return t, fmt.Errorf("review thread no longer available")
-		}
-		page = more.Node.Comments
-	}
-}
-
 func (a *Runner) FetchThreads(pr github.PullRequest) ([]diff.Thread, string, error) {
 	const query = `query InlineReviewThreads($owner: String!, $repo: String!, $number: Int!, $after: String) {
 		repository(owner: $owner, name: $repo) {
@@ -253,6 +204,55 @@ func (a *Runner) SetThreadResolution(id string, resolved bool) (ReviewThreadNode
 		err = fmt.Errorf("GitHub did not confirm the requested thread state")
 	}
 	return thread, err
+}
+
+func (a *Runner) readThread(n ReviewThreadNode) (diff.Thread, error) {
+	start, end := n.StartLine, n.Line
+	if n.IsOutdated {
+		start, end = n.OriginalStartLine, n.OriginalLine
+	}
+	last := diff.Anchor{Path: n.Path, Old: n.DiffSide == inlineLeftSide, Line: end}
+	first := last
+	if start > 0 {
+		first.Line, first.Old = start, n.StartDiffSide == inlineLeftSide
+	}
+	t := diff.Thread{
+		ID:                  n.ID,
+		Range:               diff.LineRange{Start: first, End: last},
+		Outdated:            n.IsOutdated,
+		Resolved:            n.IsResolved,
+		CanReply:            n.ViewerCanReply,
+		CanChangeResolution: n.CanChangeResolution(),
+	}
+	page := n.Comments
+	var after *string
+	for {
+		page.appendTo(&t)
+		if !page.PageInfo.HasNextPage {
+			t.CanReply = t.CanReply && t.RootID > 0
+			return t, nil
+		}
+		cursor, err := reviewPageCursor(page.PageInfo, after)
+		if err != nil {
+			return t, err
+		}
+		after = cursor
+		var more struct {
+			Node *struct{ Comments threadCommentsPage }
+		}
+		const query = `query InlineThreadComments($id: ID!, $after: String!) {
+			node(id: $id) {
+				... on PullRequestReviewThread { comments(first: 100, after: $after) { ` + inlineCommentFields + ` } }
+			}
+		}`
+		if err := a.GQL.Do(query, map[string]any{"id": n.ID, KeyAfter: after}, &more); err != nil {
+			return t, err
+		}
+		if more.Node == nil {
+			return t, fmt.Errorf("review thread no longer available")
+		}
+		page = more.Node.Comments
+	}
 }
 
 func reviewPageCursor(info search.DetailPageInfo, previous *string) (*string, error) {

@@ -18,53 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func Runner(t *testing.T, transport githubtest.RoundTripFunc) *action.Runner {
-	t.Helper()
-	rest, err := api.NewRESTClient(githubtest.ClientOptions(transport))
-	require.NoError(t, err)
-	return action.NewRunner(rest, nil)
-}
-
-// ApproveRunner returns a Runner whose GraphQL viewer-review query
-// reports viewerApproved, and counts approval POSTs.
-func ApproveRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *action.Runner {
-	t.Helper()
-	state := "COMMENTED"
-	if viewerApproved {
-		state = constant.ReviewApproved
-	}
-	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		switch req.URL.Path {
-		case "/graphql":
-			body := githubtest.ReadBody(t, req.Body)
-			if !strings.Contains(body, "viewerReviewNodes") {
-				t.Fatalf("unexpected GraphQL call: %s", body)
-				return nil, githubtest.ErrUnexpectedGraphQLCall
-			}
-			return githubtest.JSONResponse(
-				req,
-				http.StatusOK,
-				`{"data":{"viewer":{"login":"reviewer"},`+
-					`"viewerReviewNodes":[{"id":"PR_node","latestOpinionatedReviews":{"nodes":[`+
-					`{"author":{"login":"reviewer"},"state":"`+state+`"}]}}]}}`,
-			), nil
-		case "/repos/owner/repo/pulls/42":
-			return githubtest.JSONResponse(req, http.StatusOK, githubtest.ReviewComparison), nil
-		case "/repos/owner/repo/pulls/42/reviews":
-			posts.Add(1)
-			return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
-		default:
-			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
-		}
-	})
-	opts := api.ClientOptions{AuthToken: "test", Host: "github.com", Transport: transport}
-	rest, err := api.NewRESTClient(opts)
-	require.NoError(t, err)
-	gql, err := api.NewGraphQLClient(opts)
-	require.NoError(t, err)
-	return action.NewRunner(rest, gql)
-}
-
 // BranchAPI serves PR close, branch-user GraphQL and ref delete requests,
 // recording each as "METHOD escaped-path" (GraphQL adds the queried ref).
 type BranchAPI struct {
@@ -132,4 +85,51 @@ func (f *BranchAPI) roundTrip(r *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(r, status, `{"message":"Reference does not exist"}`), nil
 	}
 	return nil, fmt.Errorf("unexpected request %s", request)
+}
+
+func Runner(t *testing.T, transport githubtest.RoundTripFunc) *action.Runner {
+	t.Helper()
+	rest, err := api.NewRESTClient(githubtest.ClientOptions(transport))
+	require.NoError(t, err)
+	return action.NewRunner(rest, nil)
+}
+
+// ApproveRunner returns a Runner whose GraphQL viewer-review query
+// reports viewerApproved, and counts approval POSTs.
+func ApproveRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *action.Runner {
+	t.Helper()
+	state := "COMMENTED"
+	if viewerApproved {
+		state = constant.ReviewApproved
+	}
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/graphql":
+			body := githubtest.ReadBody(t, req.Body)
+			if !strings.Contains(body, "viewerReviewNodes") {
+				t.Fatalf("unexpected GraphQL call: %s", body)
+				return nil, githubtest.ErrUnexpectedGraphQLCall
+			}
+			return githubtest.JSONResponse(
+				req,
+				http.StatusOK,
+				`{"data":{"viewer":{"login":"reviewer"},`+
+					`"viewerReviewNodes":[{"id":"PR_node","latestOpinionatedReviews":{"nodes":[`+
+					`{"author":{"login":"reviewer"},"state":"`+state+`"}]}}]}}`,
+			), nil
+		case "/repos/owner/repo/pulls/42":
+			return githubtest.JSONResponse(req, http.StatusOK, githubtest.ReviewComparison), nil
+		case "/repos/owner/repo/pulls/42/reviews":
+			posts.Add(1)
+			return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
+		default:
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+		}
+	})
+	opts := api.ClientOptions{AuthToken: "test", Host: "github.com", Transport: transport}
+	rest, err := api.NewRESTClient(opts)
+	require.NoError(t, err)
+	gql, err := api.NewGraphQLClient(opts)
+	require.NoError(t, err)
+	return action.NewRunner(rest, gql)
 }

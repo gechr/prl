@@ -33,6 +33,19 @@ const (
 	ApproveSkippedAggregate                       // viewer state unknown; others' approvals suffice
 )
 
+const CIStatusCompleted = "completed"
+
+const (
+	valueDeleted = "deleted"
+	ValueRemoved = "removed"
+	// KeyAfter is the GraphQL pagination cursor variable.
+	KeyAfter            = "after"
+	mediaTypeGitHubDiff = "application/vnd.github.diff"
+	ResultAutomerged    = "Automerge enabled"
+	ResultEnqueued      = "Enqueued"
+	ResultMerged        = "Merged"
+)
+
 const (
 	checksSuccess checkState = iota
 	checksPending
@@ -58,19 +71,6 @@ const (
 	valueCIInProgress = "IN_PROGRESS"
 	valueCIQueued     = "QUEUED"
 	valueCIUnknown    = "UNKNOWN"
-)
-
-const CIStatusCompleted = "completed"
-
-const (
-	valueDeleted = "deleted"
-	ValueRemoved = "removed"
-	// KeyAfter is the GraphQL pagination cursor variable.
-	KeyAfter            = "after"
-	mediaTypeGitHubDiff = "application/vnd.github.diff"
-	ResultAutomerged    = "Automerge enabled"
-	ResultEnqueued      = "Enqueued"
-	ResultMerged        = "Merged"
 )
 
 var ErrReviewChanged = errors.New("the pull request changed, review its current revision")
@@ -194,6 +194,680 @@ func (a *Runner) Execute(cli *cli.CLI, prs []github.PullRequest) error {
 	}
 
 	return forceMergeErr
+}
+
+// REST actions
+
+func (a *Runner) Comment(owner, repo string, number int, body string) error {
+	path := fmt.Sprintf("repos/%s/%s/issues/%d/comments", owner, repo, number)
+	return a.REST.Post(path, jsonBody(map[string]string{constant.KeyBody: body}), nil)
+}
+
+func (a *Runner) ApprovePRAt(
+	pr github.PullRequest,
+	comparison *DiffComparison,
+) (ApproveOutcome, error) {
+	owner, repo := github.OwnerRepo(pr)
+	if comparison == nil {
+		comparison = SelectedPRHead(pr)
+	}
+
+	// Re-check unless already known approved: list data can be stale (another
+	// client, or an approve-and-merge whose merge leg failed).
+	if !pr.ViewerApproved && a.GQL != nil && pr.NodeID != "" {
+		snapshot := []github.PullRequest{pr}
+		_, err := search.HydrateMetadata(
+			a.GQL,
+			snapshot,
+			search.MetadataRequest{ViewerApproval: true},
+		)
+		if err == nil {
+			pr = snapshot[0]
+		}
+	}
+
+	if github.IsViewerApproved(pr) {
+		return ApproveAlreadyViewer, nil
+	}
+	if !pr.ViewerApprovalLoaded && a.aggregateApproved(pr) {
+		return ApproveSkippedAggregate, nil
+	}
+
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
+	head, err := comparison.checkedHead(a, path, ErrReviewChanged)
+	if err != nil {
+		return ApprovePosted, err
+	}
+	body := map[string]string{"event": "APPROVE", "commit_id": head}
+	return ApprovePosted, a.REST.Post(path+"/reviews", jsonBody(body), nil)
+}
+
+func (a *Runner) ReopenPR(owner, repo string, number int) error {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
+	return a.REST.Patch(
+		path,
+		jsonBody(map[string]string{constant.ColState: constant.ValueOpen}),
+		nil,
+	)
+}
+
+// ClosePR closes a PR, posting comment first when given, and optionally
+// deletes its head branch. A PR that closed but kept its branch returns a
+// *BranchKeptError.
+func (a *Runner) ClosePR(
+	owner, repo string,
+	number int,
+	comment string,
+	deleteBranch bool,
+) error {
+	head, err := a.ClosePRHead(owner, repo, number, comment)
+	if err != nil || !deleteBranch {
+		return err
+	}
+	return a.DeleteHeadBranch(head)
+}
+
+// ClosePRHead closes a PR, posting comment first when given, and returns its head.
+func (a *Runner) ClosePRHead(
+	owner, repo string,
+	number int,
+	comment string,
+) (PRHead, error) {
+	if comment != "" {
+		if err := a.Comment(owner, repo, number, comment); err != nil {
+			return PRHead{}, fmt.Errorf("comment: %w", err)
+		}
+	}
+
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
+	var pr struct {
+		Head PRHead `json:"head"`
+	}
+	if err := a.REST.Patch(
+		path,
+		jsonBody(map[string]string{constant.ColState: constant.ValueClosed}),
+		&pr,
+	); err != nil {
+		return PRHead{}, fmt.Errorf("close PR: %w", err)
+	}
+	return pr.Head, nil
+}
+
+// DeleteHeadBranch deletes the head branch of a closed PR. Like GitHub's own
+// button, it keeps a branch that another open PR still uses, and it keeps the
+// branch whenever that check is inconclusive. Failures return a
+// *BranchKeptError, since the PR itself has closed.
+func (a *Runner) DeleteHeadBranch(head PRHead) error {
+	// A deleted fork has taken its branch with it.
+	if head.Ref == "" || head.Repo == nil || head.Repo.FullName == "" {
+		return nil
+	}
+	// The branch lives in the head repository, which differs from the base
+	// for fork PRs.
+	headOwner, headName, ok := strings.Cut(head.Repo.FullName, "/")
+	if !ok {
+		return &BranchKeptError{Reason: "unknown head repository " + head.Repo.FullName}
+	}
+	type openPRs struct {
+		Nodes []struct {
+			Number     int `json:"number"`
+			Repository struct {
+				NameWithOwner string `json:"nameWithOwner"`
+			} `json:"repository"`
+		} `json:"nodes"`
+	}
+	var result struct {
+		Repository *struct {
+			Ref *struct {
+				AssociatedPullRequests openPRs `json:"associatedPullRequests"`
+			} `json:"ref"`
+			PullRequests openPRs `json:"pullRequests"`
+		} `json:"repository"`
+	}
+	// associatedPullRequests finds open PRs from this exact branch into any
+	// repository, and pullRequests finds PRs stacked on it, which must live
+	// in the head repository.
+	if err := a.GQL.Do(
+		`query BranchUsers($owner: String!, $name: String!, $qualified: String!, $ref: String!) {
+			repository(owner: $owner, name: $name) {
+				ref(qualifiedName: $qualified) {
+					associatedPullRequests(states: OPEN, first: 1) {
+						nodes { number repository { nameWithOwner } }
+					}
+				}
+				pullRequests(baseRefName: $ref, states: OPEN, first: 1) {
+					nodes { number repository { nameWithOwner } }
+				}
+			}
+		}`,
+		map[string]any{
+			"owner":     headOwner,
+			"name":      headName,
+			"qualified": "refs/heads/" + head.Ref,
+			"ref":       head.Ref,
+		},
+		&result,
+	); err != nil {
+		return &BranchKeptError{Reason: "checking for other PRs failed", Err: err}
+	}
+	if result.Repository == nil || result.Repository.Ref == nil {
+		return nil // the branch is already gone
+	}
+	for _, users := range []openPRs{
+		result.Repository.Ref.AssociatedPullRequests,
+		result.Repository.PullRequests,
+	} {
+		if len(users.Nodes) > 0 {
+			user := users.Nodes[0]
+			return &BranchKeptError{Reason: fmt.Sprintf(
+				"%s#%d still uses it", user.Repository.NameWithOwner, user.Number,
+			)}
+		}
+	}
+	segments := strings.Split(head.Ref, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	refPath := "repos/" + head.Repo.FullName + "/git/refs/heads/" + strings.Join(segments, "/")
+	if err := a.REST.Delete(refPath, nil); err != nil {
+		return &BranchKeptError{Reason: "deleting it failed", Err: err}
+	}
+	return nil
+}
+
+// MergeOrAutomerge executes merge fallbacks using GitHub's API responses rather
+// than the UI-oriented MergeStatus heuristic:
+//   - try direct merge first
+//   - then try merge queue
+//   - then try enabling auto-merge
+//
+// Returns the log message on success.
+func (a *Runner) MergeOrAutomerge(owner, repo string, pr github.PullRequest) (string, error) {
+	return a.MergeOrAutomergeAt(owner, repo, pr, nil)
+}
+
+func (a *Runner) MergeOrAutomergeAt(
+	owner, repo string,
+	pr github.PullRequest,
+	comparison *DiffComparison,
+) (string, error) {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
+	head, err := comparison.checkedHead(a, path, ErrReviewChanged)
+	if err != nil {
+		return "", err
+	}
+	mergeErr := a.mergePR(owner, repo, pr.Number, head)
+	if mergeErr == nil {
+		return ResultMerged, nil
+	}
+	if e, ok := errors.AsType[*api.HTTPError](
+		mergeErr,
+	); head != "" && ok &&
+		e.StatusCode == http.StatusConflict {
+		return "", fmt.Errorf("%w: %w", ErrReviewChanged, mergeErr)
+	}
+
+	if _, err := comparison.checkedHead(a, path, ErrReviewChanged); err != nil {
+		return "", err
+	}
+	queueErr := a.enqueuePR(pr.NodeID, head)
+	if queueErr == nil {
+		return ResultEnqueued, nil
+	}
+	if isNoMergeQueueError(queueErr) {
+		queueErr = nil
+	}
+
+	if _, err := comparison.checkedHead(a, path, ErrReviewChanged); err != nil {
+		return "", err
+	}
+	autoErr := a.enableAutomerge(pr.NodeID, head)
+	if autoErr == nil {
+		return ResultAutomerged, nil
+	}
+
+	errs := []error{
+		fmt.Errorf("merge PR: %w", mergeErr),
+		fmt.Errorf("enable automerge: %w", autoErr),
+	}
+	if queueErr != nil {
+		errs = append(errs, fmt.Errorf("enqueue PR: %w", queueErr))
+	}
+	return "", errors.Join(errs...)
+}
+
+func (a *Runner) UpdatePR(owner, repo string, number int, title, body string) error {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
+	return a.REST.Patch(
+		path,
+		jsonBody(map[string]string{constant.ColTitle: title, constant.KeyBody: body}),
+		nil,
+	)
+}
+
+func (a *Runner) FetchPRBody(owner, repo string, number int) (string, error) {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
+	var pr struct {
+		Body string `json:"body"`
+	}
+	if err := a.REST.Get(path, &pr); err != nil {
+		return "", err
+	}
+	return pr.Body, nil
+}
+
+func (a *Runner) FetchPRDetail(
+	owner, repo string,
+	number int,
+	nodeID string,
+) (PRDetail, error) {
+	if nodeID == "" || a.GQL == nil {
+		return a.fetchPRDetailREST(owner, repo, number, nodeID)
+	}
+
+	firstPage, err := a.FetchPRDetailFirstPage(nodeID)
+	if err != nil {
+		clog.Debug().
+			Err(err).
+			Str("node_id", nodeID).
+			Msg("Falling back to REST detail loading")
+		return a.fetchPRDetailREST(owner, repo, number, nodeID)
+	}
+
+	detail := PRDetail{
+		HeadSHA:        firstPage.HeadSHA,
+		BaseRef:        firstPage.BaseRef,
+		Body:           firstPage.Body,
+		MergeableState: firstPage.MergeableState,
+		MergeStatus:    &firstPage.MergeStatus,
+		Files:          append([]PRFile(nil), firstPage.Files...),
+		Checks:         append([]PRCheck(nil), firstPage.Checks...),
+	}
+
+	seenReviews := make(map[string]int)
+	appendLatestReviews(&detail, seenReviews, firstPage.Reviews)
+
+	reviewsPage := firstPage.ReviewsPage
+	for reviewsPage.HasNextPage {
+		reviews, nextPage, pageErr := a.fetchPRDetailReviewPage(nodeID, reviewsPage.EndCursor)
+		if pageErr != nil {
+			return detail, pageErr
+		}
+		appendLatestReviews(&detail, seenReviews, reviews)
+		reviewsPage = nextPage
+	}
+
+	filesPage := firstPage.FilesPage
+	for filesPage.HasNextPage {
+		files, nextPage, pageErr := a.fetchPRDetailFilePage(nodeID, filesPage.EndCursor)
+		if pageErr != nil {
+			return detail, pageErr
+		}
+		detail.Files = append(detail.Files, files...)
+		filesPage = nextPage
+	}
+
+	checksPage := firstPage.ChecksPage
+	for checksPage.HasNextPage {
+		checks, nextPage, pageErr := a.fetchPRDetailCheckPage(nodeID, checksPage.EndCursor)
+		if pageErr != nil {
+			return detail, pageErr
+		}
+		detail.Checks = append(detail.Checks, checks...)
+		checksPage = nextPage
+	}
+
+	sortChecks(detail.Checks)
+	return detail, nil
+}
+
+func (a *Runner) FetchPRDetailFirstPage(nodeID string) (PRDetailFirstPage, error) {
+	var result struct {
+		Node *struct {
+			HeadRefOID       string  `json:"headRefOid"`
+			BaseRefName      string  `json:"baseRefName"`
+			Body             string  `json:"body"`
+			MergeStateStatus string  `json:"mergeStateStatus"`
+			ReviewDecision   *string `json:"reviewDecision"`
+			Reviews          struct {
+				PageInfo search.DetailPageInfo `json:"pageInfo"`
+				Nodes    []struct {
+					Author *struct {
+						Login string `json:"login"`
+					} `json:"author"`
+					State string `json:"state"`
+				} `json:"nodes"`
+			} `json:"reviews"`
+			Files struct {
+				PageInfo search.DetailPageInfo `json:"pageInfo"`
+				Nodes    []struct {
+					Path       string `json:"path"`
+					ChangeType string `json:"changeType"`
+					Additions  int    `json:"additions"`
+					Deletions  int    `json:"deletions"`
+				} `json:"nodes"`
+			} `json:"files"`
+			Commits struct {
+				Nodes []struct {
+					Commit search.CheckStatusCommit `json:"commit"`
+				} `json:"nodes"`
+			} `json:"commits"`
+		} `json:"node"`
+	}
+
+	err := a.GQL.Do(
+		`query PRDetailPage($id: ID!) {
+			node(id: $id) {
+				... on PullRequest {
+					body
+					headRefOid
+					baseRefName
+					mergeStateStatus
+					reviewDecision
+					reviews(first: 100) {
+						pageInfo {
+							hasNextPage
+							endCursor
+						}
+						nodes {
+							author { login }
+							state
+						}
+					}
+					files(first: 100) {
+						pageInfo {
+							hasNextPage
+							endCursor
+						}
+						nodes {
+							path
+							changeType
+							additions
+							deletions
+						}
+					}
+					commits(last: 1) {
+						nodes {
+							commit {
+								id
+								checkSuites(first: 50) {
+									totalCount
+									pageInfo { hasNextPage endCursor }
+									nodes {
+										conclusion
+										checkRuns(first: 1) { totalCount }
+									}
+								}
+								statusCheckRollup {
+									state
+									contexts(first: 100) {
+										totalCount
+										pageInfo {
+											hasNextPage
+											endCursor
+										}
+										nodes {
+											__typename
+											... on CheckRun {
+												name
+												status
+												conclusion
+												startedAt
+												completedAt
+											}
+											... on StatusContext {
+												context
+												state
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}`,
+		map[string]any{"id": nodeID},
+		&result,
+	)
+	if err != nil && (result.Node == nil || !search.DeniedCheckSuites(err)["node"]) {
+		return PRDetailFirstPage{}, err
+	}
+	if result.Node == nil {
+		return PRDetailFirstPage{}, fmt.Errorf("pull request not found")
+	}
+
+	ciState := ""
+	if result.Node.MergeStateStatus != constant.ValueMergeStateDirty &&
+		len(result.Node.Commits.Nodes) > 0 {
+		commit := &result.Node.Commits.Nodes[0].Commit
+		if err := search.FetchCheckSuitePages(
+			a.GQL,
+			[]*search.CheckStatusCommit{commit},
+		); err != nil {
+			return PRDetailFirstPage{}, err
+		}
+		ciState = commit.CIState()
+	}
+	mergeStatus := search.ResolveMergeStatus(
+		ciState,
+		result.Node.ReviewDecision,
+		result.Node.MergeStateStatus,
+	)
+	if result.Node.MergeStateStatus == constant.ValueMergeStateDirty {
+		mergeStatus = github.MergeStatusConflict
+	}
+
+	page := PRDetailFirstPage{
+		HeadSHA:        result.Node.HeadRefOID,
+		BaseRef:        result.Node.BaseRefName,
+		Body:           result.Node.Body,
+		MergeableState: strings.ToLower(result.Node.MergeStateStatus),
+		MergeStatus:    mergeStatus,
+		ReviewsPage:    result.Node.Reviews.PageInfo,
+		FilesPage:      result.Node.Files.PageInfo,
+	}
+	for _, review := range result.Node.Reviews.Nodes {
+		if review.Author == nil || review.Author.Login == "" {
+			continue
+		}
+		page.Reviews = append(page.Reviews, PRReview{
+			User:  review.Author.Login,
+			State: review.State,
+		})
+	}
+	for _, file := range result.Node.Files.Nodes {
+		page.Files = append(page.Files, PRFile{
+			Filename:  file.Path,
+			Status:    normalizePRFileStatus(file.ChangeType),
+			Additions: file.Additions,
+			Deletions: file.Deletions,
+		})
+	}
+	if len(result.Node.Commits.Nodes) > 0 {
+		if rollup := result.Node.Commits.Nodes[0].Commit.StatusCheckRollup; rollup != nil {
+			page.Checks = appendCheckNodes(nil, rollup.Contexts.Nodes)
+			page.ChecksPage = rollup.Contexts.PageInfo
+		}
+	}
+	return page, nil
+}
+
+func (a *Runner) UpdateBranch(
+	owner, repo string,
+	number int,
+	comparison *DiffComparison,
+) error {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
+	head, err := comparison.checkedHead(a, path, ErrReviewChanged)
+	if err != nil {
+		return err
+	}
+	var body io.Reader
+	if head != "" {
+		body = jsonBody(map[string]string{"expected_head_sha": head})
+	}
+	return a.REST.Put(path+"/update-branch", body, nil)
+}
+
+func (a *Runner) MarkReady(nodeID string) error {
+	return a.doNodeMutation(
+		`mutation MarkReady($id: ID!) {
+			markPullRequestReadyForReview(input: {pullRequestId: $id}) {
+				clientMutationId
+			}
+		}`, nodeID)
+}
+
+func (a *Runner) MarkDraft(nodeID string) error {
+	return a.doNodeMutation(
+		`mutation MarkDraft($id: ID!) {
+			convertPullRequestToDraft(input: {pullRequestId: $id}) {
+				clientMutationId
+			}
+		}`, nodeID)
+}
+
+func (a *Runner) RequestReview(
+	owner, repo string,
+	number int,
+	login string,
+) error {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d/requested_reviewers", owner, repo, number)
+	body := jsonBody(map[string][]string{"reviewers": {login}})
+	return a.REST.Do(http.MethodPost, path, body, nil)
+}
+
+func (a *Runner) RemoveReviewRequest(
+	owner, repo string,
+	number int,
+	login, nodeID string,
+) error {
+	path := fmt.Sprintf("repos/%s/%s/pulls/%d/requested_reviewers", owner, repo, number)
+	body := jsonBody(map[string][]string{"reviewers": {login}})
+	if err := a.REST.Do(http.MethodDelete, path, body, nil); err != nil {
+		return err
+	}
+	if err := a.unsubscribe(nodeID); err != nil {
+		return &HintError{
+			Err:  err,
+			Hint: "gh auth refresh -s notifications",
+		}
+	}
+	return nil
+}
+
+func (a *Runner) FetchChecksGraphQL(nodeID string) ([]PRCheck, error) {
+	if a.GQL == nil {
+		return nil, fmt.Errorf("GraphQL client is not configured")
+	}
+
+	query := `query DetailChecks($id: ID!, $after: String) {
+		node(id: $id) {
+			... on PullRequest {
+				commits(last: 1) {
+					nodes {
+						commit {
+							statusCheckRollup {
+								contexts(first: 100, after: $after) {
+									pageInfo {
+										hasNextPage
+										endCursor
+									}
+									nodes {
+										__typename
+										... on CheckRun {
+											name
+											status
+											conclusion
+											startedAt
+											completedAt
+										}
+										... on StatusContext {
+											context
+											state
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}`
+
+	var (
+		after  *string
+		checks []PRCheck
+	)
+
+	for {
+		var result struct {
+			Node *struct {
+				Commits struct {
+					Nodes []struct {
+						Commit struct {
+							StatusCheckRollup *struct {
+								Contexts struct {
+									PageInfo search.DetailPageInfo    `json:"pageInfo"`
+									Nodes    []search.DetailCheckNode `json:"nodes"`
+								} `json:"contexts"`
+							} `json:"statusCheckRollup"`
+						} `json:"commit"`
+					} `json:"nodes"`
+				} `json:"commits"`
+			} `json:"node"`
+		}
+
+		if err := a.GQL.Do(
+			query,
+			map[string]any{"id": nodeID, KeyAfter: after},
+			&result,
+		); err != nil {
+			return nil, err
+		}
+
+		if result.Node == nil || len(result.Node.Commits.Nodes) == 0 {
+			return nil, nil
+		}
+		rollup := result.Node.Commits.Nodes[0].Commit.StatusCheckRollup
+		if rollup == nil {
+			return nil, nil
+		}
+
+		contexts := rollup.Contexts
+		checks = appendCheckNodes(checks, contexts.Nodes)
+
+		if !contexts.PageInfo.HasNextPage || contexts.PageInfo.EndCursor == nil {
+			break
+		}
+		after = contexts.PageInfo.EndCursor
+	}
+
+	sortChecks(checks)
+	return checks, nil
+}
+
+// RetryForceMergePR calls forceMergePR up to forceMergeMaxRetries times with a delay
+// between attempts. Used by the TUI path which does not poll checks first.
+func (a *Runner) RetryForceMergePR(ctx context.Context, nodeID string) error {
+	var lastErr error
+	for attempt := range forceMergeMaxRetries {
+		lastErr = a.forceMergePR(nodeID, "")
+		if lastErr == nil {
+			return nil
+		}
+		if attempt+1 < forceMergeMaxRetries {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(forceMergeInterval):
+			}
+		}
+	}
+	return lastErr
 }
 
 func (a *Runner) cachedCurrentLogin() (string, error) {
@@ -486,57 +1160,11 @@ func (a *Runner) runParallel(
 	return nil
 }
 
-// REST actions
-
-func (a *Runner) Comment(owner, repo string, number int, body string) error {
-	path := fmt.Sprintf("repos/%s/%s/issues/%d/comments", owner, repo, number)
-	return a.REST.Post(path, jsonBody(map[string]string{constant.KeyBody: body}), nil)
-}
-
 // approvePR submits an approving review unless the viewer already approved.
 // When the viewer's own state can't be established, it falls back to skipping
 // PRs whose overall review decision is already APPROVED.
 func (a *Runner) approvePR(pr github.PullRequest) (ApproveOutcome, error) {
 	return a.ApprovePRAt(pr, nil)
-}
-
-func (a *Runner) ApprovePRAt(
-	pr github.PullRequest,
-	comparison *DiffComparison,
-) (ApproveOutcome, error) {
-	owner, repo := github.OwnerRepo(pr)
-	if comparison == nil {
-		comparison = SelectedPRHead(pr)
-	}
-
-	// Re-check unless already known approved: list data can be stale (another
-	// client, or an approve-and-merge whose merge leg failed).
-	if !pr.ViewerApproved && a.GQL != nil && pr.NodeID != "" {
-		snapshot := []github.PullRequest{pr}
-		_, err := search.HydrateMetadata(
-			a.GQL,
-			snapshot,
-			search.MetadataRequest{ViewerApproval: true},
-		)
-		if err == nil {
-			pr = snapshot[0]
-		}
-	}
-
-	if github.IsViewerApproved(pr) {
-		return ApproveAlreadyViewer, nil
-	}
-	if !pr.ViewerApprovalLoaded && a.aggregateApproved(pr) {
-		return ApproveSkippedAggregate, nil
-	}
-
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
-	head, err := comparison.checkedHead(a, path, ErrReviewChanged)
-	if err != nil {
-		return ApprovePosted, err
-	}
-	body := map[string]string{"event": "APPROVE", "commit_id": head}
-	return ApprovePosted, a.REST.Post(path+"/reviews", jsonBody(body), nil)
 }
 
 // aggregateApproved reports whether the PR's overall review decision is
@@ -551,200 +1179,6 @@ func (a *Runner) aggregateApproved(pr github.PullRequest) bool {
 	return pr.ReviewDecisionLoaded && pr.ReviewDecision == constant.ReviewApproved
 }
 
-func (a *Runner) ReopenPR(owner, repo string, number int) error {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-	return a.REST.Patch(
-		path,
-		jsonBody(map[string]string{constant.ColState: constant.ValueOpen}),
-		nil,
-	)
-}
-
-// ClosePR closes a PR, posting comment first when given, and optionally
-// deletes its head branch. A PR that closed but kept its branch returns a
-// *BranchKeptError.
-func (a *Runner) ClosePR(
-	owner, repo string,
-	number int,
-	comment string,
-	deleteBranch bool,
-) error {
-	head, err := a.ClosePRHead(owner, repo, number, comment)
-	if err != nil || !deleteBranch {
-		return err
-	}
-	return a.DeleteHeadBranch(head)
-}
-
-// ClosePRHead closes a PR, posting comment first when given, and returns its head.
-func (a *Runner) ClosePRHead(
-	owner, repo string,
-	number int,
-	comment string,
-) (PRHead, error) {
-	if comment != "" {
-		if err := a.Comment(owner, repo, number, comment); err != nil {
-			return PRHead{}, fmt.Errorf("comment: %w", err)
-		}
-	}
-
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-	var pr struct {
-		Head PRHead `json:"head"`
-	}
-	if err := a.REST.Patch(
-		path,
-		jsonBody(map[string]string{constant.ColState: constant.ValueClosed}),
-		&pr,
-	); err != nil {
-		return PRHead{}, fmt.Errorf("close PR: %w", err)
-	}
-	return pr.Head, nil
-}
-
-// DeleteHeadBranch deletes the head branch of a closed PR. Like GitHub's own
-// button, it keeps a branch that another open PR still uses, and it keeps the
-// branch whenever that check is inconclusive. Failures return a
-// *BranchKeptError, since the PR itself has closed.
-func (a *Runner) DeleteHeadBranch(head PRHead) error {
-	// A deleted fork has taken its branch with it.
-	if head.Ref == "" || head.Repo == nil || head.Repo.FullName == "" {
-		return nil
-	}
-	// The branch lives in the head repository, which differs from the base
-	// for fork PRs.
-	headOwner, headName, ok := strings.Cut(head.Repo.FullName, "/")
-	if !ok {
-		return &BranchKeptError{Reason: "unknown head repository " + head.Repo.FullName}
-	}
-	type openPRs struct {
-		Nodes []struct {
-			Number     int `json:"number"`
-			Repository struct {
-				NameWithOwner string `json:"nameWithOwner"`
-			} `json:"repository"`
-		} `json:"nodes"`
-	}
-	var result struct {
-		Repository *struct {
-			Ref *struct {
-				AssociatedPullRequests openPRs `json:"associatedPullRequests"`
-			} `json:"ref"`
-			PullRequests openPRs `json:"pullRequests"`
-		} `json:"repository"`
-	}
-	// associatedPullRequests finds open PRs from this exact branch into any
-	// repository, and pullRequests finds PRs stacked on it, which must live
-	// in the head repository.
-	if err := a.GQL.Do(
-		`query BranchUsers($owner: String!, $name: String!, $qualified: String!, $ref: String!) {
-			repository(owner: $owner, name: $name) {
-				ref(qualifiedName: $qualified) {
-					associatedPullRequests(states: OPEN, first: 1) {
-						nodes { number repository { nameWithOwner } }
-					}
-				}
-				pullRequests(baseRefName: $ref, states: OPEN, first: 1) {
-					nodes { number repository { nameWithOwner } }
-				}
-			}
-		}`,
-		map[string]any{
-			"owner":     headOwner,
-			"name":      headName,
-			"qualified": "refs/heads/" + head.Ref,
-			"ref":       head.Ref,
-		},
-		&result,
-	); err != nil {
-		return &BranchKeptError{Reason: "checking for other PRs failed", Err: err}
-	}
-	if result.Repository == nil || result.Repository.Ref == nil {
-		return nil // the branch is already gone
-	}
-	for _, users := range []openPRs{
-		result.Repository.Ref.AssociatedPullRequests,
-		result.Repository.PullRequests,
-	} {
-		if len(users.Nodes) > 0 {
-			user := users.Nodes[0]
-			return &BranchKeptError{Reason: fmt.Sprintf(
-				"%s#%d still uses it", user.Repository.NameWithOwner, user.Number,
-			)}
-		}
-	}
-	segments := strings.Split(head.Ref, "/")
-	for i, segment := range segments {
-		segments[i] = url.PathEscape(segment)
-	}
-	refPath := "repos/" + head.Repo.FullName + "/git/refs/heads/" + strings.Join(segments, "/")
-	if err := a.REST.Delete(refPath, nil); err != nil {
-		return &BranchKeptError{Reason: "deleting it failed", Err: err}
-	}
-	return nil
-}
-
-// MergeOrAutomerge executes merge fallbacks using GitHub's API responses rather
-// than the UI-oriented MergeStatus heuristic:
-//   - try direct merge first
-//   - then try merge queue
-//   - then try enabling auto-merge
-//
-// Returns the log message on success.
-func (a *Runner) MergeOrAutomerge(owner, repo string, pr github.PullRequest) (string, error) {
-	return a.MergeOrAutomergeAt(owner, repo, pr, nil)
-}
-
-func (a *Runner) MergeOrAutomergeAt(
-	owner, repo string,
-	pr github.PullRequest,
-	comparison *DiffComparison,
-) (string, error) {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
-	head, err := comparison.checkedHead(a, path, ErrReviewChanged)
-	if err != nil {
-		return "", err
-	}
-	mergeErr := a.mergePR(owner, repo, pr.Number, head)
-	if mergeErr == nil {
-		return ResultMerged, nil
-	}
-	if e, ok := errors.AsType[*api.HTTPError](
-		mergeErr,
-	); head != "" && ok &&
-		e.StatusCode == http.StatusConflict {
-		return "", fmt.Errorf("%w: %w", ErrReviewChanged, mergeErr)
-	}
-
-	if _, err := comparison.checkedHead(a, path, ErrReviewChanged); err != nil {
-		return "", err
-	}
-	queueErr := a.enqueuePR(pr.NodeID, head)
-	if queueErr == nil {
-		return ResultEnqueued, nil
-	}
-	if isNoMergeQueueError(queueErr) {
-		queueErr = nil
-	}
-
-	if _, err := comparison.checkedHead(a, path, ErrReviewChanged); err != nil {
-		return "", err
-	}
-	autoErr := a.enableAutomerge(pr.NodeID, head)
-	if autoErr == nil {
-		return ResultAutomerged, nil
-	}
-
-	errs := []error{
-		fmt.Errorf("merge PR: %w", mergeErr),
-		fmt.Errorf("enable automerge: %w", autoErr),
-	}
-	if queueErr != nil {
-		errs = append(errs, fmt.Errorf("enqueue PR: %w", queueErr))
-	}
-	return "", errors.Join(errs...)
-}
-
 func (a *Runner) mergePR(owner, repo string, number int, head string) error {
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d/merge", owner, repo, number)
 	body := map[string]string{"merge_method": "squash"}
@@ -752,91 +1186,6 @@ func (a *Runner) mergePR(owner, repo string, number int, head string) error {
 		body["sha"] = head
 	}
 	return a.REST.Put(path, jsonBody(body), nil)
-}
-
-func (a *Runner) UpdatePR(owner, repo string, number int, title, body string) error {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-	return a.REST.Patch(
-		path,
-		jsonBody(map[string]string{constant.ColTitle: title, constant.KeyBody: body}),
-		nil,
-	)
-}
-
-func (a *Runner) FetchPRBody(owner, repo string, number int) (string, error) {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-	var pr struct {
-		Body string `json:"body"`
-	}
-	if err := a.REST.Get(path, &pr); err != nil {
-		return "", err
-	}
-	return pr.Body, nil
-}
-
-func (a *Runner) FetchPRDetail(
-	owner, repo string,
-	number int,
-	nodeID string,
-) (PRDetail, error) {
-	if nodeID == "" || a.GQL == nil {
-		return a.fetchPRDetailREST(owner, repo, number, nodeID)
-	}
-
-	firstPage, err := a.FetchPRDetailFirstPage(nodeID)
-	if err != nil {
-		clog.Debug().
-			Err(err).
-			Str("node_id", nodeID).
-			Msg("Falling back to REST detail loading")
-		return a.fetchPRDetailREST(owner, repo, number, nodeID)
-	}
-
-	detail := PRDetail{
-		HeadSHA:        firstPage.HeadSHA,
-		BaseRef:        firstPage.BaseRef,
-		Body:           firstPage.Body,
-		MergeableState: firstPage.MergeableState,
-		MergeStatus:    &firstPage.MergeStatus,
-		Files:          append([]PRFile(nil), firstPage.Files...),
-		Checks:         append([]PRCheck(nil), firstPage.Checks...),
-	}
-
-	seenReviews := make(map[string]int)
-	appendLatestReviews(&detail, seenReviews, firstPage.Reviews)
-
-	reviewsPage := firstPage.ReviewsPage
-	for reviewsPage.HasNextPage {
-		reviews, nextPage, pageErr := a.fetchPRDetailReviewPage(nodeID, reviewsPage.EndCursor)
-		if pageErr != nil {
-			return detail, pageErr
-		}
-		appendLatestReviews(&detail, seenReviews, reviews)
-		reviewsPage = nextPage
-	}
-
-	filesPage := firstPage.FilesPage
-	for filesPage.HasNextPage {
-		files, nextPage, pageErr := a.fetchPRDetailFilePage(nodeID, filesPage.EndCursor)
-		if pageErr != nil {
-			return detail, pageErr
-		}
-		detail.Files = append(detail.Files, files...)
-		filesPage = nextPage
-	}
-
-	checksPage := firstPage.ChecksPage
-	for checksPage.HasNextPage {
-		checks, nextPage, pageErr := a.fetchPRDetailCheckPage(nodeID, checksPage.EndCursor)
-		if pageErr != nil {
-			return detail, pageErr
-		}
-		detail.Checks = append(detail.Checks, checks...)
-		checksPage = nextPage
-	}
-
-	sortChecks(detail.Checks)
-	return detail, nil
 }
 
 func (a *Runner) fetchPRDetailREST(
@@ -933,179 +1282,6 @@ func (a *Runner) fetchPRDetailREST(
 	}
 
 	return detail, nil
-}
-
-func (a *Runner) FetchPRDetailFirstPage(nodeID string) (PRDetailFirstPage, error) {
-	var result struct {
-		Node *struct {
-			HeadRefOID       string  `json:"headRefOid"`
-			BaseRefName      string  `json:"baseRefName"`
-			Body             string  `json:"body"`
-			MergeStateStatus string  `json:"mergeStateStatus"`
-			ReviewDecision   *string `json:"reviewDecision"`
-			Reviews          struct {
-				PageInfo search.DetailPageInfo `json:"pageInfo"`
-				Nodes    []struct {
-					Author *struct {
-						Login string `json:"login"`
-					} `json:"author"`
-					State string `json:"state"`
-				} `json:"nodes"`
-			} `json:"reviews"`
-			Files struct {
-				PageInfo search.DetailPageInfo `json:"pageInfo"`
-				Nodes    []struct {
-					Path       string `json:"path"`
-					ChangeType string `json:"changeType"`
-					Additions  int    `json:"additions"`
-					Deletions  int    `json:"deletions"`
-				} `json:"nodes"`
-			} `json:"files"`
-			Commits struct {
-				Nodes []struct {
-					Commit search.CheckStatusCommit `json:"commit"`
-				} `json:"nodes"`
-			} `json:"commits"`
-		} `json:"node"`
-	}
-
-	err := a.GQL.Do(
-		`query PRDetailPage($id: ID!) {
-			node(id: $id) {
-				... on PullRequest {
-					body
-					headRefOid
-					baseRefName
-					mergeStateStatus
-					reviewDecision
-					reviews(first: 100) {
-						pageInfo {
-							hasNextPage
-							endCursor
-						}
-						nodes {
-							author { login }
-							state
-						}
-					}
-					files(first: 100) {
-						pageInfo {
-							hasNextPage
-							endCursor
-						}
-						nodes {
-							path
-							changeType
-							additions
-							deletions
-						}
-					}
-					commits(last: 1) {
-						nodes {
-							commit {
-								id
-								checkSuites(first: 50) {
-									totalCount
-									pageInfo { hasNextPage endCursor }
-									nodes {
-										conclusion
-										checkRuns(first: 1) { totalCount }
-									}
-								}
-								statusCheckRollup {
-									state
-									contexts(first: 100) {
-										totalCount
-										pageInfo {
-											hasNextPage
-											endCursor
-										}
-										nodes {
-											__typename
-											... on CheckRun {
-												name
-												status
-												conclusion
-												startedAt
-												completedAt
-											}
-											... on StatusContext {
-												context
-												state
-											}
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}`,
-		map[string]any{"id": nodeID},
-		&result,
-	)
-	if err != nil && (result.Node == nil || !search.DeniedCheckSuites(err)["node"]) {
-		return PRDetailFirstPage{}, err
-	}
-	if result.Node == nil {
-		return PRDetailFirstPage{}, fmt.Errorf("pull request not found")
-	}
-
-	ciState := ""
-	if result.Node.MergeStateStatus != constant.ValueMergeStateDirty &&
-		len(result.Node.Commits.Nodes) > 0 {
-		commit := &result.Node.Commits.Nodes[0].Commit
-		if err := search.FetchCheckSuitePages(
-			a.GQL,
-			[]*search.CheckStatusCommit{commit},
-		); err != nil {
-			return PRDetailFirstPage{}, err
-		}
-		ciState = commit.CIState()
-	}
-	mergeStatus := search.ResolveMergeStatus(
-		ciState,
-		result.Node.ReviewDecision,
-		result.Node.MergeStateStatus,
-	)
-	if result.Node.MergeStateStatus == constant.ValueMergeStateDirty {
-		mergeStatus = github.MergeStatusConflict
-	}
-
-	page := PRDetailFirstPage{
-		HeadSHA:        result.Node.HeadRefOID,
-		BaseRef:        result.Node.BaseRefName,
-		Body:           result.Node.Body,
-		MergeableState: strings.ToLower(result.Node.MergeStateStatus),
-		MergeStatus:    mergeStatus,
-		ReviewsPage:    result.Node.Reviews.PageInfo,
-		FilesPage:      result.Node.Files.PageInfo,
-	}
-	for _, review := range result.Node.Reviews.Nodes {
-		if review.Author == nil || review.Author.Login == "" {
-			continue
-		}
-		page.Reviews = append(page.Reviews, PRReview{
-			User:  review.Author.Login,
-			State: review.State,
-		})
-	}
-	for _, file := range result.Node.Files.Nodes {
-		page.Files = append(page.Files, PRFile{
-			Filename:  file.Path,
-			Status:    normalizePRFileStatus(file.ChangeType),
-			Additions: file.Additions,
-			Deletions: file.Deletions,
-		})
-	}
-	if len(result.Node.Commits.Nodes) > 0 {
-		if rollup := result.Node.Commits.Nodes[0].Commit.StatusCheckRollup; rollup != nil {
-			page.Checks = appendCheckNodes(nil, rollup.Contexts.Nodes)
-			page.ChecksPage = rollup.Contexts.PageInfo
-		}
-	}
-	return page, nil
 }
 
 func (a *Runner) fetchPRDetailReviewPage(
@@ -1297,23 +1473,6 @@ func (a *Runner) fetchPRDetailCheckPage(
 	return appendCheckNodes(nil, rollup.Contexts.Nodes), rollup.Contexts.PageInfo, nil
 }
 
-func (a *Runner) UpdateBranch(
-	owner, repo string,
-	number int,
-	comparison *DiffComparison,
-) error {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-	head, err := comparison.checkedHead(a, path, ErrReviewChanged)
-	if err != nil {
-		return err
-	}
-	var body io.Reader
-	if head != "" {
-		body = jsonBody(map[string]string{"expected_head_sha": head})
-	}
-	return a.REST.Put(path+"/update-branch", body, nil)
-}
-
 // GraphQL actions
 
 // doNodeMutation runs a GraphQL mutation that takes a single node ID variable.
@@ -1327,24 +1486,6 @@ func (a *Runner) doMutation(query string, variables map[string]any) error {
 	}
 	var result map[string]any
 	return a.GQL.Do(query, variables, &result)
-}
-
-func (a *Runner) MarkReady(nodeID string) error {
-	return a.doNodeMutation(
-		`mutation MarkReady($id: ID!) {
-			markPullRequestReadyForReview(input: {pullRequestId: $id}) {
-				clientMutationId
-			}
-		}`, nodeID)
-}
-
-func (a *Runner) MarkDraft(nodeID string) error {
-	return a.doNodeMutation(
-		`mutation MarkDraft($id: ID!) {
-			convertPullRequestToDraft(input: {pullRequestId: $id}) {
-				clientMutationId
-			}
-		}`, nodeID)
 }
 
 func (a *Runner) enableAutomerge(nodeID, head string) error {
@@ -1380,35 +1521,6 @@ func (a *Runner) disableAutomerge(nodeID string) error {
 				clientMutationId
 			}
 		}`, nodeID)
-}
-
-func (a *Runner) RequestReview(
-	owner, repo string,
-	number int,
-	login string,
-) error {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d/requested_reviewers", owner, repo, number)
-	body := jsonBody(map[string][]string{"reviewers": {login}})
-	return a.REST.Do(http.MethodPost, path, body, nil)
-}
-
-func (a *Runner) RemoveReviewRequest(
-	owner, repo string,
-	number int,
-	login, nodeID string,
-) error {
-	path := fmt.Sprintf("repos/%s/%s/pulls/%d/requested_reviewers", owner, repo, number)
-	body := jsonBody(map[string][]string{"reviewers": {login}})
-	if err := a.REST.Do(http.MethodDelete, path, body, nil); err != nil {
-		return err
-	}
-	if err := a.unsubscribe(nodeID); err != nil {
-		return &HintError{
-			Err:  err,
-			Hint: "gh auth refresh -s notifications",
-		}
-	}
-	return nil
 }
 
 func (a *Runner) unsubscribe(nodeID string) error {
@@ -1463,98 +1575,6 @@ func (a *Runner) forceMerge(
 		}
 	}
 	return nil
-}
-
-func (a *Runner) FetchChecksGraphQL(nodeID string) ([]PRCheck, error) {
-	if a.GQL == nil {
-		return nil, fmt.Errorf("GraphQL client is not configured")
-	}
-
-	query := `query DetailChecks($id: ID!, $after: String) {
-		node(id: $id) {
-			... on PullRequest {
-				commits(last: 1) {
-					nodes {
-						commit {
-							statusCheckRollup {
-								contexts(first: 100, after: $after) {
-									pageInfo {
-										hasNextPage
-										endCursor
-									}
-									nodes {
-										__typename
-										... on CheckRun {
-											name
-											status
-											conclusion
-											startedAt
-											completedAt
-										}
-										... on StatusContext {
-											context
-											state
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}`
-
-	var (
-		after  *string
-		checks []PRCheck
-	)
-
-	for {
-		var result struct {
-			Node *struct {
-				Commits struct {
-					Nodes []struct {
-						Commit struct {
-							StatusCheckRollup *struct {
-								Contexts struct {
-									PageInfo search.DetailPageInfo    `json:"pageInfo"`
-									Nodes    []search.DetailCheckNode `json:"nodes"`
-								} `json:"contexts"`
-							} `json:"statusCheckRollup"`
-						} `json:"commit"`
-					} `json:"nodes"`
-				} `json:"commits"`
-			} `json:"node"`
-		}
-
-		if err := a.GQL.Do(
-			query,
-			map[string]any{"id": nodeID, KeyAfter: after},
-			&result,
-		); err != nil {
-			return nil, err
-		}
-
-		if result.Node == nil || len(result.Node.Commits.Nodes) == 0 {
-			return nil, nil
-		}
-		rollup := result.Node.Commits.Nodes[0].Commit.StatusCheckRollup
-		if rollup == nil {
-			return nil, nil
-		}
-
-		contexts := rollup.Contexts
-		checks = appendCheckNodes(checks, contexts.Nodes)
-
-		if !contexts.PageInfo.HasNextPage || contexts.PageInfo.EndCursor == nil {
-			break
-		}
-		after = contexts.PageInfo.EndCursor
-	}
-
-	sortChecks(checks)
-	return checks, nil
 }
 
 // waitForChecks polls the PR's statusCheckRollup until checks pass, fail, or the PR is no longer open.
@@ -1690,26 +1710,6 @@ func (a *Runner) queryCheckState(nodeID string) (checkState, string, error) {
 	}
 	snapshot := states[nodeID]
 	return snapshot.state, snapshot.prState, nil
-}
-
-// RetryForceMergePR calls forceMergePR up to forceMergeMaxRetries times with a delay
-// between attempts. Used by the TUI path which does not poll checks first.
-func (a *Runner) RetryForceMergePR(ctx context.Context, nodeID string) error {
-	var lastErr error
-	for attempt := range forceMergeMaxRetries {
-		lastErr = a.forceMergePR(nodeID, "")
-		if lastErr == nil {
-			return nil
-		}
-		if attempt+1 < forceMergeMaxRetries {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(forceMergeInterval):
-			}
-		}
-	}
-	return lastErr
 }
 
 // forceMergePR merges a PR via the mergePullRequest GraphQL mutation with SQUASH method.
@@ -2004,14 +2004,6 @@ func (b *checkStateBatcher) wait(
 	}
 }
 
-// jsonBody marshals v to a JSON io.Reader for REST API calls.
-func jsonBody(v any) *bytes.Buffer {
-	// json.Marshal only fails for unmarshalable types (channels, funcs, etc.);
-	// all callers pass simple map[string]string literals, so the error is safe to ignore.
-	b, _ := json.Marshal(v)
-	return bytes.NewBuffer(b)
-}
-
 // FetchPRStatus also checks lifecycle state when a cached review is reopened.
 func FetchPRStatus(gql *api.GraphQLClient, pr github.PullRequest) (github.PullRequest, error) {
 	if gql == nil || pr.NodeID == "" {
@@ -2025,6 +2017,14 @@ func FetchPRStatus(gql *api.GraphQLClient, pr github.PullRequest) (github.PullRe
 		search.MetadataRequest{Automerge: true, MergeStatus: true, ViewerApproval: true},
 	)
 	return snapshot[0], err
+}
+
+// jsonBody marshals v to a JSON io.Reader for REST API calls.
+func jsonBody(v any) *bytes.Buffer {
+	// json.Marshal only fails for unmarshalable types (channels, funcs, etc.);
+	// all callers pass simple map[string]string literals, so the error is safe to ignore.
+	b, _ := json.Marshal(v)
+	return bytes.NewBuffer(b)
 }
 
 func isNoMergeQueueError(err error) bool {
