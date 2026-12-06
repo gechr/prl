@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 )
@@ -21,7 +22,7 @@ type listResult struct {
 	matched    bool // before enrichment, for the one-shot empty-result exit code
 }
 
-func (l listLoader) load(cli *CLI, params *SearchParams) (listResult, error) {
+func (l listLoader) load(cli *cli.CLI, params *SearchParams) (listResult, error) {
 	needStatus := l.browse || needsListMergeStatus(cli)
 	prs, err := executeListSearch(l.rest, l.graphQL, params, needStatus)
 	if err != nil {
@@ -81,7 +82,7 @@ func (l listLoader) timelineLogins(values []string) (map[string]bool, error) {
 }
 
 func (l listLoader) enrich(
-	cli *CLI,
+	cli *cli.CLI,
 	prs []github.PullRequest,
 	req listMetadataRequest,
 	closed, merged map[string]bool,

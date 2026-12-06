@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
@@ -160,12 +161,12 @@ func (pr cachedPullRequest) pullRequest() github.PullRequest {
 	}
 }
 
-func saveListResultCache(cli *CLI, params *SearchParams, prs []github.PullRequest) error {
+func saveListResultCache(cli *cli.CLI, params *SearchParams, prs []github.PullRequest) error {
 	return saveListResultCacheAt(cli, params, prs, time.Now())
 }
 
 func saveListResultCacheAt(
-	cli *CLI,
+	cli *cli.CLI,
 	params *SearchParams,
 	prs []github.PullRequest,
 	membershipAt time.Time,
@@ -194,7 +195,7 @@ func saveListResultCacheAt(
 }
 
 func loadListResultCache(
-	cli *CLI,
+	cli *cli.CLI,
 	params *SearchParams,
 	maxAge time.Duration,
 ) ([]github.PullRequest, bool, error) {
@@ -203,7 +204,7 @@ func loadListResultCache(
 }
 
 func loadListResultSnapshot(
-	cli *CLI,
+	cli *cli.CLI,
 	params *SearchParams,
 	maxAge time.Duration,
 ) ([]github.PullRequest, time.Time, error) {
@@ -235,7 +236,7 @@ func loadListResultSnapshot(
 	return prs, cache.SavedAt, nil
 }
 
-func listResultCachePath(cli *CLI, params *SearchParams) (string, string, error) {
+func listResultCachePath(cli *cli.CLI, params *SearchParams) (string, string, error) {
 	key, err := listResultCacheKey(cli, params)
 	if err != nil {
 		return "", "", err
@@ -247,7 +248,7 @@ func listResultCachePath(cli *CLI, params *SearchParams) (string, string, error)
 	return filepath.Join(dir, "prl", "lists", key+".json"), key, nil
 }
 
-func listResultCacheKey(cli *CLI, params *SearchParams) (string, error) {
+func listResultCacheKey(cli *cli.CLI, params *SearchParams) (string, error) {
 	if cli == nil || params == nil {
 		return "", fmt.Errorf("list cache requires cli and search params")
 	}
@@ -276,7 +277,7 @@ func listResultCacheKey(cli *CLI, params *SearchParams) (string, error) {
 			ClosedBy:    append([]string(nil), cli.ClosedBy.Values...),
 			Drift:       cli.Drift,
 			Draft:       draft,
-			Interactive: cli.tuiFlag() != "",
+			Interactive: cli.TUIMode() != "",
 			MergedBy:    append([]string(nil), cli.MergedBy.Values...),
 			NoBot:       cli.NoBot,
 			Output:      output,

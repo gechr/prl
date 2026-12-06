@@ -308,7 +308,7 @@ func (m tuiModel) handleDiffOpenError(
 		return m, tea.Batch(flashCmd, nextCmd)
 	case !starting:
 		return m, tea.Batch(flashCmd, m.resumeOpenReview())
-	case !m.cli.diffOnly():
+	case !m.cli.DiffOnly():
 		return m, tea.Batch(flashCmd, m.exitDiffView())
 	default:
 		m.exitErr = fmt.Errorf("opening diff for %s: %w", key, err)

@@ -21,10 +21,11 @@ import (
 	"github.com/gechr/clog"
 	cspinner "github.com/gechr/clog/fx/spinner"
 	"github.com/gechr/conductor"
-	cli "github.com/gechr/conductor/cli/kong"
+	kongcli "github.com/gechr/conductor/cli/kong"
 	"github.com/gechr/primer/pick"
 	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/author"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
@@ -58,11 +59,11 @@ func main() {
 	mode, _ := config.ParseIconMode(cfg.Icons)
 	useIcons(iconsFor(resolveIconMode(mode)))
 
-	root := CLI{cfg: cfg}
-	prog, err := cli.New(application, &root,
+	root := command{Config: cfg}
+	prog, err := kongcli.New(application, &root,
 		// prl renders its own config-aware help, overriding conductor's
 		// default help wiring.
-		cli.WithKongOptions(kong.Help(func(options kong.HelpOptions, ctx *kong.Context) error {
+		kongcli.WithKongOptions(kong.Help(func(options kong.HelpOptions, ctx *kong.Context) error {
 			// Kong prints help before applying parsed flags to root.
 			var mode string
 			for _, step := range ctx.Path {
@@ -72,12 +73,12 @@ func main() {
 			}
 			return newPRL(mode).helpPrinter(cfg)(options, ctx)
 		})),
-		cli.WithCompletionHandler(func(shell, kind string, _ []string) {
+		kongcli.WithCompletionHandler(func(shell, kind string, _ []string) {
 			if completeErr := New().handleComplete(shell, kind, cfg); completeErr != nil {
 				clog.Error().Msg(completeErr.Error())
 			}
 		}),
-		cli.WithExitCode(exitCode),
+		kongcli.WithExitCode(exitCode),
 	)
 	if err != nil {
 		clog.Fatal().Err(err).Msg("Failed to build CLI")
@@ -110,16 +111,22 @@ func configureClog() {
 	clog.SetOmitEmpty(true)
 }
 
+// command is the kong root: the flags plus the entry point.
+type command struct {
+	cli.CLI
+}
+
 // Run implements the kong entry point: conductor dispatches here after
 // completion preflight, parsing, standard-flag application and the passive
 // update check.
-func (c *CLI) Run(rt *conductor.Runtime) error {
-	c.prl = newPRL(c.Theme)
+func (r *command) Run(rt *conductor.Runtime) error {
+	c := &r.CLI
+	p := newPRL(c.Theme)
 	if c.Version {
-		return c.run(rt)
+		return run(c, rt, p)
 	}
 	app.ReportStatus(clog.ProgramStateWorking, "")
-	err := c.run(rt)
+	err := run(c, rt, p)
 	state := app.CompletedState(err)
 	app.ReportStatus(state, "")
 	if state == clog.ProgramStateIdle {
@@ -128,8 +135,8 @@ func (c *CLI) Run(rt *conductor.Runtime) error {
 	return err
 }
 
-func (c *CLI) run(rt *conductor.Runtime) error {
-	prl, cfg, cli := c.prl, c.cfg, c
+func run(c *cli.CLI, rt *conductor.Runtime, prl *prl) error {
+	cfg, cli := c.Config, c
 
 	if cli.Version {
 		rt.PrintVersion(false)
@@ -141,7 +148,7 @@ func (c *CLI) run(rt *conductor.Runtime) error {
 		return config.Init()
 	}
 
-	mode := cli.tuiFlag()
+	mode := cli.TUIMode()
 	var terminalEnv []string
 	if mode != "" && !cli.Dry {
 		// Give only the renderer the terminal capability. Helpers and plugins
@@ -161,12 +168,12 @@ func (c *CLI) run(rt *conductor.Runtime) error {
 	// Track which flags were explicitly set on CLI (before Normalize applies config defaults).
 	// Bool flags: true iff --flag was passed. Strings: non-empty iff --flag was passed.
 	// *bool: non-nil iff --flag was passed.
-	cli.stateExplicit = cli.State != ""
-	cli.draftExplicit = cli.Draft != nil
-	cli.noBotExplicit = cli.NoBot
-	cli.archivedExplicit = cli.Archived
-	cli.ciExplicit = cli.CI != ""
-	cli.reviewExplicit = cli.Review != ""
+	cli.StateExplicit = cli.State != ""
+	cli.DraftExplicit = cli.Draft != nil
+	cli.NoBotExplicit = cli.NoBot
+	cli.ArchivedExplicit = cli.Archived
+	cli.CIExplicit = cli.CI != ""
+	cli.ReviewExplicit = cli.Review != ""
 
 	// Normalize with config defaults
 	cli.Normalize(cfg)
@@ -233,7 +240,7 @@ func (c *CLI) run(rt *conductor.Runtime) error {
 
 	// Interactive TUI browser
 	if mode != "" {
-		cli.setOutput(constant.ValueTable)
+		cli.SetOutput(constant.ValueTable)
 		clog.SetLevel(clog.LevelFatal) // TUI manages its own notifications
 		return runTui(prl, clients, cli, cfg, tty, terminalEnv, s)
 	}
@@ -380,7 +387,7 @@ func watchRefreshBaseDelay(n int, override *time.Duration) time.Duration {
 func runWatch(
 	p *prl,
 	clients *github.Clients,
-	cli *CLI,
+	opts *cli.CLI,
 	cfg *config.Config,
 	tty bool,
 	params *SearchParams,
@@ -398,7 +405,7 @@ func runWatch(
 		err     error
 	}
 	cache := newListMetadataCache()
-	read := func(readCLI *CLI, previous []github.PullRequest, changed prEvents) fetchResult {
+	read := func(readCLI *cli.CLI, previous []github.PullRequest, changed prEvents) fetchResult {
 		if len(changed) == 0 {
 			out, prs, err := buildOutput(p, clients, readCLI, cfg, tty, params, cache)
 			return fetchResult{output: out, prs: prs, err: err}
@@ -414,15 +421,15 @@ func runWatch(
 		}
 		return fetchResult{output: out, prs: prs, events: changed, err: err}
 	}
-	initialCLI := cli
-	initialFetchDeferred := shouldDeferInitialWatchEnrichment(cli, tty)
+	initialCLI := opts
+	initialFetchDeferred := shouldDeferInitialWatchEnrichment(opts, tty)
 	if initialFetchDeferred {
-		initialCLI = cloneCLI(cli)
+		initialCLI = cloneCLI(opts)
 		initialCLI.Quick = true
 	}
 	// Watch mode keeps its previous startup behaviour and can render any saved
 	// result immediately while it refreshes in the background.
-	cachedPRs, membershipAt, cachedErr := loadListResultSnapshot(cli, params, 0)
+	cachedPRs, membershipAt, cachedErr := loadListResultSnapshot(opts, params, 0)
 	cachedOK := !membershipAt.IsZero()
 	if cachedErr != nil {
 		clog.Debug().Err(cachedErr).Msg("list cache load failed")
@@ -430,14 +437,14 @@ func runWatch(
 
 	var r fetchResult
 	if cachedOK {
-		out, renderErr := renderOutput(p, cli, cfg, tty, cachedPRs)
+		out, renderErr := renderOutput(p, opts, cfg, tty, cachedPRs)
 		r = fetchResult{output: out, prs: cachedPRs, err: renderErr}
 	} else {
-		r = withSpinner(tty && !cli.Debug, s, func(func()) fetchResult {
+		r = withSpinner(tty && !opts.Debug, s, func(func()) fetchResult {
 			return read(initialCLI, nil, nil)
 		})
 		if r.err == nil && !initialFetchDeferred {
-			if err := saveListResultCache(cli, params, r.prs); err != nil {
+			if err := saveListResultCache(opts, params, r.prs); err != nil {
 				clog.Debug().Err(err).Msg("list cache save failed")
 			}
 		}
@@ -445,7 +452,7 @@ func runWatch(
 	if r.err != nil {
 		return r.err
 	}
-	if !cachedOK && r.output == "" && cli.ExitZero {
+	if !cachedOK && r.output == "" && opts.ExitZero {
 		return app.ErrFatal
 	}
 
@@ -470,7 +477,7 @@ func runWatch(
 	refreshFailed := false
 	fetch := func(previous []github.PullRequest, changed prEvents) {
 		refreshFailed = false
-		go func() { results <- read(cli, previous, changed) }()
+		go func() { results <- read(opts, previous, changed) }()
 	}
 	validate := func(prs []github.PullRequest) {
 		validationClient, err := clients.GraphQL()
@@ -506,7 +513,7 @@ func runWatch(
 	} else {
 		lastOutput = noResults
 	}
-	interval = watchRefreshBaseDelay(len(lastPRs), cli.Interval)
+	interval = watchRefreshBaseDelay(len(lastPRs), opts.Interval)
 	nextFetchAt = time.Now().Add(interval)
 	if !cachedOK {
 		membershipAt = time.Now()
@@ -544,20 +551,20 @@ func runWatch(
 			case r.output != "":
 				lastOutput = r.output
 				lastPRs = r.prs
-			case cli.ExitZero && r.events == nil:
+			case opts.ExitZero && r.events == nil:
 				return app.ErrFatal
 			default:
 				lastOutput = noResults
 				lastPRs = nil
 			}
 			streams.sync(lastPRs)
-			if r.events != nil && r.err == nil && needsListMergeStatus(cli) {
+			if r.events != nil && r.err == nil && needsListMergeStatus(opts) {
 				for _, pr := range r.prs {
 					streams.followUpHead(pr, r.events[github.MakePRKey(pr)])
 				}
 			}
 			if r.events == nil {
-				interval = watchRefreshBaseDelay(len(lastPRs), cli.Interval)
+				interval = watchRefreshBaseDelay(len(lastPRs), opts.Interval)
 				nextFetchAt = time.Now().Add(interval)
 				if r.err == nil {
 					membershipAt = time.Now()
@@ -567,7 +574,7 @@ func runWatch(
 				}
 			}
 			if r.err == nil && !membershipAt.IsZero() {
-				if err := saveListResultCacheAt(cli, params, lastPRs, membershipAt); err != nil {
+				if err := saveListResultCacheAt(opts, params, lastPRs, membershipAt); err != nil {
 					clog.Debug().Err(err).Msg("list cache save failed")
 				}
 			}
@@ -589,7 +596,7 @@ func runWatch(
 		select {
 		case <-winch:
 			if len(lastPRs) > 0 {
-				if out, err := renderOutput(p, cli, cfg, tty, lastPRs); err == nil && out != "" {
+				if out, err := renderOutput(p, opts, cfg, tty, lastPRs); err == nil && out != "" {
 					lastOutput = out
 				}
 			}
@@ -631,7 +638,7 @@ func runWatch(
 	}
 }
 
-func shouldDeferInitialWatchEnrichment(cli *CLI, tty bool) bool {
+func shouldDeferInitialWatchEnrichment(cli *cli.CLI, tty bool) bool {
 	if cli == nil || !tty {
 		return false
 	}
@@ -648,7 +655,7 @@ func shouldDeferInitialWatchEnrichment(cli *CLI, tty bool) bool {
 }
 
 // Grouped output uses search fields unless a readiness or CI filter needs enrichment.
-func needsListMergeStatus(cli *CLI) bool {
+func needsListMergeStatus(cli *cli.CLI) bool {
 	needsEnrich := cli.PRState() == github.StateReady || cli.CIFilter().Active()
 	return needsEnrich ||
 		!cli.Quick && cli.OutputFormat() == config.OutputTable && !cli.GroupActive()
@@ -659,7 +666,7 @@ func needsListMergeStatus(cli *CLI) bool {
 func buildOutput(
 	p *prl,
 	clients *github.Clients,
-	cli *CLI,
+	cli *cli.CLI,
 	cfg *config.Config,
 	tty bool,
 	params *SearchParams,
@@ -683,12 +690,12 @@ func buildOutput(
 // results fit, an explicit --limit was set, or the true total can't be read.
 func groupCapSuffix(
 	rest *api.RESTClient,
-	cli *CLI,
+	cli *cli.CLI,
 	params *SearchParams,
 	rawFetched int,
 	tty bool,
 ) string {
-	if cli.limitExplicit || rawFetched < maxGroupResults {
+	if cli.LimitExplicit || rawFetched < constant.MaxGroupResults {
 		return ""
 	}
 	total, err := executeCount(rest, params)
@@ -701,7 +708,7 @@ func groupCapSuffix(
 // renderOutput renders PRs in the requested output format.
 func renderOutput(
 	p *prl,
-	cli *CLI,
+	cli *cli.CLI,
 	cfg *config.Config,
 	tty bool,
 	prs []github.PullRequest,
@@ -734,7 +741,7 @@ func renderOutput(
 func runOnce(
 	prl *prl,
 	clients *github.Clients,
-	cli *CLI,
+	cli *cli.CLI,
 	cfg *config.Config,
 	tty bool,
 	params *SearchParams,
@@ -880,7 +887,12 @@ func runOnce(
 }
 
 // runInteractive shows the multi-select prompt and dispatches to send or action runner.
-func runInteractive(cli *CLI, clients *github.Clients, cfg *config.Config, rows []TableRow) error {
+func runInteractive(
+	cli *cli.CLI,
+	clients *github.Clients,
+	cfg *config.Config,
+	rows []TableRow,
+) error {
 	selected, err := interactiveSelect(rows, buildActionHeader(cli))
 	if errors.Is(err, pick.ErrCanceled) {
 		return app.ErrCanceled
@@ -918,7 +930,7 @@ func runInteractive(cli *CLI, clients *github.Clients, cfg *config.Config, rows 
 // runActions executes PR action flags (approve, edit, close, etc.) if any are set.
 // After enabling automerge (--merge), it updates the in-memory PR structs so
 // downstream consumers (e.g. --send Slack reactions) reflect the new state.
-func runActions(cli *CLI, clients *github.Clients, prs []github.PullRequest) error {
+func runActions(cli *cli.CLI, clients *github.Clients, prs []github.PullRequest) error {
 	if !cli.HasAction() {
 		return nil
 	}
@@ -943,12 +955,12 @@ func runActions(cli *CLI, clients *github.Clients, prs []github.PullRequest) err
 }
 
 // runInteractiveSend sends selected PRs to Slack via the plugin.
-func runInteractiveSend(cli *CLI, cfg *config.Config, prs []github.PullRequest) error {
+func runInteractiveSend(cli *cli.CLI, cfg *config.Config, prs []github.PullRequest) error {
 	return plugin.SlackSend(cfg, cli.SendTo, prs)
 }
 
 // buildActionHeader creates the interactive selection header from active action flags.
-func buildActionHeader(cli *CLI) string {
+func buildActionHeader(cli *cli.CLI) string {
 	var parts []string
 	if cli.Approve {
 		parts = append(parts, "Approve")

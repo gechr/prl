@@ -153,7 +153,7 @@ func TestPresetMenuHidesListHighlight(t *testing.T) {
 	for range 4 {
 		m, _ = pressKey(t, m, "j")
 	}
-	m.cli.preset = "Needs your review"
+	m.cli.Preset = "Needs your review"
 	m.header, m.rows, m.colWidths = m.rerender()
 	m.openPresetMenu()
 	screen := canvas.Parse(m.View().Content, m.reviewWidthMethod())

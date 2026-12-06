@@ -8,12 +8,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 )
 
 func (m tuiModel) timeTagLabel() string {
 	name := config.AllTimeLabel
 	if m.cli != nil {
-		if preset, ok := config.TimePresetByName(m.cfg, m.cli.timePreset); ok {
+		if preset, ok := config.TimePresetByName(m.cfg, m.cli.TimePreset); ok {
 			name = preset.Name
 		}
 	}
@@ -38,19 +39,19 @@ func (m tuiModel) timeControlLabel(width int) string {
 	}
 	var compact string
 	switch strings.TrimSuffix(unit, "s") {
-	case unitSecond:
+	case constant.UnitSecond:
 		compact = "s"
-	case unitMinute:
+	case constant.UnitMinute:
 		compact = "m"
-	case unitHour:
+	case constant.UnitHour:
 		compact = "h"
-	case unitDay:
+	case constant.UnitDay:
 		compact = "d"
-	case unitWeek:
+	case constant.UnitWeek:
 		compact = "w"
-	case unitMonth:
+	case constant.UnitMonth:
 		compact = "mo"
-	case unitYear:
+	case constant.UnitYear:
 		compact = "y"
 	default:
 		return name
@@ -87,7 +88,7 @@ func (m tuiModel) renderTimeTag(width int) string {
 		return ""
 	}
 	style := m.styles.separator.Faint(false)
-	if preset, ok := config.TimePresetByName(m.cfg, m.cli.timePreset); ok {
+	if preset, ok := config.TimePresetByName(m.cfg, m.cli.TimePreset); ok {
 		style = m.timePresetStyle(preset)
 	}
 	return m.renderPresetControl(
@@ -100,7 +101,7 @@ func (m tuiModel) renderTimeTag(width int) string {
 func (m tuiModel) selectTimePreset(name string) (tea.Model, tea.Cmd) {
 	m.presetMenu.open = false
 	m.resumeTimeCutoff = nil
-	m.cli.timePreset = name
+	m.cli.TimePreset = name
 	m.cfg.TUI.Filters.Time = name
 	if err := config.SaveTUIState(m.cfg); err != nil {
 		config.WarnStateSaveErr(err, "time filter")
@@ -113,7 +114,7 @@ func (m tuiModel) selectTimePreset(name string) (tea.Model, tea.Cmd) {
 func (m tuiModel) cycleTimePreset(dir int) (tea.Model, tea.Cmd) {
 	presets := config.ConfiguredTimePresets(m.cfg)
 	idx := slices.IndexFunc(presets, func(p config.TUITimePresetConfig) bool {
-		return p.Name == m.cli.timePreset
+		return p.Name == m.cli.TimePreset
 	})
 	if idx < 0 {
 		idx = len(presets)
@@ -130,7 +131,7 @@ func (m tuiModel) cycleTimePreset(dir int) (tea.Model, tea.Cmd) {
 func (m tuiModel) clearFilterPresets() (tea.Model, tea.Cmd) {
 	m.presetMenu.open = false
 	m.resumeTimeCutoff = nil
-	m.cli.preset, m.cli.timePreset = "", ""
+	m.cli.Preset, m.cli.TimePreset = "", ""
 	m.cfg.TUI.Filters.Preset, m.cfg.TUI.Filters.Time = "", ""
 	if err := config.SaveTUIState(m.cfg); err != nil {
 		config.WarnStateSaveErr(err, "filter settings")

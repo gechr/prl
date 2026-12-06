@@ -18,6 +18,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -432,7 +433,7 @@ func TestExecuteBulkUnsubscribeResolvesCurrentLoginOnce(t *testing.T) {
 	require.NoError(t, err)
 
 	actions := NewActionRunner(rest, gql)
-	err = actions.Execute(&CLI{Unsubscribe: true}, []github.PullRequest{
+	err = actions.Execute(&cli.CLI{Unsubscribe: true}, []github.PullRequest{
 		{
 			NodeID:     "PR_1",
 			Number:     1,
@@ -535,7 +536,7 @@ func TestExecuteForceMergeBatchesCheckPolling(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- actions.Execute(&CLI{ForceMerge: true}, prs)
+		done <- actions.Execute(&cli.CLI{ForceMerge: true}, prs)
 	}()
 
 	select {
@@ -985,7 +986,7 @@ func TestExecuteForceMergeFailureReturnsError(t *testing.T) {
 	gql, err := api.NewGraphQLClient(opts)
 	require.NoError(t, err)
 
-	err = NewActionRunner(rest, gql).Execute(&CLI{ForceMerge: true}, []github.PullRequest{{
+	err = NewActionRunner(rest, gql).Execute(&cli.CLI{ForceMerge: true}, []github.PullRequest{{
 		NodeID:     "PR_1",
 		Number:     1,
 		URL:        "https://github.com/example/repo/pull/1",

@@ -104,7 +104,7 @@ func TestFilterChoiceHover(t *testing.T) {
 
 func TestOptionsOverlayClickChangesCLIRows(t *testing.T) {
 	m := filterClickTestModel()
-	m.cli.State, m.cli.stateExplicit = constant.ValueMerged, true
+	m.cli.State, m.cli.StateExplicit = constant.ValueMerged, true
 	m.optionsPicker = m.newFilterPicker()
 	m.optionsPicker.Cursor = int(filterRowReview)
 	h := newTUIHarness(t, m)
@@ -237,7 +237,7 @@ func TestOptionsOverlayCoversTagsUnderneath(t *testing.T) {
 	for height := 12; height <= 22; height++ {
 		m := filterClickTestModel()
 		m.width, m.height, m.header = 80, height, "PR"
-		m.cli.State, m.cli.stateExplicit = constant.ValueClosed, true
+		m.cli.State, m.cli.StateExplicit = constant.ValueClosed, true
 		m.optionsPicker = m.newFilterPicker()
 		m.View()
 		rect, ok := m.screen.root.Frame().Rect(optionsModalID)

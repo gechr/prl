@@ -10,6 +10,7 @@ import (
 	"bloomfx.dev/bloom/flex"
 	"github.com/gechr/clog"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/x/ansi"
@@ -30,13 +31,13 @@ type (
 
 // NewTableRenderer creates a table renderer for pull request row models.
 func (p *prl) NewTableRenderer(
-	cli *CLI, tty bool, opts ...table.Option,
+	cli *cli.CLI, tty bool, opts ...table.Option,
 ) *table.Renderer[PRRowModel] {
 	return p.newTableRenderer(cli, tty, xterminal.Width(os.Stdout), opts...)
 }
 
 func (p *prl) newTableRenderer(
-	cli *CLI, tty bool, termWidth int, opts ...table.Option,
+	cli *cli.CLI, tty bool, termWidth int, opts ...table.Option,
 ) *table.Renderer[PRRowModel] {
 	ansiOpts := []ansi.Option{ansi.WithTerminal(tty)}
 	if !tty {
@@ -78,7 +79,7 @@ func (p *prl) newTableRenderer(
 		// prl default: newest at top -> clib reverse=true.
 		// --reverse flag means oldest at top -> clib reverse=false.
 		// Non-TTY / interactive multi-select: always newest at top.
-		table.WithReverse(cli.tuiFlag() != "" || cli.IsInteractive() || !cli.Reverse || !tty),
+		table.WithReverse(cli.TUIMode() != "" || cli.IsInteractive() || !cli.Reverse || !tty),
 		table.WithShowIndex(showIndex),
 		table.WithTermWidth(termWidth),
 	}
@@ -355,7 +356,7 @@ func hasTimeColumns(columns []string) bool {
 
 // singleOwner returns the owner name if exactly one positive owner is specified, otherwise "".
 func singleOwner(values []string) string {
-	positive, _ := splitNegated(filterAllValue(values))
+	positive, _ := cli.SplitNegated(filterAllValue(values))
 	if len(positive) == 1 {
 		return positive[0]
 	}
@@ -363,7 +364,7 @@ func singleOwner(values []string) string {
 }
 
 // resolveColumns returns the column list for rendering.
-func resolveColumns(cli *CLI) []string {
+func resolveColumns(cli *cli.CLI) []string {
 	if len(cli.Columns.Values) > 0 {
 		return config.NormalizeColumns(cli.Columns.Values)
 	}

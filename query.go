@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/plugin"
 	"github.com/gechr/x/human"
 	xslices "github.com/gechr/x/slices"
@@ -75,7 +77,7 @@ func parseDate(input string) (string, error) {
 	var prevMultiplier int64
 
 	for len(s) > 0 {
-		seg := driftSegmentRe.FindStringSubmatch(s)
+		seg := cli.DriftSegmentRe.FindStringSubmatch(s)
 		if seg == nil {
 			return "", fmt.Errorf("invalid date specification: %s", input)
 		}
@@ -86,7 +88,7 @@ func parseDate(input string) (string, error) {
 		}
 
 		unit := seg[2]
-		mult := driftUnitMultiplier(unit)
+		mult := cli.DriftUnitMultiplier(unit)
 
 		if parsed && mult >= prevMultiplier {
 			return "", fmt.Errorf(
@@ -96,21 +98,21 @@ func parseDate(input string) (string, error) {
 		}
 
 		switch unit {
-		case "y", unitYear, unitYears:
+		case "y", constant.UnitYear, constant.UnitYears:
 			years += n
-		case "mo", unitMonth, unitMonths:
+		case "mo", constant.UnitMonth, constant.UnitMonths:
 			months += n
-		case "w", unitWeek, unitWeeks:
-			days += n * daysPerWeek
-		case "d", unitDay, unitDays:
+		case "w", constant.UnitWeek, constant.UnitWeeks:
+			days += n * constant.DaysPerWeek
+		case "d", constant.UnitDay, constant.UnitDays:
 			days += n
-		case "h", "hr", "hrs", unitHour, unitHours:
+		case "h", "hr", "hrs", constant.UnitHour, constant.UnitHours:
 			dur += time.Duration(n) * time.Hour
 			useDateTime = true
-		case "m", "min", "mins", unitMinute, unitMinutes:
+		case "m", "min", "mins", constant.UnitMinute, constant.UnitMinutes:
 			dur += time.Duration(n) * time.Minute
 			useDateTime = true
-		case "s", "sec", "secs", unitSecond, unitSeconds:
+		case "s", "sec", "secs", constant.UnitSecond, constant.UnitSeconds:
 			dur += time.Duration(n) * time.Second
 			useDateTime = true
 		}
@@ -140,104 +142,6 @@ func parseDate(input string) (string, error) {
 		return op + t.Format("2006-01-02T15:04:05Z"), nil
 	}
 	return op + t.Format("2006-01-02"), nil
-}
-
-var (
-	driftOpRe      = regexp.MustCompile(`^([<>]=?|={1,2})`)
-	driftSegmentRe = regexp.MustCompile(
-		`^(\d+)\s*(years|year|y|months|month|mo|weeks|week|w|days|day|d|hours|hour|hrs|hr|h|minutes|minute|mins|min|m|seconds|second|secs|sec|s)`,
-	)
-)
-
-// driftUnitMultiplier returns the multiplier in seconds for a drift unit.
-func driftUnitMultiplier(unit string) int64 {
-	switch unit {
-	case "y", unitYear, unitYears:
-		return secsPerYear
-	case "mo", unitMonth, unitMonths:
-		return secsPerMonth
-	case "w", unitWeek, unitWeeks:
-		return secsPerWeek
-	case "d", unitDay, unitDays:
-		return secsPerDay
-	case "h", "hr", "hrs", unitHour, unitHours:
-		return secsPerHour
-	case "m", "min", "mins", unitMinute, unitMinutes:
-		return secsPerMinute
-	case "s", "sec", "secs", unitSecond, unitSeconds:
-		return 1
-	default:
-		return 0
-	}
-}
-
-// parseDrift parses a drift duration specification into operator and seconds.
-// It supports compound durations like "5y2m" or "1w3d" where units must be
-// in descending order. A bare integer with no unit is treated as raw seconds
-// but only as a standalone value.
-func parseDrift(input string) (string, int64, error) {
-	input = strings.TrimSpace(input)
-	if input == "" {
-		return "", 0, fmt.Errorf("empty drift specification")
-	}
-
-	s := strings.ToLower(input)
-
-	// Strip optional operator prefix.
-	op := "<=" // default
-	if m := driftOpRe.FindString(s); m != "" {
-		op = m
-		s = s[len(m):]
-	}
-
-	if s == "" {
-		return "", 0, fmt.Errorf("invalid drift specification: %s", input)
-	}
-
-	// Try bare integer (raw seconds) - only valid as standalone value.
-	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-		if n < 0 {
-			return "", 0, fmt.Errorf("invalid drift specification: negative value: %s", input)
-		}
-		return op, n, nil
-	}
-
-	// Loop-based compound segment parsing.
-	var total int64
-	var prevMultiplier int64
-	parsed := false
-
-	for len(s) > 0 {
-		m := driftSegmentRe.FindStringSubmatch(s)
-		if m == nil {
-			return "", 0, fmt.Errorf("invalid drift specification: %s", input)
-		}
-
-		n, err := strconv.ParseInt(m[1], 10, 64)
-		if err != nil {
-			return "", 0, fmt.Errorf("invalid drift number: %s", m[1])
-		}
-
-		mult := driftUnitMultiplier(m[2])
-
-		if parsed && mult >= prevMultiplier {
-			return "", 0, fmt.Errorf(
-				"invalid drift specification: units must be in descending order: %s",
-				input,
-			)
-		}
-
-		total += n * mult
-		prevMultiplier = mult
-		parsed = true
-		s = s[len(m[0]):]
-	}
-
-	if !parsed {
-		return "", 0, fmt.Errorf("invalid drift specification: %s", input)
-	}
-
-	return op, total, nil
 }
 
 // formatDrift returns a human-readable description of a drift filter.
@@ -273,13 +177,13 @@ func formatDuration(seconds int64) string {
 		plural  string
 	}
 	units := []unit{
-		{secsPerYear, unitYear, unitYears},
-		{secsPerMonth, unitMonth, unitMonths},
-		{secsPerWeek, unitWeek, unitWeeks},
-		{secsPerDay, unitDay, unitDays},
-		{secsPerHour, unitHour, unitHours},
-		{secsPerMinute, unitMinute, unitMinutes},
-		{1, unitSecond, unitSeconds},
+		{constant.SecsPerYear, constant.UnitYear, constant.UnitYears},
+		{constant.SecsPerMonth, constant.UnitMonth, constant.UnitMonths},
+		{constant.SecsPerWeek, constant.UnitWeek, constant.UnitWeeks},
+		{constant.SecsPerDay, constant.UnitDay, constant.UnitDays},
+		{constant.SecsPerHour, constant.UnitHour, constant.UnitHours},
+		{constant.SecsPerMinute, constant.UnitMinute, constant.UnitMinutes},
+		{1, constant.UnitSecond, constant.UnitSeconds},
 	}
 	for _, u := range units {
 		if seconds%u.divisor == 0 {
@@ -287,58 +191,6 @@ func formatDuration(seconds int64) string {
 		}
 	}
 	return fmt.Sprintf("%d seconds", seconds)
-}
-
-// hasNegatedValue reports whether any value has a leading "-" or "!" negation prefix.
-func hasNegatedValue(values []string) bool {
-	for _, v := range values {
-		if rest := strings.TrimLeft(v, "-!"); rest != "" && rest != v {
-			return true
-		}
-	}
-	return false
-}
-
-// splitNegated partitions values into positive and negated groups. A value with
-// a leading "-" or "!" is negated, with the prefix stripped from the result.
-// Values present in both groups cancel each other.
-func splitNegated(values []string) ([]string, []string) {
-	var positive, negative []string
-	for _, v := range values {
-		if rest := strings.TrimLeft(v, "-!"); rest != "" && rest != v {
-			negative = append(negative, rest)
-		} else {
-			positive = append(positive, v)
-		}
-	}
-	return removeOpposingValues(positive, negative)
-}
-
-// removeOpposingValues removes values present in both groups. An explicit
-// positive and negative occurrence cancel each other before qualifiers are built.
-func removeOpposingValues(positive, negative []string) ([]string, []string) {
-	positive = xslices.UniqueFold(positive)
-	negative = xslices.UniqueFold(negative)
-	if len(positive) == 0 || len(negative) == 0 {
-		return positive, negative
-	}
-
-	positiveSet := make(map[string]bool, len(positive))
-	for _, value := range positive {
-		positiveSet[strings.ToLower(value)] = true
-	}
-	negativeSet := make(map[string]bool, len(negative))
-	for _, value := range negative {
-		negativeSet[strings.ToLower(value)] = true
-	}
-
-	positive = xslices.Filter(positive, func(value string) bool {
-		return !negativeSet[strings.ToLower(value)]
-	})
-	negative = xslices.Filter(negative, func(value string) bool {
-		return !positiveSet[strings.ToLower(value)]
-	})
-	return positive, negative
 }
 
 // resolveTeamMembers resolves each team slug to GitHub usernames via the plugin
@@ -359,10 +211,10 @@ func resolveTeamMembers(plug *plugin.Plugin, cfg *config.Config, teams []string)
 }
 
 // buildFilterQualifiers builds GitHub search qualifiers for a multi-value filter,
-// splitting values (via splitNegated) into a positive OR-qualifier and individual
+// splitting values (via cli.SplitNegated) into a positive OR-qualifier and individual
 // negated "-qualifier:value" qualifiers (e.g. alice,!bob -> qualifier:alice -qualifier:bob).
 func buildFilterQualifiers(qualifier string, values []string) []string {
-	positive, negative := splitNegated(values)
+	positive, negative := cli.SplitNegated(values)
 	var out []string
 	if q := buildORQualifier(qualifier, positive); q != "" {
 		out = append(out, q)

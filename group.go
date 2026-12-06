@@ -11,6 +11,7 @@ import (
 
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/prl/internal/author"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -19,65 +20,14 @@ import (
 	xstrings "github.com/gechr/x/strings"
 )
 
-// groupKey identifies a field that a --group breakdown buckets on.
-type groupKey int
-
-const (
-	groupAuthor groupKey = iota
-	groupRepo
-	groupOwner
-	groupState
-	groupDraft
-	groupLabel
-)
-
 // groupNoneValue is the bucket label for PRs missing a value for the key
 // (e.g. an unlabelled PR when grouping by label).
 const groupNoneValue = "(none)"
 
-// parseGroupKey resolves a --group token to a groupKey.
-func parseGroupKey(s string) (groupKey, bool) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case constant.ColAuthor, "a":
-		return groupAuthor, true
-	case constant.ValueRepo, "repository", "r":
-		return groupRepo, true
-	case constant.ColOwner, "org", "o":
-		return groupOwner, true
-	case constant.ColState, "s":
-		return groupState, true
-	case valueDraft, "d":
-		return groupDraft, true
-	case valueLabel, constant.ColLabels, "l":
-		return groupLabel, true
-	default:
-		return 0, false
-	}
-}
-
-func (k groupKey) String() string {
-	switch k {
-	case groupAuthor:
-		return constant.ColAuthor
-	case groupRepo:
-		return constant.ValueRepo
-	case groupOwner:
-		return constant.ColOwner
-	case groupState:
-		return constant.ColState
-	case groupDraft:
-		return valueDraft
-	case groupLabel:
-		return valueLabel
-	default:
-		return "?"
-	}
-}
-
 // groupAuthorResolver lazily creates an author resolver only when an author
 // appears in the requested grouping keys.
-func groupAuthorResolver(keys []groupKey, cfg *config.Config) *author.Resolver {
-	if slices.Contains(keys, groupAuthor) {
+func groupAuthorResolver(keys []cli.GroupKey, cfg *config.Config) *author.Resolver {
+	if slices.Contains(keys, cli.GroupAuthor) {
 		return author.NewResolver(cfg)
 	}
 	return nil
@@ -112,7 +62,7 @@ func commonOwner(prs []github.PullRequest) string {
 // names. Multiple positive owner scopes stay qualified even when the fetched
 // sample happens to contain results from only one of them.
 func shouldStripGroupRepoOwner(prs []github.PullRequest, owners []string) bool {
-	positive, _ := splitNegated(filterAllValue(owners))
+	positive, _ := cli.SplitNegated(filterAllValue(owners))
 	return len(positive) <= 1 && commonOwner(prs) != ""
 }
 
@@ -121,11 +71,11 @@ func shouldStripGroupRepoOwner(prs []github.PullRequest, owners []string) bool {
 // groupNoneValue when a PR carries none), so a PR can land in several buckets.
 // When stripRepoOwner is set, repo buckets use the bare repo name because every
 // result shares one owner.
-func groupValues(pr github.PullRequest, key groupKey, stripRepoOwner bool) []string {
+func groupValues(pr github.PullRequest, key cli.GroupKey, stripRepoOwner bool) []string {
 	switch key {
-	case groupAuthor:
+	case cli.GroupAuthor:
 		return []string{orNone(pr.Author.Login)}
-	case groupRepo:
+	case cli.GroupRepo:
 		if stripRepoOwner && pr.Repository.Name != "" {
 			return []string{pr.Repository.Name}
 		}
@@ -134,16 +84,16 @@ func groupValues(pr github.PullRequest, key groupKey, stripRepoOwner bool) []str
 			name = pr.Repository.Name
 		}
 		return []string{orNone(name)}
-	case groupOwner:
+	case cli.GroupOwner:
 		return []string{orNone(ownerOf(pr))}
-	case groupState:
+	case cli.GroupState:
 		return []string{orNone(pr.State)}
-	case groupDraft:
+	case cli.GroupDraft:
 		if pr.IsDraft {
-			return []string{valueDraft}
+			return []string{constant.ValueDraft}
 		}
 		return []string{constant.ValueReady}
-	case groupLabel:
+	case cli.GroupLabel:
 		if len(pr.Labels) == 0 {
 			return []string{groupNoneValue}
 		}
@@ -170,14 +120,18 @@ type groupNode struct {
 }
 
 type groupSearchFilter struct {
-	key   groupKey
+	key   cli.GroupKey
 	query string
 	repo  string
 }
 
 // buildGroupNodes buckets prs by the first key, recursing into the rest to
 // produce a nested breakdown. Buckets are sorted by count (desc) then value.
-func buildGroupNodes(prs []github.PullRequest, keys []groupKey, stripRepoOwner bool) []groupNode {
+func buildGroupNodes(
+	prs []github.PullRequest,
+	keys []cli.GroupKey,
+	stripRepoOwner bool,
+) []groupNode {
 	return buildGroupNodesRecursive(prs, keys, stripRepoOwner, nil, nil, false)
 }
 
@@ -185,7 +139,7 @@ func buildGroupNodes(prs []github.PullRequest, keys []groupKey, stripRepoOwner b
 // search URL for each bucket's complete ancestor path.
 func buildGroupNodesWithLinks(
 	prs []github.PullRequest,
-	keys []groupKey,
+	keys []cli.GroupKey,
 	stripRepoOwner bool,
 	params *SearchParams,
 ) []groupNode {
@@ -204,7 +158,7 @@ func buildGroupNodesWithLinks(
 // expressed faithfully as a GitHub search qualifier.
 func buildGroupNodesRecursive(
 	prs []github.PullRequest,
-	keys []groupKey,
+	keys []cli.GroupKey,
 	stripRepoOwner bool,
 	params *SearchParams,
 	path []groupSearchFilter,
@@ -234,7 +188,7 @@ func buildGroupNodesRecursive(
 					key:   key,
 					query: qualifier,
 				}
-				if key == groupRepo {
+				if key == cli.GroupRepo {
 					filter.repo = groupSearchRepo(value, sub)
 				}
 				nodePath = append(slices.Clone(path), filter)
@@ -286,22 +240,22 @@ func groupSearchURL(params *SearchParams, path []groupSearchFilter) string {
 // groupSearchQualifier maps a bucket to the GitHub search expression that
 // selects it. prs supplies the unshortened repository identity when the
 // displayed repo bucket omits its common owner.
-func groupSearchQualifier(key groupKey, value string, prs []github.PullRequest) string {
+func groupSearchQualifier(key cli.GroupKey, value string, prs []github.PullRequest) string {
 	switch key {
-	case groupAuthor:
+	case cli.GroupAuthor:
 		if value != groupNoneValue {
 			return "author:" + value
 		}
-	case groupRepo:
+	case cli.GroupRepo:
 		repo := groupSearchRepo(value, prs)
 		if repo != groupNoneValue {
 			return "repo:" + repo
 		}
-	case groupOwner:
+	case cli.GroupOwner:
 		if value != groupNoneValue {
 			return "user:" + value
 		}
-	case groupState:
+	case cli.GroupState:
 		switch value {
 		case constant.ValueMerged:
 			return "is:merged"
@@ -310,18 +264,18 @@ func groupSearchQualifier(key groupKey, value string, prs []github.PullRequest) 
 		case constant.ValueClosed:
 			return "state:closed is:unmerged"
 		}
-	case groupDraft:
+	case cli.GroupDraft:
 		switch value {
-		case valueDraft:
+		case constant.ValueDraft:
 			return "draft:true"
 		case constant.ValueReady:
 			return "draft:false"
 		}
-	case groupLabel:
+	case cli.GroupLabel:
 		if value == groupNoneValue {
 			return "no:label"
 		}
-		return valueLabel + ":" + strconv.Quote(value)
+		return constant.ValueLabel + ":" + strconv.Quote(value)
 	}
 	return ""
 }
@@ -339,7 +293,7 @@ func groupSearchRepo(value string, prs []github.PullRequest) string {
 // display name.
 func resolveGroupAuthorNames(
 	nodes []groupNode,
-	keys []groupKey,
+	keys []cli.GroupKey,
 	resolver *author.Resolver,
 ) {
 	if len(keys) == 0 || resolver == nil {
@@ -348,7 +302,7 @@ func resolveGroupAuthorNames(
 
 	key, rest := keys[0], keys[1:]
 	for i := range nodes {
-		if key == groupAuthor && nodes[i].Value != groupNoneValue {
+		if key == cli.GroupAuthor && nodes[i].Value != groupNoneValue {
 			login := nodes[i].Value
 			display := buildAuthorModel(login, resolver).Display
 			if display != login {
@@ -367,12 +321,12 @@ func resolveGroupAuthorNames(
 // break ties by lifecycle (merged, open, closed; ready before draft),
 // everything else with a natural comparison on the value so output is stable
 // and readable.
-func sortGroupNodes(nodes []groupNode, key groupKey) {
+func sortGroupNodes(nodes []groupNode, key cli.GroupKey) {
 	slices.SortStableFunc(nodes, func(a, b groupNode) int {
 		if a.Count != b.Count {
 			return cmp.Compare(b.Count, a.Count)
 		}
-		if key == groupState || key == groupDraft {
+		if key == cli.GroupState || key == cli.GroupDraft {
 			if r := cmp.Compare(groupStateRank(a.Value), groupStateRank(b.Value)); r != 0 {
 				return r
 			}
@@ -388,7 +342,7 @@ var groupStateOrder = []string{
 	constant.ValueOpen,
 	constant.ValueReady,
 	constant.ValueClosed,
-	valueDraft,
+	constant.ValueDraft,
 }
 
 // groupStateRank returns a value's position in groupStateOrder.
@@ -423,7 +377,7 @@ const (
 // search for its complete ancestor path.
 func renderGroup(
 	prs []github.PullRequest,
-	keys []groupKey,
+	keys []cli.GroupKey,
 	asJSON, tty bool,
 	entityColor func(string) color.Color,
 	termWidth, termHeight int,
@@ -466,7 +420,7 @@ func renderGroup(
 // tree guides (dimmed on a TTY).
 func groupBlock(
 	n groupNode,
-	keys []groupKey,
+	keys []cli.GroupKey,
 	tty bool,
 	entityColor func(string) color.Color,
 ) []string {
@@ -498,7 +452,7 @@ func groupBlock(
 func groupNodeLabel(
 	n groupNode,
 	depth int,
-	keys []groupKey,
+	keys []cli.GroupKey,
 	tty bool,
 	entityColor func(string) color.Color,
 ) string {
@@ -538,14 +492,14 @@ func groupNodeLabel(
 // state colours for state and draft keys, the stable per-entity colour for
 // everything else.
 func groupBucketColor(
-	key groupKey,
+	key cli.GroupKey,
 	value string,
 	entityColor func(string) color.Color,
 ) color.Color {
 	switch key {
-	case groupState, groupDraft:
+	case cli.GroupState, cli.GroupDraft:
 		return groupStateColor(value)
-	case groupAuthor, groupRepo, groupOwner, groupLabel:
+	case cli.GroupAuthor, cli.GroupRepo, cli.GroupOwner, cli.GroupLabel:
 		fallthrough
 	default:
 		if entityColor != nil {
@@ -565,7 +519,7 @@ func groupStateColor(value string) color.Color {
 		return colorRed
 	case constant.ValueOpen, constant.ValueReady:
 		return colorGreen
-	case valueDraft:
+	case constant.ValueDraft:
 		return colorDraft
 	default:
 		return nil
@@ -791,7 +745,7 @@ func groupJoin(cols [][]string, method xansi.Method) []string {
 func groupCapNotice(shown, total int, tty bool) string {
 	msg := fmt.Sprintf(
 		"Showing the %d most recent of %d matches (GitHub caps search results at %d)",
-		shown, total, maxGroupResults,
+		shown, total, constant.MaxGroupResults,
 	)
 	if tty {
 		return styleWarning.Render(activeIcons.Warning + " " + msg)

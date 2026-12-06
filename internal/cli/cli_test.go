@@ -1,4 +1,4 @@
-package main
+package cli //nolint:testpackage // exercises unexported internals
 
 import (
 	"os"
@@ -37,33 +37,6 @@ func TestDiffFlag(t *testing.T) {
 	}
 	cli := &CLI{Diff: true, Watch: true}
 	require.EqualError(t, cli.Validate(), "--diff and --watch are mutually exclusive")
-}
-
-func TestThemeFlag(t *testing.T) {
-	for _, tc := range []struct {
-		args            []string
-		diffTheme, want string
-	}{
-		{nil, "", "auto"},
-		{[]string{"--theme", config.ThemeLight}, "", config.ThemeLight},
-		{[]string{"--theme", config.ThemeDark}, config.ThemeLight, config.ThemeLight},
-		{[]string{"--theme", "auto"}, config.ThemeDark, config.ThemeDark},
-		{[]string{"--theme", config.ThemeDark}, "auto", config.ThemeLight},
-	} {
-		var c CLI
-		parser, err := kong.New(&c)
-		require.NoError(t, err)
-		_, err = parser.Parse(tc.args)
-		require.NoError(t, err)
-		m := tuiModel{
-			cli: &c,
-			p:   &prl{terminalTheme: config.ThemeLight},
-			cfg: &config.Config{
-				TUI: config.TUIConfig{Diff: config.TUIDiffConfig{Theme: tc.diffTheme}},
-			},
-		}
-		require.Equal(t, tc.want, m.diffConfig().Theme)
-	}
 }
 
 func TestNormalize_NegatedTeamImpliesAuthorAny(t *testing.T) {
@@ -170,33 +143,6 @@ func TestValidate_AllowsAuthorAndTeamTogether(t *testing.T) {
 	require.NoError(t, cli.Validate())
 }
 
-func TestValidate_RepositoryURLs(t *testing.T) {
-	for _, input := range []string{
-		"https://github.com/owner/repo",
-		"github.com/owner/repo",
-		"https://github.com/owner/repo/",
-		"https://github.com/owner/repo.git",
-		"git@github.com:owner/repo.git",
-		"ssh://git@github.com/owner/repo.git",
-		"https://github.com/owner/repo/pull/42",
-		"github.com/owner/repo#42",
-		"owner/repo",
-	} {
-		t.Run(input, func(t *testing.T) {
-			cli := &CLI{
-				Repo:   CSVFlag{Values: []string{input}},
-				Author: &CSVFlag{Values: []string{"any"}},
-			}
-			require.NoError(t, cli.Validate())
-			require.Equal(t, []string{"owner/repo"}, cli.Repo.Values)
-			cli.Normalize(&config.Config{})
-			params, err := buildSearchQuery(cli, &config.Config{})
-			require.NoError(t, err)
-			require.Equal(t, "is:pr archived:false state:open repo:owner/repo", params.Query)
-		})
-	}
-}
-
 func TestValidate_RepositoryPaths(t *testing.T) {
 	dir := t.TempDir()
 	for _, args := range [][]string{
@@ -217,21 +163,6 @@ func TestValidate_RepositoryPaths(t *testing.T) {
 			require.Equal(t, []string{prefix + "owner/repo"}, cli.Repo.Values)
 		}
 	}
-}
-
-func TestValidate_RepositoryURLsPreserveExclusions(t *testing.T) {
-	cli := &CLI{Repo: CSVFlag{Values: []string{
-		"github.com/owner/repo",
-		"!https://github.com/owner/excluded",
-		"-git@github.com:owner/other.git",
-	}}}
-	require.NoError(t, cli.Validate())
-	params, err := buildSearchQuery(cli, &config.Config{})
-	require.NoError(t, err)
-	require.Equal(t,
-		"is:pr archived:false state:open repo:owner/repo -repo:owner/excluded -repo:owner/other",
-		params.Query,
-	)
 }
 
 func TestValidate_RejectsInvalidRepositoryURLs(t *testing.T) {
@@ -282,7 +213,7 @@ func TestGroupKeys_DeduplicatesInFirstSeenOrder(t *testing.T) {
 	keys, err := cli.GroupKeys()
 
 	require.NoError(t, err)
-	require.Equal(t, []groupKey{groupAuthor, groupState, groupRepo}, keys)
+	require.Equal(t, []GroupKey{GroupAuthor, GroupState, GroupRepo}, keys)
 }
 
 func TestValidate_GroupMutualExclusion(t *testing.T) {
@@ -345,8 +276,8 @@ func TestNormalize_GroupRaisesLimitDefault(t *testing.T) {
 	grouped := &CLI{Group: CSVFlag{Values: []string{"author"}}}
 	grouped.Normalize(cfg)
 	require.NotNil(t, grouped.Limit)
-	require.Equal(t, maxGroupResults, *grouped.Limit)
-	require.False(t, grouped.limitExplicit)
+	require.Equal(t, constant.MaxGroupResults, *grouped.Limit)
+	require.False(t, grouped.LimitExplicit)
 
 	plain := &CLI{}
 	plain.Normalize(cfg)
@@ -356,7 +287,7 @@ func TestNormalize_GroupRaisesLimitDefault(t *testing.T) {
 	override := &CLI{Group: CSVFlag{Values: []string{"author"}}, Limit: &explicit}
 	override.Normalize(cfg)
 	require.Equal(t, 5, *override.Limit)
-	require.True(t, override.limitExplicit)
+	require.True(t, override.LimitExplicit)
 }
 
 func TestNormalize_ConfigDefaultColumns(t *testing.T) {

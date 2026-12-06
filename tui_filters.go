@@ -12,6 +12,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/picker"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -357,17 +358,17 @@ func (m tuiModel) persistedFilterValue(row filterRow) any {
 func (m tuiModel) releaseCLIFilter(row filterRow) {
 	switch row {
 	case filterRowState:
-		m.cli.stateExplicit = false
+		m.cli.StateExplicit = false
 	case filterRowDraft:
-		m.cli.draftExplicit = false
+		m.cli.DraftExplicit = false
 	case filterRowBots:
-		m.cli.noBotExplicit = false
+		m.cli.NoBotExplicit = false
 	case filterRowArchived:
-		m.cli.archivedExplicit = false
+		m.cli.ArchivedExplicit = false
 	case filterRowCI:
-		m.cli.ciExplicit = false
+		m.cli.CIExplicit = false
 	case filterRowReview:
-		m.cli.reviewExplicit = false
+		m.cli.ReviewExplicit = false
 	case filterRowStacks:
 	}
 }
@@ -486,7 +487,7 @@ func (m tuiModel) cyclePreset(dir int) (tea.Model, tea.Cmd) {
 	presets := config.AvailablePresets(m.cfg, m.searchesSelf())
 	n := len(presets) + 1 // the extra slot is "no preset"
 	idx := slices.IndexFunc(presets, func(p config.TUIPresetConfig) bool {
-		return p.Name == m.cli.preset
+		return p.Name == m.cli.Preset
 	})
 	if idx < 0 {
 		idx = len(presets)
@@ -501,8 +502,8 @@ func (m tuiModel) cyclePreset(dir int) (tea.Model, tea.Cmd) {
 
 func (m tuiModel) selectPreset(name string) (tea.Model, tea.Cmd) {
 	m.presetMenu.open = false
-	m.cli.preset = name
-	m.cfg.TUI.Filters.Preset = m.cli.preset
+	m.cli.Preset = name
+	m.cfg.TUI.Filters.Preset = m.cli.Preset
 	if err := config.SaveTUIState(m.cfg); err != nil {
 		config.WarnStateSaveErr(err, "filter settings")
 	}
@@ -528,7 +529,7 @@ func (m tuiModel) displayFilter() displayFilter {
 	selfScope := m.searchesSelf()
 	_, filter, _ := m.activePreset(selfScope)
 	df := displayFilter{ci: m.cli.CIFilter(), preset: filter, selfScope: selfScope}
-	if preset, ok := config.TimePresetByName(m.cfg, m.cli.timePreset); ok {
+	if preset, ok := config.TimePresetByName(m.cfg, m.cli.TimePreset); ok {
 		if age, err := config.ParseTimePresetAge(preset.MaxAge); err == nil {
 			df.cutoff = time.Now().Add(-age)
 			if m.resumeTimeCutoff != nil {
@@ -544,7 +545,7 @@ func (m tuiModel) displayFilter() displayFilter {
 // makes it available. An unavailable one stays saved, and applies again in a
 // search that suits it.
 func (m tuiModel) activePreset(selfScope bool) (config.TUIPresetConfig, config.PresetFilter, bool) {
-	preset, ok := config.PresetByName(m.cfg, m.cli.preset)
+	preset, ok := config.PresetByName(m.cfg, m.cli.Preset)
 	if !ok || !config.PresetAvailable(preset, selfScope) {
 		return config.TUIPresetConfig{}, nil, false
 	}
@@ -561,13 +562,13 @@ func (m tuiModel) activePreset(selfScope bool) (config.TUIPresetConfig, config.P
 // out: team members join the author lists, where a negated team can cancel
 // the viewer's own author restriction.
 func (m tuiModel) searchesSelf() bool {
-	if positive, negative := splitNegated(m.cli.Team.Values); len(positive)+len(negative) > 0 {
+	if positive, negative := cli.SplitNegated(m.cli.Team.Values); len(positive)+len(negative) > 0 {
 		return false
 	}
 	if m.cli.Author == nil {
 		return false
 	}
-	authors, _ := splitNegated(xslices.UniqueFold(filterAllValue(m.cli.Author.Values)))
+	authors, _ := cli.SplitNegated(xslices.UniqueFold(filterAllValue(m.cli.Author.Values)))
 	if len(authors) == 0 {
 		return false
 	}
@@ -611,22 +612,22 @@ func (m tuiModel) shows(df displayFilter, item PRRowModel) bool {
 // persisted.
 func (m tuiModel) persistFilterState() {
 	f := &m.cfg.TUI.Filters
-	if !m.cli.stateExplicit {
+	if !m.cli.StateExplicit {
 		f.State, _ = m.persistedFilterValue(filterRowState).(string)
 	}
-	if !m.cli.ciExplicit {
+	if !m.cli.CIExplicit {
 		f.CI, _ = m.persistedFilterValue(filterRowCI).(string)
 	}
-	if !m.cli.reviewExplicit {
+	if !m.cli.ReviewExplicit {
 		f.Review, _ = m.persistedFilterValue(filterRowReview).(string)
 	}
-	if !m.cli.draftExplicit {
+	if !m.cli.DraftExplicit {
 		f.Draft, _ = m.persistedFilterValue(filterRowDraft).(*bool)
 	}
-	if !m.cli.noBotExplicit {
+	if !m.cli.NoBotExplicit {
 		f.Bots, _ = m.persistedFilterValue(filterRowBots).(*bool)
 	}
-	if !m.cli.archivedExplicit {
+	if !m.cli.ArchivedExplicit {
 		f.Archived, _ = m.persistedFilterValue(filterRowArchived).(*bool)
 	}
 	if err := config.SaveTUIState(m.cfg); err != nil {
@@ -832,7 +833,7 @@ func (m tuiModel) filterLayer() bloom.LayerNode {
 		width+box.GetHorizontalFrameSize(), visible+gap+footH+box.GetVerticalFrameSize())
 }
 
-func initialTUISearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
+func initialTUISearchQuery(cli *cli.CLI, cfg *config.Config) (*SearchParams, error) {
 	applyTUIFilterDefaults(cli, cfg)
 	params, err := buildSearchQuery(cli, cfg)
 	if err != nil || len(params.PRRefs) == 0 {
@@ -841,57 +842,57 @@ func initialTUISearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) 
 
 	// Named PRs start with every row visible. Treat these filter values as
 	// session overrides so opening the options dialog preserves saved defaults.
-	cli.State, cli.stateExplicit = constant.ValueAll, true
-	cli.Draft, cli.draftExplicit = nil, true
-	cli.NoBot, cli.noBotExplicit = false, true
-	cli.Archived, cli.archivedExplicit = true, true
-	cli.CI, cli.ciExplicit = "", true
-	cli.Review, cli.reviewExplicit = "", true
-	cli.preset, cli.timePreset = "", ""
+	cli.State, cli.StateExplicit = constant.ValueAll, true
+	cli.Draft, cli.DraftExplicit = nil, true
+	cli.NoBot, cli.NoBotExplicit = false, true
+	cli.Archived, cli.ArchivedExplicit = true, true
+	cli.CI, cli.CIExplicit = "", true
+	cli.Review, cli.ReviewExplicit = "", true
+	cli.Preset, cli.TimePreset = "", ""
 	clearNamedPRPostFilters(cli)
 	return params, nil
 }
 
-func clearNamedPRPostFilters(cli *CLI) {
-	cli.Drift = ""
-	cli.ClosedBy, cli.MergedBy = CSVFlag{}, CSVFlag{}
+func clearNamedPRPostFilters(opts *cli.CLI) {
+	opts.Drift = ""
+	opts.ClosedBy, opts.MergedBy = cli.CSVFlag{}, cli.CSVFlag{}
 }
 
-func applyTUIFilterDefaults(cli *CLI, cfg *config.Config) bool {
+func applyTUIFilterDefaults(cli *cli.CLI, cfg *config.Config) bool {
 	f := cfg.TUI.Filters
 	changed := false
-	if !cli.stateExplicit && f.State != "" {
+	if !cli.StateExplicit && f.State != "" {
 		cli.State = f.State
 		changed = true
 	}
-	if !cli.draftExplicit && f.Draft != nil {
+	if !cli.DraftExplicit && f.Draft != nil {
 		if !*f.Draft {
 			cli.Draft = f.Draft
 			changed = true
 		}
 	}
-	if !cli.noBotExplicit && f.Bots != nil {
+	if !cli.NoBotExplicit && f.Bots != nil {
 		cli.NoBot = *f.Bots
 		changed = true
 	}
-	if !cli.archivedExplicit && f.Archived != nil {
+	if !cli.ArchivedExplicit && f.Archived != nil {
 		cli.Archived = *f.Archived
 		changed = true
 	}
-	if !cli.ciExplicit && f.CI != "" {
+	if !cli.CIExplicit && f.CI != "" {
 		cli.CI = f.CI
 		changed = true
 	}
-	if !cli.reviewExplicit && f.Review != "" {
+	if !cli.ReviewExplicit && f.Review != "" {
 		cli.Review = f.Review
 		changed = true
 	}
 	// Presets filter locally, so restoring one needs no new search.
 	if _, ok := config.PresetFilterByName(cfg, f.Preset); ok {
-		cli.preset = f.Preset
+		cli.Preset = f.Preset
 	}
 	if _, ok := config.TimePresetByName(cfg, f.Time); ok {
-		cli.timePreset = f.Time
+		cli.TimePreset = f.Time
 	}
 	return changed
 }

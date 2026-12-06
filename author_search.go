@@ -13,6 +13,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 )
@@ -97,7 +98,7 @@ func fallbackAuthorSearch(
 	var scope bool
 	var terms []string
 	for _, term := range params.queryTerms {
-		if term.grouped && term.key == groupAuthor {
+		if term.grouped && term.key == cli.GroupAuthor {
 			m := literalAuthor.FindStringSubmatch(term.query)
 			if author != "" || m == nil {
 				return nil, original
@@ -105,7 +106,7 @@ func fallbackAuthorSearch(
 			author = m[1]
 			continue
 		}
-		if term.grouped && (term.key == groupRepo || term.key == groupOwner) &&
+		if term.grouped && (term.key == cli.GroupRepo || term.key == cli.GroupOwner) &&
 			!strings.HasPrefix(term.query, "-") {
 			scope = true
 		}

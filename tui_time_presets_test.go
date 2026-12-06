@@ -52,7 +52,7 @@ func TestTimePresetMenuFiltersUpdatedAndPersists(t *testing.T) {
 	config.ApplyTUIState(cfg, st)
 	cli := testCLI()
 	applyTUIFilterDefaults(cli, cfg)
-	require.Equal(t, "10 minutes", cli.timePreset)
+	require.Equal(t, "10 minutes", cli.TimePreset)
 	h.Locate(reel.Contains("10 minutes ▾")).LeftClick().Wait("✓ 10 minutes")
 	h.Locate(reel.Contains("All Time")).LeftClick().Wait("All Time ▾").Assert(stale.Title)
 	st, err = config.LoadTUIState()
@@ -84,7 +84,7 @@ func TestTimePresetUsesConfiguredFieldAndBoundary(t *testing.T) {
 	m.cfg = &config.Config{}
 	m.cfg.TUI.Presets.Time.Field = "created"
 	m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{{Name: "Recent", MaxAge: "1h"}}
-	m.cli.timePreset = "Recent"
+	m.cli.TimePreset = "Recent"
 	require.Empty(t, m.visibleIndices())
 	require.Equal(t, "Recent", m.timeTagLabel())
 	df := m.displayFilter()
@@ -134,7 +134,7 @@ func TestLoadConfigTimePresets(t *testing.T) {
 	)
 	cli := testCLI()
 	applyTUIFilterDefaults(cli, cfg)
-	require.Equal(t, "Fortnight", cli.timePreset)
+	require.Equal(t, "Fortnight", cli.TimePreset)
 }
 
 func TestTimePresetColoursFollowTableTheme(t *testing.T) {
@@ -150,7 +150,7 @@ func TestTimePresetColoursFollowTableTheme(t *testing.T) {
 			tableTime := p.theme.RenderTimeAgo(time.Now().Add(-age), true)
 			expected := strings.Replace(tableTime, ansi.Strip(tableTime), preset.Name, 1)
 			require.Equal(t, expected, m.timePresetStyle(preset).Render(preset.Name))
-			m.cli.timePreset = preset.Name
+			m.cli.TimePreset = preset.Name
 			require.Equal(
 				t,
 				m.timePresetStyle(preset).
@@ -173,7 +173,7 @@ func TestTimePresetHitboxesFollowLabels(t *testing.T) {
 	for _, width := range []int{24, 40, 80} {
 		m.width = width
 		for _, preset := range []string{"", "Needs your review"} {
-			m.cli.preset = preset
+			m.cli.Preset = preset
 			line := testListSeparator(&m)
 			require.Equal(t, width, ansi.StringWidth(line))
 			start, end := testControlBounds(m, timePresetID)
@@ -199,7 +199,7 @@ func TestTimePresetHitboxesFollowLabels(t *testing.T) {
 
 func TestCycleTimePresets(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1))
-	m.cli.preset = "Needs your review"
+	m.cli.Preset = "Needs your review"
 	h := newTUIHarness(t, m)
 	for _, preset := range config.DefaultTimePresets {
 		h.Key("t").Wait(preset.Name + " ▾ │ Needs your review ▾")
@@ -211,7 +211,7 @@ func TestCycleTimePresets(t *testing.T) {
 	h.Close()
 
 	custom := listTUIModel(approvalTestPR(1))
-	custom.cli.timePreset = "1 year"
+	custom.cli.TimePreset = "1 year"
 	custom.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{
 		{Name: "Fortnight", MaxAge: "2w"},
 	}
@@ -225,8 +225,8 @@ func TestClearFilterPresets(t *testing.T) {
 			pr := approvalTestPR(1)
 			pr.Title, pr.UpdatedAt = "Earlier change", time.Now().Add(-2*time.Hour)
 			m := listTUIModel(pr)
-			m.cli.preset, m.cli.timePreset = "Needs your review", "10 minutes"
-			m.cfg.TUI.Filters.Preset, m.cfg.TUI.Filters.Time = m.cli.preset, m.cli.timePreset
+			m.cli.Preset, m.cli.TimePreset = "Needs your review", "10 minutes"
+			m.cfg.TUI.Filters.Preset, m.cfg.TUI.Filters.Time = m.cli.Preset, m.cli.TimePreset
 			h := newTUIHarness(t, m)
 			h.Wait("10 minutes ▾").AssertNot(pr.Title)
 			if open {
@@ -267,7 +267,7 @@ func TestActiveTimePresetStaysVisibleInNarrowTerminal(t *testing.T) {
 	} {
 		t.Run(strconv.Itoa(tc.width), func(t *testing.T) {
 			m := listTUIModel(recent, stale)
-			m.cli.preset, m.cli.timePreset = "Needs your review", "10 minutes"
+			m.cli.Preset, m.cli.TimePreset = "Needs your review", "10 minutes"
 			m.width = tc.width
 			testListSeparator(&m)
 			prStart, prEnd := testControlBounds(m, prPresetID)
@@ -305,7 +305,7 @@ func TestTimePresetLabelsCompressBeforePRLabel(t *testing.T) {
 			m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{
 				{Name: tc.name, MaxAge: "1h"},
 			}
-			m.cli.preset, m.cli.timePreset = "Needs your review", tc.name
+			m.cli.Preset, m.cli.TimePreset = "Needs your review", tc.name
 			m.cli.NoBot = false
 			fullWidth := ansi.StringWidth("┤ " + tc.name + " ▾ │ Needs your review ▾ ├─")
 			compactWidth := ansi.StringWidth("┤ " + tc.compact + " ▾ │ Needs your review ▾ ├─")
@@ -335,7 +335,7 @@ func TestCustomTimePresetLabelKeepsItsName(t *testing.T) {
 	m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{
 		{Name: "Last 10 minutes", MaxAge: "10m"},
 	}
-	m.cli.preset, m.cli.timePreset = "Needs your review", "Last 10 minutes"
+	m.cli.Preset, m.cli.TimePreset = "Needs your review", "Last 10 minutes"
 	m.width = 35
 	line := testListSeparator(&m)
 	start, end := testControlBounds(m, timePresetID)

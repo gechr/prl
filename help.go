@@ -8,6 +8,7 @@ import (
 	clib "github.com/gechr/clib/cli/kong"
 	"github.com/gechr/clib/help"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 )
@@ -16,20 +17,20 @@ import (
 func (p *prl) helpPrinter(cfg *config.Config) kong.HelpPrinter {
 	renderer := help.NewRenderer(p.theme)
 
-	defaultAuthor := formatCSV(cfg.Default.Authors)
+	defaultAuthor := cli.FormatCSV(cfg.Default.Authors)
 	if defaultAuthor == "" {
 		defaultAuthor = constant.ValueAtMe
 	}
 
-	defaultCols := formatCSV(cfg.Default.Columns)
+	defaultCols := cli.FormatCSV(cfg.Default.Columns)
 	if defaultCols == "" {
-		defaultCols = formatCSV(defaultColumns())
+		defaultCols = cli.FormatCSV(defaultColumns())
 	}
 
 	return clib.HelpPrinterFunc(renderer,
-		clib.NodeSectionsFunc(clib.WithArguments(&CLI{})),
+		clib.NodeSectionsFunc(clib.WithArguments(&cli.CLI{})),
 		help.WithFlagDefault("columns", defaultCols),
-		help.WithFlagDefault("owner", formatCSV(cfg.Default.Owners)),
+		help.WithFlagDefault("owner", cli.FormatCSV(cfg.Default.Owners)),
 		help.WithFlagDefault("author", defaultAuthor),
 		help.WithFlagDefault("limit", fmt.Sprintf("%d", cfg.Default.Limit)),
 		help.WithHelpFlags("Print short help", "Print long help with examples"),

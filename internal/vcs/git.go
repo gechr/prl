@@ -1,4 +1,4 @@
-package main
+package vcs
 
 import (
 	"context"
@@ -23,11 +23,11 @@ const (
 	remoteUpstream = "upstream"
 )
 
-// gitRemoteOwnerRepo returns the GitHub owner and repo name from the remote
+// RemoteOwnerRepo returns the GitHub owner and repo name from the remote
 // origin (or upstream) of the repository containing the given directory.
 // Fails if the directory is not inside a repository or if the remote is not a
 // GitHub URL.
-func gitRemoteOwnerRepo(dir string) (string, string, error) {
+func RemoteOwnerRepo(dir string) (string, string, error) {
 	root, vcs := repoRoot(dir)
 	if vcs == "" {
 		return "", "", fmt.Errorf("%q must be inside a git or jj repository", dir)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/assert"
@@ -104,7 +105,7 @@ func TestBatchApprovalPinsEachParticipatingPR(t *testing.T) {
 			if mode == "cli" {
 				require.NoError(
 					t,
-					actions.Execute(&CLI{Approve: true}, []github.PullRequest{first, second}),
+					actions.Execute(&cli.CLI{Approve: true}, []github.PullRequest{first, second}),
 				)
 			} else {
 				result, ok := approveTargetsCmd(actions, []targetPR{{pr: first}, {pr: second}}, nil)().(batchActionMsg)
@@ -166,7 +167,7 @@ func TestApproveMergeKeepsSelectedRevision(t *testing.T) {
 				var err error
 				if mode == "cli" {
 					err = actions.Execute(
-						&CLI{Approve: true, Merge: new(true)},
+						&cli.CLI{Approve: true, Merge: new(true)},
 						[]github.PullRequest{pr},
 					)
 				} else {
@@ -275,7 +276,7 @@ func TestApproveForceMergePinsRevisionAcrossChecks(t *testing.T) {
 				actions.gql, err = api.NewGraphQLClient(githubtest.ClientOptions(transport))
 				require.NoError(t, err)
 				err = actions.Execute(
-					&CLI{Approve: true, ForceMerge: true},
+					&cli.CLI{Approve: true, ForceMerge: true},
 					[]github.PullRequest{pr},
 				)
 				require.Equal(t, tc.wantApprovals, approvals)

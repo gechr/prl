@@ -1,4 +1,4 @@
-package main
+package vcs //nolint:testpackage // exercises unexported internals
 
 import (
 	"os"

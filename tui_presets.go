@@ -64,7 +64,7 @@ func (m tuiModel) menuPresets() []config.TUIPresetConfig {
 
 func (m tuiModel) menuSelection() string {
 	if m.presetMenu.timeFilter {
-		if preset, ok := config.TimePresetByName(m.cfg, m.cli.timePreset); ok {
+		if preset, ok := config.TimePresetByName(m.cfg, m.cli.TimePreset); ok {
 			return preset.Name
 		}
 		return ""
@@ -142,7 +142,7 @@ func (m tuiModel) presetControlWidths(prLabel string) (int, int) {
 	if prWidth+gapWidth+timeWidth <= available {
 		return prWidth, timeWidth
 	}
-	if _, active := config.TimePresetByName(m.cfg, m.cli.timePreset); !active {
+	if _, active := config.TimePresetByName(m.cfg, m.cli.TimePreset); !active {
 		return prWidth, 0
 	}
 	room := available - timeWidth - gapWidth

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 )
@@ -108,7 +109,7 @@ func applyEventState(prs []github.PullRequest, nodes []listMergeStatusNode) erro
 
 func refreshWatchEvents(
 	gql *api.GraphQLClient,
-	cli *CLI,
+	cli *cli.CLI,
 	params *SearchParams,
 	previous []github.PullRequest,
 	changed prEvents,
@@ -151,7 +152,7 @@ func refreshWatchEvents(
 
 // The full search reconciles server-only qualifiers. Direct references skip
 // search qualifiers, just as they do on a full refresh.
-func watchEventMatches(cli *CLI, params *SearchParams, pr github.PullRequest) bool {
+func watchEventMatches(cli *cli.CLI, params *SearchParams, pr github.PullRequest) bool {
 	state := cli.PRState()
 	if state == github.StateReady && pr.MergeStatus != github.MergeStatusReady ||
 		!cli.CIFilter().Matches(pr) ||

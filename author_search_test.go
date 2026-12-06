@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -35,13 +36,13 @@ func TestAuthorSearchFallback(t *testing.T) {
 		{name: "bounded", date: "7d", resolves: true, wantProbes: 1, wantPages: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			author := CSVFlag{Values: []string{"sample-user"}}
-			owner := CSVFlag{Values: []string{"sample-org"}}
+			author := cli.CSVFlag{Values: []string{"sample-user"}}
+			owner := cli.CSVFlag{Values: []string{"sample-org"}}
 			if tc.unscoped {
-				owner = CSVFlag{}
+				owner = cli.CSVFlag{}
 			}
 			params, err := buildSearchQuery(
-				&CLI{
+				&cli.CLI{
 					Owner:   owner,
 					Author:  &author,
 					Created: tc.date,

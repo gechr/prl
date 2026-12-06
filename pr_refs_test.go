@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -98,7 +99,7 @@ func TestParsePRRefs(t *testing.T) {
 }
 
 func TestBuildSearchQueryUsesPRRefs(t *testing.T) {
-	cli := &CLI{Query: []string{"https://github.com/org/repo/pull/1", "org/repo#2"}}
+	cli := &cli.CLI{Query: []string{"https://github.com/org/repo/pull/1", "org/repo#2"}}
 	params, err := buildSearchQuery(cli, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(

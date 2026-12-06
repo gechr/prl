@@ -13,6 +13,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -291,12 +292,12 @@ func (c *listMetadataCache) store(
 }
 
 // applyFilters applies local filters (bots, drift) and sorts PRs.
-func applyFilters(cli *CLI, prs []github.PullRequest) ([]github.PullRequest, error) {
-	if cli.NoBot {
+func applyFilters(opts *cli.CLI, prs []github.PullRequest) ([]github.PullRequest, error) {
+	if opts.NoBot {
 		prs = filterBots(prs)
 	}
-	if cli.Drift != "" {
-		op, threshold, err := parseDrift(cli.Drift)
+	if opts.Drift != "" {
+		op, threshold, err := cli.ParseDrift(opts.Drift)
 		if err != nil {
 			return nil, fmt.Errorf("invalid drift: %w", err)
 		}
@@ -304,8 +305,8 @@ func applyFilters(cli *CLI, prs []github.PullRequest) ([]github.PullRequest, err
 	}
 	// Table mode defaults to updated sort (name sort is not supported server-side).
 	// Only override when --sort was not explicitly provided.
-	sf := cli.SortField()
-	if cli.OutputFormat() == config.OutputTable && sf == github.SortName && !cli.SortExplicit() {
+	sf := opts.SortField()
+	if opts.OutputFormat() == config.OutputTable && sf == github.SortName && !opts.SortExplicit() {
 		sf = github.SortUpdated
 	}
 	sortPRs(prs, sf)

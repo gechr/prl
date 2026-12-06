@@ -4,26 +4,27 @@ import (
 	"testing"
 
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
 func TestShouldDeferInitialWatchEnrichment(t *testing.T) {
-	require.True(t, shouldDeferInitialWatchEnrichment(&CLI{}, true))
-	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{}, false))
-	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{Quick: true}, true))
+	require.True(t, shouldDeferInitialWatchEnrichment(&cli.CLI{}, true))
+	require.False(t, shouldDeferInitialWatchEnrichment(&cli.CLI{}, false))
+	require.False(t, shouldDeferInitialWatchEnrichment(&cli.CLI{Quick: true}, true))
 
 	output := constant.OutputJSON
-	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{Output: &output}, true))
+	require.False(t, shouldDeferInitialWatchEnrichment(&cli.CLI{Output: &output}, true))
 
-	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{State: constant.ValueReady}, true))
-	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{CI: github.CIStatusPending}, true))
-	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{
-		ClosedBy: CSVFlag{Values: []string{"alice"}},
+	require.False(t, shouldDeferInitialWatchEnrichment(&cli.CLI{State: constant.ValueReady}, true))
+	require.False(t, shouldDeferInitialWatchEnrichment(&cli.CLI{CI: github.CIStatusPending}, true))
+	require.False(t, shouldDeferInitialWatchEnrichment(&cli.CLI{
+		ClosedBy: cli.CSVFlag{Values: []string{"alice"}},
 	}, true))
-	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{
-		MergedBy: CSVFlag{Values: []string{"alice"}},
+	require.False(t, shouldDeferInitialWatchEnrichment(&cli.CLI{
+		MergedBy: cli.CSVFlag{Values: []string{"alice"}},
 	}, true))
 }
 

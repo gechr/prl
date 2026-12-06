@@ -6,16 +6,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
-func testCacheCLI() *CLI {
+func testCacheCLI() *cli.CLI {
 	output := constant.ValueTable
 	draft := false
-	return &CLI{
-		ClosedBy: CSVFlag{Values: []string{"alice"}},
+	return &cli.CLI{
+		ClosedBy: cli.CSVFlag{Values: []string{"alice"}},
 		CI:       github.CIStatusSuccess,
 		Draft:    &draft,
 		NoBot:    true,

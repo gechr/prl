@@ -18,6 +18,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -955,7 +956,7 @@ func TestCyclePreset(t *testing.T) {
 	failing.Title, passing.Title = "Failing change", "Passing change"
 	failing.MergeStatus = github.MergeStatusCIFailed
 	m := listTUIModel(failing, passing)
-	m.cli.preset = "Removed from config"
+	m.cli.Preset = "Removed from config"
 	h := newTUIHarness(t, m)
 	h.Key("f").Wait("Needs your review ▾").Assert(passing.Title).AssertNot(failing.Title)
 	for _, preset := range []string{"Waiting for CI", "Approved by you", "Mergeable", "Outdated", "Blocked", "All PRs"} {
@@ -1014,7 +1015,7 @@ func TestOverlayCIOnlyChangeAppliesWithoutRefetch(t *testing.T) {
 func TestTagSeparatorSetsPresetApart(t *testing.T) {
 	m := approvalTestModel("")
 	m.cfg = &config.Config{}
-	m.cli.preset = "Needs your review"
+	m.cli.Preset = "Needs your review"
 	m.cli.NoBot = true
 
 	line := testListSeparator(&m)
@@ -1041,7 +1042,7 @@ func TestCyclePresetIsRestoredOnNextLaunch(t *testing.T) {
 	config.ApplyTUIState(cfg, st)
 	cli := testCLI()
 	applyTUIFilterDefaults(cli, cfg)
-	require.Equal(t, "Needs your review", cli.preset)
+	require.Equal(t, "Needs your review", cli.Preset)
 }
 
 func TestDiffArrowKeysNavigateQueue(t *testing.T) {
@@ -1148,7 +1149,10 @@ func TestWaitingForCIFollowsSearchedAuthors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cli := &CLI{Author: &CSVFlag{Values: tt.authors}, Team: CSVFlag{Values: tt.teams}}
+			cli := &cli.CLI{
+				Author: &cli.CSVFlag{Values: tt.authors},
+				Team:   cli.CSVFlag{Values: tt.teams},
+			}
 			cli.Normalize(&config.Config{Default: config.Defaults{
 				Limit:  constant.DefaultLimit,
 				State:  constant.ValueOpen,
@@ -1172,7 +1176,7 @@ func TestWaitingForCIFollowsSearchedAuthors(t *testing.T) {
 			m := approvalTestModel("", pr)
 			m.login = "alice"
 			m.cli = cli
-			m.cli.preset = "Waiting for CI"
+			m.cli.Preset = "Waiting for CI"
 
 			require.Equal(t, tt.wantSelf, m.searchesSelf())
 			require.Equal(t, tt.wantSelf, isShown(m, github.MakePRKey(pr)))
@@ -1184,8 +1188,8 @@ func TestCyclePresetSkipsUnavailablePresets(t *testing.T) {
 	pr := approvalTestPR(1)
 	pr.Title, pr.Author.Login = "My change", "viewer"
 	m := listTUIModel(pr)
-	m.cli.Author = &CSVFlag{Values: []string{constant.ValueAtMe}}
-	m.cli.preset = "Needs your review"
+	m.cli.Author = &cli.CSVFlag{Values: []string{constant.ValueAtMe}}
+	m.cli.Preset = "Needs your review"
 	h := newTUIHarness(t, m)
 	h.Wait("All PRs ▾").Assert(pr.Title).AssertNot("Needs your review ▾")
 	for _, preset := range []string{"Waiting for CI", "Mergeable", "Outdated", "Blocked", "All PRs", "Waiting for CI"} {
@@ -1204,16 +1208,16 @@ func TestUnavailablePresetSurvivesStateSaveAndReturns(t *testing.T) {
 	require.NoError(t, err)
 	cfg := &config.Config{}
 	config.ApplyTUIState(cfg, st)
-	cli := testCLI()
-	cli.Author = &CSVFlag{Values: []string{constant.ValueAtMe}}
-	applyTUIFilterDefaults(cli, cfg)
-	require.Equal(t, "Needs your review", cli.preset)
+	opts := testCLI()
+	opts.Author = &cli.CSVFlag{Values: []string{constant.ValueAtMe}}
+	applyTUIFilterDefaults(opts, cfg)
+	require.Equal(t, "Needs your review", opts.Preset)
 
 	failing := approvalTestPR(1)
 	failing.MergeStatus = github.MergeStatusCIFailed
 	m := approvalTestModel("", failing)
 	m.cfg = cfg
-	m.cli = cli
+	m.cli = opts
 	key := github.MakePRKey(failing)
 	require.True(t, m.searchesSelf())
 	require.True(t, isShown(m, key), "an unavailable preset filters nothing")
@@ -1224,14 +1228,14 @@ func TestUnavailablePresetSurvivesStateSaveAndReturns(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Needs your review", st.Filters.Preset, "unrelated saves keep the preset")
 
-	m.cli.Author = &CSVFlag{Values: []string{constant.ValueAll}}
+	m.cli.Author = &cli.CSVFlag{Values: []string{constant.ValueAll}}
 	require.False(t, isShown(m, key), "the preset filters again once available")
 }
 
 func TestCyclePresetBackFromUnavailablePreset(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1))
-	m.cli.Author = &CSVFlag{Values: []string{constant.ValueAtMe}}
-	m.cli.preset = "Needs your review"
+	m.cli.Author = &cli.CSVFlag{Values: []string{constant.ValueAtMe}}
+	m.cli.Preset = "Needs your review"
 	newTUIHarness(t, m).Key("F").Wait("Blocked ▾")
 }
 

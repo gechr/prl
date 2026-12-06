@@ -6,12 +6,13 @@ import (
 
 	clib "github.com/gechr/clib/cli/kong"
 	"github.com/gechr/clib/complete"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
 
 func TestFishCompletionKeepsPluginOrderForAuthorFlag(t *testing.T) {
-	var cli CLI
+	var cli cli.CLI
 	flags, err := clib.Reflect(&cli)
 	require.NoError(t, err)
 

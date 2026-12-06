@@ -11,6 +11,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
 	"github.com/gechr/prl/internal/author"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
@@ -37,7 +38,7 @@ type SearchParams struct {
 // group links can replace broad scopes without parsing the rendered query.
 type searchQueryTerm struct {
 	query   string
-	key     groupKey
+	key     cli.GroupKey
 	grouped bool
 	repo    string
 }
@@ -50,19 +51,19 @@ func (p *SearchParams) groupSearchQueryScoped(
 	path []groupSearchFilter,
 	repoScoped bool,
 ) string {
-	replaced := make(map[groupKey]bool, len(path))
+	replaced := make(map[cli.GroupKey]bool, len(path))
 	var pathQueries []string
 	for _, filter := range path {
-		if filter.key != groupLabel {
+		if filter.key != cli.GroupLabel {
 			replaced[filter.key] = true
 		}
-		if !repoScoped || (filter.key != groupRepo && filter.key != groupOwner) {
+		if !repoScoped || (filter.key != cli.GroupRepo && filter.key != cli.GroupOwner) {
 			pathQueries = append(pathQueries, filter.query)
 		}
 	}
 	if repoScoped {
-		replaced[groupRepo] = true
-		replaced[groupOwner] = true
+		replaced[cli.GroupRepo] = true
+		replaced[cli.GroupOwner] = true
 	}
 
 	terms := p.queryTerms
@@ -94,8 +95,8 @@ func (p *SearchParams) groupSearchQueryScoped(
 }
 
 // buildSearchQuery constructs a GitHub search query and parameters.
-func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
-	refs, err := github.ParseRefs(cli.Query)
+func buildSearchQuery(opts *cli.CLI, cfg *config.Config) (*SearchParams, error) {
+	refs, err := github.ParseRefs(opts.Query)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +117,7 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 			}
 		}
 	}
-	addGroup := func(key groupKey, queries ...string) {
+	addGroup := func(key cli.GroupKey, queries ...string) {
 		for _, query := range queries {
 			if query != "" {
 				terms = append(terms, searchQueryTerm{
@@ -129,18 +130,18 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	}
 
 	add("is:pr")
-	if !cli.Archived {
+	if !opts.Archived {
 		add("archived:false")
 	}
 
-	state := cli.PRState()
+	state := opts.PRState()
 	switch state {
 	case github.StateOpen, github.StateReady:
-		addGroup(groupState, "state:open")
+		addGroup(cli.GroupState, "state:open")
 	case github.StateClosed:
-		addGroup(groupState, "state:closed")
+		addGroup(cli.GroupState, "state:closed")
 	case github.StateMerged:
-		addGroup(groupState, "is:merged")
+		addGroup(cli.GroupState, "is:merged")
 	case github.StateAll:
 		// no state filter
 	}
@@ -149,12 +150,12 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	// positive owner scope used to qualify shorthand repository names. With
 	// several positive owners the first one wins - GitHub rejects an unqualified
 	// "repo:name" outright, so a best guess beats a guaranteed 422.
-	ownerVals := filterAllValue(cli.Owner.Values)
-	positiveOwners, negativeOwners := splitNegated(ownerVals)
+	ownerVals := filterAllValue(opts.Owner.Values)
+	positiveOwners, negativeOwners := cli.SplitNegated(ownerVals)
 	qualifiedOwner := firstOwner(positiveOwners)
 
 	// Repo filter
-	repos := cli.Repo.Values
+	repos := opts.Repo.Values
 	var positiveRepos []string
 	if len(repos) > 0 {
 		qualify := func(repo string) string {
@@ -164,18 +165,18 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 			return repo
 		}
 		var negativeRepos []string
-		positiveRepos, negativeRepos = splitNegated(repos)
+		positiveRepos, negativeRepos = cli.SplitNegated(repos)
 		positiveRepos = xslices.Map(positiveRepos, qualify)
 		negativeRepos = xslices.Map(negativeRepos, qualify)
-		positiveRepos, negativeRepos = removeOpposingValues(positiveRepos, negativeRepos)
+		positiveRepos, negativeRepos = cli.RemoveOpposingValues(positiveRepos, negativeRepos)
 		if q := buildORQualifier("repo", positiveRepos); q != "" {
-			addGroup(groupRepo, q)
+			addGroup(cli.GroupRepo, q)
 			if len(positiveRepos) == 1 && strings.Contains(positiveRepos[0], "/") {
 				terms[len(terms)-1].repo = positiveRepos[0]
 			}
 		}
 		for _, r := range negativeRepos {
-			addGroup(groupRepo, "-repo:"+r)
+			addGroup(cli.GroupRepo, "-repo:"+r)
 		}
 	}
 
@@ -184,35 +185,35 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	// still needs the owner qualifier, or the search is unbounded.
 	if len(positiveRepos) == 0 {
 		if q := buildOwnerQualifier(positiveOwners); q != "" {
-			addGroup(groupOwner, q)
+			addGroup(cli.GroupOwner, q)
 		}
 	}
 	// Unlike a positive owner, an exclusion remains meaningful when explicit
 	// positive repositories are present (and may deliberately make the query empty).
-	addGroup(groupOwner, buildExcludedOwnerQualifiers(negativeOwners)...)
+	addGroup(cli.GroupOwner, buildExcludedOwnerQualifiers(negativeOwners)...)
 
 	// Ignored owners (config-only, always applied)
 	add(buildExcludedOwnerQualifiers(cfg.IgnoredOwners)...)
 
 	var createdQualifier string
 	// Date filters
-	if cli.Created != "" {
-		d, dErr := parseDate(cli.Created)
+	if opts.Created != "" {
+		d, dErr := parseDate(opts.Created)
 		if dErr != nil {
 			return nil, fmt.Errorf("invalid --created value: %w", dErr)
 		}
 		createdQualifier = d
 		add("created:" + d)
 	}
-	if cli.Updated != "" {
-		d, dErr := parseDate(cli.Updated)
+	if opts.Updated != "" {
+		d, dErr := parseDate(opts.Updated)
 		if dErr != nil {
 			return nil, fmt.Errorf("invalid --updated value: %w", dErr)
 		}
 		add("updated:" + d)
 	}
-	if cli.Merged != "" {
-		d, dErr := parseDate(cli.Merged)
+	if opts.Merged != "" {
+		d, dErr := parseDate(opts.Merged)
 		if dErr != nil {
 			return nil, fmt.Errorf("invalid --merged value: %w", dErr)
 		}
@@ -222,8 +223,8 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	// Review filter - review:required only makes sense for open PRs (it means
 	// "review required but not yet given"). For closed/merged PRs it filters
 	// almost everything out, so skip it for non-open states.
-	if cli.Review != "" {
-		review := cli.Review
+	if opts.Review != "" {
+		review := opts.Review
 		if review == constant.ReviewFilterSelfRequired {
 			review = constant.ReviewFilterRequired
 		}
@@ -234,31 +235,33 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	}
 
 	var authorValues []string
-	if cli.Author != nil {
-		authorValues = cli.Author.Values
+	if opts.Author != nil {
+		authorValues = opts.Author.Values
 	}
-	authorPositive, authorNegative := splitNegated(xslices.UniqueFold(filterAllValue(authorValues)))
+	authorPositive, authorNegative := cli.SplitNegated(
+		xslices.UniqueFold(filterAllValue(authorValues)),
+	)
 	bots := author.DiscoverBots(cfg)
 
 	// Commenter filter
-	commenterVals := filterAllValue(cli.Commenter.Values)
+	commenterVals := filterAllValue(opts.Commenter.Values)
 	add(buildFilterQualifiers("commenter", commenterVals)...)
 
 	// Involves filter
-	involvesVals := filterAllValue(cli.Involves.Values)
+	involvesVals := filterAllValue(opts.Involves.Values)
 	add(buildFilterQualifiers("involves", involvesVals)...)
 
 	// Reviewed-by filter
-	reviewedByVals := filterAllValue(cli.ReviewedBy.Values)
+	reviewedByVals := filterAllValue(opts.ReviewedBy.Values)
 	add(buildFilterQualifiers("reviewed-by", reviewedByVals)...)
 
 	// Review-requested: split into user and team while preserving negation.
-	reqVals := filterAllValue(cli.ReviewRequested.Values)
+	reqVals := filterAllValue(opts.ReviewRequested.Values)
 	if len(reqVals) > 0 {
 		var userReqs, teamReqs []string
 		for _, v := range reqVals {
 			prefix := ""
-			if positive, negative := splitNegated([]string{v}); len(negative) > 0 {
+			if positive, negative := cli.SplitNegated([]string{v}); len(negative) > 0 {
 				v = negative[0]
 				prefix = "!"
 			} else {
@@ -280,12 +283,12 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 
 	// Team filter: resolve members and merge with explicit authors. A negated team
 	// (e.g. "!foo") excludes its members instead of restricting authors to them.
-	if len(cli.Team.Values) > 0 {
+	if len(opts.Team.Values) > 0 {
 		plug, err := plugin.Discover(cfg)
 		if err != nil {
 			return nil, err
 		}
-		positiveTeams, negativeTeams := splitNegated(cli.Team.Values)
+		positiveTeams, negativeTeams := cli.SplitNegated(opts.Team.Values)
 		posMembers, err := resolveTeamMembers(plug, cfg, positiveTeams)
 		if err != nil {
 			return nil, err
@@ -303,61 +306,61 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	for i, login := range authorNegative {
 		authorNegative[i] = author.NormalizeBot(login, bots)
 	}
-	authorPositive, authorNegative = removeOpposingValues(authorPositive, authorNegative)
+	authorPositive, authorNegative = cli.RemoveOpposingValues(authorPositive, authorNegative)
 	if q := buildORQualifier("author", authorPositive); q != "" {
-		addGroup(groupAuthor, q)
+		addGroup(cli.GroupAuthor, q)
 	}
 	for _, a := range authorNegative {
-		addGroup(groupAuthor, "-author:"+a)
+		addGroup(cli.GroupAuthor, "-author:"+a)
 	}
 
 	// Topic filter: resolve repos and add as repo OR filter
-	if cli.Topic != "" {
-		qualifiedRepos, err := resolveTopicReposForSearch(cli.Topic, positiveOwners, cfg)
+	if opts.Topic != "" {
+		qualifiedRepos, err := resolveTopicReposForSearch(opts.Topic, positiveOwners, cfg)
 		if err != nil {
 			return nil, err
 		}
-		addGroup(groupRepo, buildORQualifier("repo", qualifiedRepos))
+		addGroup(cli.GroupRepo, buildORQualifier("repo", qualifiedRepos))
 		if len(qualifiedRepos) == 1 && strings.Contains(qualifiedRepos[0], "/") {
 			terms[len(terms)-1].repo = qualifiedRepos[0]
 		}
 	}
 
 	// Draft filter
-	if cli.Draft != nil {
-		if *cli.Draft {
-			addGroup(groupDraft, "draft:true")
+	if opts.Draft != nil {
+		if *opts.Draft {
+			addGroup(cli.GroupDraft, "draft:true")
 		} else {
-			addGroup(groupDraft, "draft:false")
+			addGroup(cli.GroupDraft, "draft:false")
 		}
 	}
 
 	// Comments filter
-	if cli.Comments != "" {
-		add("comments:" + cli.Comments)
+	if opts.Comments != "" {
+		add("comments:" + opts.Comments)
 	}
 
 	// Language filter
-	if cli.Language != "" {
-		add("language:" + cli.Language)
+	if opts.Language != "" {
+		add("language:" + opts.Language)
 	}
 
 	// Explicit filter values
-	add(cli.Filter...)
+	add(opts.Filter...)
 
 	// Approve implicit filter: -review:approved when --approve is used and --review is NOT set
-	if cli.Approve && cli.Review == "" {
+	if opts.Approve && opts.Review == "" {
 		add("-review:approved")
 		clog.Debug().Msg("--approve implied -review:approved filter")
 	}
 
 	// Unsubscribe implicit filters: default to --requested=@me and exclude own PRs.
-	if cli.Unsubscribe {
+	if opts.Unsubscribe {
 		if len(reqVals) == 0 {
 			add("user-review-requested:@me")
 			clog.Debug().Msg("--unsubscribe implied --requested=@me")
 		}
-		addGroup(groupAuthor, "-author:@me")
+		addGroup(cli.GroupAuthor, "-author:@me")
 		clog.Debug().Msg("--unsubscribe implied -author:@me filter")
 	}
 
@@ -365,25 +368,25 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	// mark-draft uses draft:false to find non-draft PRs that can be converted TO draft.
 	// mark-ready uses draft:true to find draft PRs that can be marked as ready for review.
 	// force-merge uses draft:false because draft PRs cannot be merged.
-	if cli.MarkDraft || cli.ForceMerge {
-		addGroup(groupDraft, "draft:false")
-		if cli.MarkDraft {
+	if opts.MarkDraft || opts.ForceMerge {
+		addGroup(cli.GroupDraft, "draft:false")
+		if opts.MarkDraft {
 			clog.Debug().Msg("--mark-draft implied --no-draft filter")
 		} else {
 			clog.Debug().Msg("--force-merge implied --no-draft filter")
 		}
 	}
-	if cli.MarkReady {
-		addGroup(groupDraft, "draft:true")
+	if opts.MarkReady {
+		addGroup(cli.GroupDraft, "draft:true")
 		clog.Debug().Msg("--mark-ready implied --draft filter")
 	}
 
 	// Match (only when there's a query string)
-	query := cli.QueryString()
+	query := opts.QueryString()
 	if query != "" {
 		add(query)
-		if cli.Match != "" {
-			add("in:" + cli.Match)
+		if opts.Match != "" {
+			add("in:" + opts.Match)
 		}
 	}
 
@@ -394,7 +397,7 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	// first, which matters when results are truncated by the limit.
 	sortField := ""
 	order := valueDesc
-	switch cli.SortField() {
+	switch opts.SortField() {
 	case github.SortCreated:
 		sortField = constant.ValueCreated
 	case github.SortUpdated:
@@ -407,7 +410,7 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 		sortField = constant.ValueCreated
 	}
 
-	limit := cli.LimitValue()
+	limit := opts.LimitValue()
 	perPage := min(limit, maxPerPage)
 
 	return &SearchParams{
@@ -477,7 +480,7 @@ func firstOwner(positiveOwners []string) string {
 }
 
 // shouldShowAuthor returns true if the author column should be shown in table mode.
-func shouldShowAuthor(cli *CLI) bool {
+func shouldShowAuthor(cli *cli.CLI) bool {
 	if len(cli.Team.Values) > 0 {
 		return true
 	}
@@ -898,7 +901,7 @@ func githubRepoPullsURL(repo, query string) string {
 }
 
 // buildDryRunOutput returns the search query string for dry-run display.
-func (p *prl) buildDryRunOutput(params *SearchParams, cli *CLI) string {
+func (p *prl) buildDryRunOutput(params *SearchParams, opts *cli.CLI) string {
 	var parts []string
 	parts = append(parts, p.theme.Bold.Render("query:")+" "+params.Query)
 	if params.Sort != "" {
@@ -906,19 +909,19 @@ func (p *prl) buildDryRunOutput(params *SearchParams, cli *CLI) string {
 		parts = append(parts, p.theme.Bold.Render("order:")+" "+params.Order)
 	}
 	parts = append(parts, fmt.Sprintf("%s %d", p.theme.Bold.Render("limit:"), params.TotalLimit))
-	if cli.Drift != "" {
-		if op, threshold, err := parseDrift(cli.Drift); err == nil {
+	if opts.Drift != "" {
+		if op, threshold, err := cli.ParseDrift(opts.Drift); err == nil {
 			parts = append(parts, p.theme.Bold.Render("drift:")+" "+formatDrift(op, threshold))
 		}
 	}
-	if cli.Send {
-		parts = append(parts, p.theme.Bold.Render("slack:")+" "+formatSlackDryRun(cli))
+	if opts.Send {
+		parts = append(parts, p.theme.Bold.Render("slack:")+" "+formatSlackDryRun(opts))
 	}
 	return strings.Join(parts, constant.Newline)
 }
 
 // formatSlackDryRun returns a human-readable summary of where --send will route.
-func formatSlackDryRun(cli *CLI) string {
+func formatSlackDryRun(cli *cli.CLI) string {
 	if cli.SendTo != "" {
 		return cli.SendTo + " (--send-to override)"
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/gechr/clog"
 	cfx "github.com/gechr/clog/fx"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
@@ -73,12 +74,12 @@ func NewActionRunner(rest *api.RESTClient, gql *api.GraphQLClient) *ActionRunner
 }
 
 // Execute runs PR actions (approve, close, merge, etc.) on the given PRs.
-func (a *ActionRunner) Execute(cli *CLI, prs []github.PullRequest) error {
+func (a *ActionRunner) Execute(cli *cli.CLI, prs []github.PullRequest) error {
 	if len(prs) == 0 {
 		return nil
 	}
 
-	if err := cli.validateApprovalUpdate(); err != nil {
+	if err := cli.ValidateApprovalUpdate(); err != nil {
 		return err
 	}
 
@@ -238,7 +239,7 @@ func (a *ActionRunner) forceMergeAll(prs []github.PullRequest, revisions []*diff
 }
 
 func (a *ActionRunner) executeForPR(
-	cli *CLI,
+	cli *cli.CLI,
 	pr github.PullRequest,
 	revision *diffComparison,
 ) error {
@@ -380,7 +381,7 @@ func (a *ActionRunner) executeApproval(
 }
 
 func (a *ActionRunner) unsubscribeAll(
-	cli *CLI,
+	cli *cli.CLI,
 	owner, repo string,
 	pr github.PullRequest,
 ) []string {

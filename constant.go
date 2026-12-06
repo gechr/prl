@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/cli"
+	"github.com/gechr/prl/internal/constant"
 	xansi "github.com/gechr/x/ansi"
 )
 
@@ -19,30 +21,11 @@ const valueEllipsis = "…"
 // Filter/state string values.
 const (
 	valueAdded   = "added"
-	valueCopilot = "copilot"
 	valueDeleted = "deleted"
 	valueDesc    = "desc"
-	valueDraft   = "draft"
 	valueHide    = "hide"
-	valueLabel   = "label"
 	valueRemoved = "removed"
 	valueRenamed = "renamed"
-
-	// Time-unit tokens parsed in query relative-date expressions.
-	unitYear    = "year"
-	unitYears   = "years"
-	unitMonth   = "month"
-	unitMonths  = "months"
-	unitWeek    = "week"
-	unitWeeks   = "weeks"
-	unitDay     = "day"
-	unitDays    = "days"
-	unitHour    = "hour"
-	unitHours   = "hours"
-	unitMinute  = "minute"
-	unitMinutes = "minutes"
-	unitSecond  = "second"
-	unitSeconds = "seconds"
 
 	// JSON/GraphQL field names exchanged with the GitHub API.
 	keyAfter = "after"
@@ -74,28 +57,13 @@ const (
 const (
 	maxConcurrency = 10
 	maxPerPage     = 100
-	// maxGroupResults caps how many PRs a --group breakdown fetches when
-	// no explicit --limit is given. GitHub's search API returns at most 1000
-	// results, so paging beyond this is pointless.
-	maxGroupResults = 1000
-	maxTitleLen     = 100
-	daysPerWeek     = 7
+	maxTitleLen    = 100
 )
 
 // Layout: terminal width thresholds and column width estimates.
 const (
 	compactTimeThreshold = 120 // use compact time format below this terminal width
 	columnGap            = 2   // spaces between columns (matches internal/table defaultColumnPadding)
-)
-
-// Duration multipliers in seconds.
-const (
-	secsPerMinute = int64(time.Minute / time.Second)
-	secsPerHour   = int64(time.Hour / time.Second)
-	secsPerDay    = int64(24 * time.Hour / time.Second)
-	secsPerWeek   = int64(daysPerWeek) * secsPerDay
-	secsPerMonth  = int64(30) * secsPerDay
-	secsPerYear   = int64(365) * secsPerDay
 )
 
 // Action result strings.
@@ -256,14 +224,14 @@ const (
 	tuiHelpAutomerge    = "automerge"
 	tuiHelpClose        = "close"
 	tuiHelpComment      = "comment"
-	tuiHelpCopilot      = valueCopilot
+	tuiHelpCopilot      = cli.ValueCopilot
 	tuiHelpCopy         = "copy"
 	tuiHelpDiff         = "diff"
 	tuiHelpDismiss      = "dismiss"
 	tuiHelpExpand       = "expand"
 	tuiHelpFilter       = "filter"
 	tuiHelpHelp         = "help"
-	tuiHelpMarkDraft    = valueDraft
+	tuiHelpMarkDraft    = constant.ValueDraft
 	tuiHelpMarkReady    = "ready"
 	tuiHelpMerge        = "merge"
 	tuiHelpNext         = "next"

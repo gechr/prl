@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
@@ -17,7 +18,7 @@ func TestCommandSharesClientsWithActions(t *testing.T) {
 	require.NoError(t, err)
 	gql, err := clients.GraphQL()
 	require.NoError(t, err)
-	actions, err := actionRunnerFor(clients, &CLI{Approve: true})
+	actions, err := actionRunnerFor(clients, &cli.CLI{Approve: true})
 	require.NoError(t, err)
 	require.Same(t, clients.REST, actions.rest)
 	require.Same(t, gql, actions.gql)
@@ -31,12 +32,12 @@ func TestCommandSharesClientsWithActions(t *testing.T) {
 func TestActionRunnerGraphQLOnlyWhenNeeded(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		cli     CLI
+		cli     cli.CLI
 		wantGQL bool
 	}{
-		{name: "close", cli: CLI{Close: true}},
+		{name: "close", cli: cli.CLI{Close: true}},
 		// Deleting a branch first checks for other PRs that use it over GraphQL.
-		{name: "close and delete branch", cli: CLI{Close: true, DeleteBranch: true}, wantGQL: true},
+		{name: "close and delete branch", cli: cli.CLI{Close: true, DeleteBranch: true}, wantGQL: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clients := &github.Clients{GraphQL: func() (*api.GraphQLClient, error) {

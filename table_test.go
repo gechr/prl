@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -518,7 +519,7 @@ func TestRender_AuthorColumn(t *testing.T) {
 
 func TestRender_AuthorColumnPreservesColorAcrossRenderers(t *testing.T) {
 	p := New()
-	cli := &CLI{Columns: CSVFlag{Values: []string{"author"}}}
+	cli := &cli.CLI{Columns: cli.CSVFlag{Values: []string{"author"}}}
 
 	firstModels := testModelsFrom([]github.PullRequest{{
 		Number:     1,
@@ -701,7 +702,7 @@ func TestDeriveMergeReason_ChangesRequested(t *testing.T) {
 func TestRenderMergeStatus_Draft(t *testing.T) {
 	for _, ms := range []github.MergeStatus{github.MergeStatusReady, github.MergeStatusBlocked} {
 		draft := github.PullRequest{State: constant.ValueOpen, MergeStatus: ms, IsDraft: true}
-		require.Equal(t, valueDraft, testPRL.renderMergeStatus(draft))
+		require.Equal(t, constant.ValueDraft, testPRL.renderMergeStatus(draft))
 	}
 
 	ready := github.PullRequest{
@@ -813,7 +814,7 @@ func TestNormalizeColumns(t *testing.T) {
 }
 
 func TestNewTableRenderer_Columns(t *testing.T) {
-	cli := &CLI{Columns: CSVFlag{Values: []string{"ref", "title", "author"}}}
+	cli := &cli.CLI{Columns: cli.CSVFlag{Values: []string{"ref", "title", "author"}}}
 	r := testPRL.newTableRenderer(cli, true, 0)
 
 	// Verify by rendering and checking the header columns.
@@ -824,7 +825,7 @@ func TestNewTableRenderer_Columns(t *testing.T) {
 }
 
 func TestNewTableRenderer_IndexColumn(t *testing.T) {
-	cli := &CLI{Columns: CSVFlag{Values: []string{"index", "ref"}}}
+	cli := &cli.CLI{Columns: cli.CSVFlag{Values: []string{"index", "ref"}}}
 	r := testPRL.newTableRenderer(cli, true, 0)
 
 	// Index should show for >1 result.
@@ -837,7 +838,7 @@ func TestNewTableRenderer_IndexColumn(t *testing.T) {
 }
 
 func TestNewTableRenderer_IndexDisabledInInteractive(t *testing.T) {
-	cli := &CLI{Columns: CSVFlag{Values: []string{"index", "ref"}}, Approve: true}
+	cli := &cli.CLI{Columns: cli.CSVFlag{Values: []string{"index", "ref"}}, Approve: true}
 	r := testPRL.newTableRenderer(cli, true, 0)
 
 	// In interactive mode, index should not be shown.
@@ -849,9 +850,9 @@ func TestNewTableRenderer_IndexDisabledInInteractive(t *testing.T) {
 }
 
 func TestNewTableRenderer_OwnerFilter(t *testing.T) {
-	cli := &CLI{
-		Owner:   CSVFlag{Values: []string{"myorg"}},
-		Columns: CSVFlag{Values: []string{"ref"}},
+	cli := &cli.CLI{
+		Owner:   cli.CSVFlag{Values: []string{"myorg"}},
+		Columns: cli.CSVFlag{Values: []string{"ref"}},
 	}
 	r := testPRL.newTableRenderer(cli, true, 0)
 
@@ -865,9 +866,9 @@ func TestNewTableRenderer_OwnerFilter(t *testing.T) {
 }
 
 func TestNewTableRenderer_OwnerFilter_Multiple(t *testing.T) {
-	cli := &CLI{
-		Owner:   CSVFlag{Values: []string{"owner1", "owner2"}},
-		Columns: CSVFlag{Values: []string{"ref"}},
+	cli := &cli.CLI{
+		Owner:   cli.CSVFlag{Values: []string{"owner1", "owner2"}},
+		Columns: cli.CSVFlag{Values: []string{"ref"}},
 	}
 	r := testPRL.newTableRenderer(cli, true, 0)
 
@@ -879,7 +880,7 @@ func TestNewTableRenderer_OwnerFilter_Multiple(t *testing.T) {
 }
 
 func TestNewTableRenderer_Reverse(t *testing.T) {
-	cli := &CLI{Reverse: true, Columns: CSVFlag{Values: []string{"ref"}}}
+	cli := &cli.CLI{Reverse: true, Columns: cli.CSVFlag{Values: []string{"ref"}}}
 	r := testPRL.newTableRenderer(cli, true, 0)
 
 	// --reverse -> oldest at top (clib reverse=false).
@@ -940,17 +941,17 @@ func TestColumnNames_MatchDefs(t *testing.T) {
 
 func TestResolveColumns_ConfigDefaultBeatsAuthorInjection(t *testing.T) {
 	// --team would otherwise add the author column; a configured list wins.
-	cli := &CLI{Team: CSVFlag{Values: []string{"ops"}}}
-	cli.Normalize(
+	opts := &cli.CLI{Team: cli.CSVFlag{Values: []string{"ops"}}}
+	opts.Normalize(
 		&config.Config{
 			Default: config.Defaults{Columns: []string{constant.ColTitle, constant.ColRef}},
 		},
 	)
-	require.Equal(t, []string{constant.ColTitle, constant.ColRef}, resolveColumns(cli))
+	require.Equal(t, []string{constant.ColTitle, constant.ColRef}, resolveColumns(opts))
 
-	flagged := &CLI{
-		Team:    CSVFlag{Values: []string{"ops"}},
-		Columns: CSVFlag{Values: []string{constant.ColNumber}},
+	flagged := &cli.CLI{
+		Team:    cli.CSVFlag{Values: []string{"ops"}},
+		Columns: cli.CSVFlag{Values: []string{constant.ColNumber}},
 	}
 	flagged.Normalize(
 		&config.Config{
@@ -971,8 +972,8 @@ func TestCompactTimestampsKeepBothDatesAtExactFit(t *testing.T) {
 	)
 }
 
-func testCLI() *CLI {
-	cli := &CLI{}
+func testCLI() *cli.CLI {
+	cli := &cli.CLI{}
 	cli.Normalize(&config.Config{
 		Default: config.Defaults{
 			Limit:  constant.DefaultLimit,
@@ -1158,7 +1159,7 @@ func TestComputeLayout_WideDoesNotHide(t *testing.T) {
 func TestRender_VeryNarrow_HidesColumns(t *testing.T) {
 	// At a very narrow width, the rendered table should have fewer header columns.
 	models := testModels("owner")[:1]
-	cli := &CLI{}
+	cli := &cli.CLI{}
 	cli.Normalize(&config.Config{
 		Default: config.Defaults{
 			Limit:  constant.DefaultLimit,

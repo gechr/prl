@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -190,12 +191,12 @@ func (m *tuiModel) saveSession() {
 		TimeCutoff:     m.sessionTimeCutoff(),
 		FilterDefaults: m.cfg.TUI.Filters,
 		Explicit: sessionExplicitFilters{
-			State:    m.cli.stateExplicit,
-			Draft:    m.cli.draftExplicit,
-			Bots:     m.cli.noBotExplicit,
-			Archived: m.cli.archivedExplicit,
-			CI:       m.cli.ciExplicit,
-			Review:   m.cli.reviewExplicit,
+			State:    m.cli.StateExplicit,
+			Draft:    m.cli.DraftExplicit,
+			Bots:     m.cli.NoBotExplicit,
+			Archived: m.cli.ArchivedExplicit,
+			CI:       m.cli.CIExplicit,
+			Review:   m.cli.ReviewExplicit,
 		},
 		ContentSlot:    slot,
 		Login:          m.login,
@@ -219,7 +220,7 @@ func (m *tuiModel) saveSession() {
 		Filters: config.TUIFiltersConfig{
 			State: m.cli.State, Draft: m.cli.Draft, Bots: new(m.cli.NoBot),
 			Archived: new(m.cli.Archived), CI: m.cli.CI, Review: m.cli.Review,
-			Preset: m.cli.preset, Time: m.cli.timePreset,
+			Preset: m.cli.Preset, Time: m.cli.TimePreset,
 		},
 	}
 	switch m.view {
@@ -283,7 +284,7 @@ func (m *tuiModel) saveSession() {
 // Freeze relative time filters at the last displayed membership. Using the
 // newest excluded timestamp keeps the checkpoint stable between expirations.
 func (m tuiModel) sessionTimeCutoff() *time.Time {
-	if m.resumeTimeCutoff != nil || m.cli.timePreset == "" {
+	if m.resumeTimeCutoff != nil || m.cli.TimePreset == "" {
 		return m.resumeTimeCutoff
 	}
 	df := m.displayFilter()
@@ -300,7 +301,7 @@ func (m tuiModel) sessionTimeCutoff() *time.Time {
 	return &boundary
 }
 
-func (s sessionPosition) applySettings(cli *CLI, cfg *config.Config) {
+func (s sessionPosition) applySettings(cli *cli.CLI, cfg *config.Config) {
 	// Resume replays the original arguments. Named sessions ignore these CLI-only filters.
 	if refs, _ := github.ParseRefs(cli.Query); len(refs) > 0 {
 		clearNamedPRPostFilters(cli)
@@ -309,11 +310,11 @@ func (s sessionPosition) applySettings(cli *CLI, cfg *config.Config) {
 	cli.State, cli.Draft, cli.CI, cli.Review = f.State, f.Draft, f.CI, f.Review
 	cli.NoBot = f.Bots != nil && *f.Bots
 	cli.Archived = f.Archived != nil && *f.Archived
-	cli.preset, cli.timePreset = f.Preset, f.Time
+	cli.Preset, cli.TimePreset = f.Preset, f.Time
 	cfg.TUI.Filters, cfg.TUI.Sort = s.FilterDefaults, s.Sort
-	cli.stateExplicit, cli.draftExplicit = s.Explicit.State, s.Explicit.Draft
-	cli.noBotExplicit, cli.archivedExplicit = s.Explicit.Bots, s.Explicit.Archived
-	cli.ciExplicit, cli.reviewExplicit = s.Explicit.CI, s.Explicit.Review
+	cli.StateExplicit, cli.DraftExplicit = s.Explicit.State, s.Explicit.Draft
+	cli.NoBotExplicit, cli.ArchivedExplicit = s.Explicit.Bots, s.Explicit.Archived
+	cli.CIExplicit, cli.ReviewExplicit = s.Explicit.CI, s.Explicit.Review
 	cfg.TUI.AutoRefresh.Enabled, cfg.TUI.Stacks.Enabled = s.AutoRefresh, s.Stacks
 	cfg.TUI.FoldedStacks = s.FoldedStacks
 }

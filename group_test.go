@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gechr/prl/internal/author"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xansi "github.com/gechr/x/ansi"
@@ -51,25 +52,25 @@ func groupTestPRs() []github.PullRequest {
 func TestParseGroupKey(t *testing.T) {
 	tests := []struct {
 		input string
-		want  groupKey
+		want  cli.GroupKey
 		ok    bool
 	}{
-		{"author", groupAuthor, true},
-		{"a", groupAuthor, true},
-		{"Repo", groupRepo, true},
-		{"repository", groupRepo, true},
-		{"owner", groupOwner, true},
-		{"org", groupOwner, true},
-		{"STATE", groupState, true},
-		{"draft", groupDraft, true},
-		{"labels", groupLabel, true},
-		{"  author  ", groupAuthor, true},
+		{"author", cli.GroupAuthor, true},
+		{"a", cli.GroupAuthor, true},
+		{"Repo", cli.GroupRepo, true},
+		{"repository", cli.GroupRepo, true},
+		{"owner", cli.GroupOwner, true},
+		{"org", cli.GroupOwner, true},
+		{"STATE", cli.GroupState, true},
+		{"draft", cli.GroupDraft, true},
+		{"labels", cli.GroupLabel, true},
+		{"  author  ", cli.GroupAuthor, true},
 		{"nonsense", 0, false},
 		{"", 0, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			got, ok := parseGroupKey(tt.input)
+			got, ok := cli.ParseGroupKey(tt.input)
 			require.Equal(t, tt.ok, ok)
 			if tt.ok {
 				require.Equal(t, tt.want, got)
@@ -79,7 +80,7 @@ func TestParseGroupKey(t *testing.T) {
 }
 
 func TestBuildGroupNodes_CountsAndOrder(t *testing.T) {
-	nodes := buildGroupNodes(groupTestPRs(), []groupKey{groupAuthor}, false)
+	nodes := buildGroupNodes(groupTestPRs(), []cli.GroupKey{cli.GroupAuthor}, false)
 
 	require.Equal(t, []groupNode{
 		{Value: "alice", Count: 2},
@@ -88,7 +89,7 @@ func TestBuildGroupNodes_CountsAndOrder(t *testing.T) {
 }
 
 func TestBuildGroupNodes_Nested(t *testing.T) {
-	nodes := buildGroupNodes(groupTestPRs(), []groupKey{groupRepo, groupAuthor}, false)
+	nodes := buildGroupNodes(groupTestPRs(), []cli.GroupKey{cli.GroupRepo, cli.GroupAuthor}, false)
 
 	require.Equal(t, []groupNode{
 		{
@@ -108,7 +109,7 @@ func TestBuildGroupNodes_Nested(t *testing.T) {
 }
 
 func TestBuildGroupNodes_StripsCommonOwner(t *testing.T) {
-	nodes := buildGroupNodes(groupTestPRs(), []groupKey{groupRepo}, true)
+	nodes := buildGroupNodes(groupTestPRs(), []cli.GroupKey{cli.GroupRepo}, true)
 
 	require.Equal(t, []groupNode{
 		{Value: "api", Count: 2},
@@ -117,7 +118,7 @@ func TestBuildGroupNodes_StripsCommonOwner(t *testing.T) {
 }
 
 func TestBuildGroupNodes_LabelFansOut(t *testing.T) {
-	nodes := buildGroupNodes(groupTestPRs(), []groupKey{groupLabel}, false)
+	nodes := buildGroupNodes(groupTestPRs(), []cli.GroupKey{cli.GroupLabel}, false)
 
 	require.Equal(t, []groupNode{
 		{Value: "bug", Count: 2},
@@ -132,7 +133,7 @@ func TestBuildGroupNodes_StateTieBreaksByLifecycle(t *testing.T) {
 		{State: constant.ValueOpen},
 		{State: constant.ValueMerged},
 	}
-	nodes := buildGroupNodes(prs, []groupKey{groupState}, false)
+	nodes := buildGroupNodes(prs, []cli.GroupKey{cli.GroupState}, false)
 
 	require.Equal(t, []groupNode{
 		{Value: constant.ValueMerged, Count: 1},
@@ -142,11 +143,11 @@ func TestBuildGroupNodes_StateTieBreaksByLifecycle(t *testing.T) {
 }
 
 func TestBuildGroupNodes_DraftAndTie(t *testing.T) {
-	nodes := buildGroupNodes(groupTestPRs(), []groupKey{groupDraft}, false)
+	nodes := buildGroupNodes(groupTestPRs(), []cli.GroupKey{cli.GroupDraft}, false)
 
 	require.Equal(t, []groupNode{
 		{Value: constant.ValueReady, Count: 2},
-		{Value: valueDraft, Count: 1},
+		{Value: constant.ValueDraft, Count: 1},
 	}, nodes)
 }
 
@@ -171,14 +172,14 @@ func TestShouldStripGroupRepoOwner(t *testing.T) {
 
 func TestGroupValues_MissingAuthorAndOwner(t *testing.T) {
 	pr := github.PullRequest{}
-	require.Equal(t, []string{groupNoneValue}, groupValues(pr, groupAuthor, false))
-	require.Equal(t, []string{groupNoneValue}, groupValues(pr, groupOwner, false))
+	require.Equal(t, []string{groupNoneValue}, groupValues(pr, cli.GroupAuthor, false))
+	require.Equal(t, []string{groupNoneValue}, groupValues(pr, cli.GroupOwner, false))
 
 	owned := github.PullRequest{
 		Repository: github.Repository{Name: "api", NameWithOwner: "acme/api"},
 	}
-	require.Equal(t, []string{"acme"}, groupValues(owned, groupOwner, false))
-	require.Equal(t, []string{"api"}, groupValues(owned, groupRepo, true))
+	require.Equal(t, []string{"acme"}, groupValues(owned, cli.GroupOwner, false))
+	require.Equal(t, []string{"api"}, groupValues(owned, cli.GroupRepo, true))
 }
 
 func TestGroupSearchQualifier(t *testing.T) {
@@ -187,22 +188,22 @@ func TestGroupSearchQualifier(t *testing.T) {
 	}
 	tests := []struct {
 		name  string
-		key   groupKey
+		key   cli.GroupKey
 		value string
 		prs   []github.PullRequest
 		want  string
 	}{
-		{"author", groupAuthor, "alice", nil, "author:alice"},
-		{"missing author", groupAuthor, groupNoneValue, nil, ""},
-		{"short repo", groupRepo, "api", []github.PullRequest{repoPR}, "repo:acme/api"},
-		{"owner", groupOwner, "acme", nil, "user:acme"},
-		{"merged", groupState, constant.ValueMerged, nil, "is:merged"},
-		{"open", groupState, constant.ValueOpen, nil, "state:open"},
-		{"closed", groupState, constant.ValueClosed, nil, "state:closed is:unmerged"},
-		{"draft", groupDraft, valueDraft, nil, "draft:true"},
-		{"ready", groupDraft, constant.ValueReady, nil, "draft:false"},
-		{"label", groupLabel, "help wanted", nil, `label:"help wanted"`},
-		{"missing label", groupLabel, groupNoneValue, nil, "no:label"},
+		{"author", cli.GroupAuthor, "alice", nil, "author:alice"},
+		{"missing author", cli.GroupAuthor, groupNoneValue, nil, ""},
+		{"short repo", cli.GroupRepo, "api", []github.PullRequest{repoPR}, "repo:acme/api"},
+		{"owner", cli.GroupOwner, "acme", nil, "user:acme"},
+		{"merged", cli.GroupState, constant.ValueMerged, nil, "is:merged"},
+		{"open", cli.GroupState, constant.ValueOpen, nil, "state:open"},
+		{"closed", cli.GroupState, constant.ValueClosed, nil, "state:closed is:unmerged"},
+		{"draft", cli.GroupDraft, constant.ValueDraft, nil, "draft:true"},
+		{"ready", cli.GroupDraft, constant.ValueReady, nil, "draft:false"},
+		{"label", cli.GroupLabel, "help wanted", nil, `label:"help wanted"`},
+		{"missing label", cli.GroupLabel, groupNoneValue, nil, "no:label"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -215,17 +216,17 @@ func TestGroupSearchQuery_ReplacesBroadAuthorScope(t *testing.T) {
 	params := groupTestSearchParams(
 		searchQueryTerm{query: "is:pr"},
 		searchQueryTerm{query: "archived:false"},
-		searchQueryTerm{query: "user:acme", key: groupOwner, grouped: true},
+		searchQueryTerm{query: "user:acme", key: cli.GroupOwner, grouped: true},
 		searchQueryTerm{query: "created:>=2026-01-01"},
 		searchQueryTerm{
 			query:   "(author:alice OR author:bob OR author:carol)",
-			key:     groupAuthor,
+			key:     cli.GroupAuthor,
 			grouped: true,
 		},
 	)
 
 	repoPath := []groupSearchFilter{{
-		key:   groupRepo,
+		key:   cli.GroupRepo,
 		query: "repo:acme/api",
 	}}
 	require.Equal(
@@ -237,7 +238,7 @@ func TestGroupSearchQuery_ReplacesBroadAuthorScope(t *testing.T) {
 
 	authorPath := slices.Clone(repoPath)
 	authorPath = append(authorPath, groupSearchFilter{
-		key:   groupAuthor,
+		key:   cli.GroupAuthor,
 		query: "author:alice",
 	})
 	require.Equal(
@@ -256,7 +257,7 @@ func TestBuildGroupNodesWithLinks_AccumulatesAncestorFilters(t *testing.T) {
 	baseQuery := params.Query
 	prs := groupTestPRs()
 	nodes := buildGroupNodesWithLinks(
-		prs, []groupKey{groupRepo, groupAuthor, groupState}, true, params,
+		prs, []cli.GroupKey{cli.GroupRepo, cli.GroupAuthor, cli.GroupState}, true, params,
 	)
 
 	api := nodes[0]
@@ -291,7 +292,7 @@ func TestBuildGroupNodesWithLinks_AccumulatesAncestorFilters(t *testing.T) {
 	)
 
 	nodes = buildGroupNodesWithLinks(
-		prs, []groupKey{groupRepo, groupState, groupAuthor}, true, params,
+		prs, []cli.GroupKey{cli.GroupRepo, cli.GroupState, cli.GroupAuthor}, true, params,
 	)
 	api = nodes[0]
 	merged := api.Children[0]
@@ -319,7 +320,7 @@ func TestGroupNodeLabel_HyperlinksNestedSearch(t *testing.T) {
 	)
 	nodes := buildGroupNodesWithLinks(
 		groupTestPRs(),
-		[]groupKey{groupRepo, groupAuthor, groupState},
+		[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor, cli.GroupState},
 		true,
 		params,
 	)
@@ -340,7 +341,7 @@ func TestGroupNodeLabel_HyperlinksNestedSearch(t *testing.T) {
 		groupNodeLabel(
 			merged,
 			2,
-			[]groupKey{groupRepo, groupAuthor, groupState},
+			[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor, cli.GroupState},
 			true,
 			nil,
 		),
@@ -351,7 +352,7 @@ func TestGroupNodeLabel_HyperlinksNestedSearch(t *testing.T) {
 		groupNodeLabel(
 			merged,
 			2,
-			[]groupKey{groupRepo, groupAuthor, groupState},
+			[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor, cli.GroupState},
 			false,
 			nil,
 		),
@@ -373,17 +374,23 @@ func TestGroupNodeLabel_TopLevelHeaderDoesNotConsumeEntityColor(t *testing.T) {
 		return colorRed
 	}
 
-	groupNodeLabel(header, 0, []groupKey{groupRepo, groupAuthor}, true, assign)
+	groupNodeLabel(header, 0, []cli.GroupKey{cli.GroupRepo, cli.GroupAuthor}, true, assign)
 	require.Empty(t, assigned)
 
-	groupNodeLabel(header.Children[0], 1, []groupKey{groupRepo, groupAuthor}, true, assign)
+	groupNodeLabel(
+		header.Children[0],
+		1,
+		[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor},
+		true,
+		assign,
+	)
 	require.Equal(t, []string{"alice"}, assigned)
 }
 
 func TestRenderGroup_Text(t *testing.T) {
 	out, err := renderGroup(
 		groupTestPRs(),
-		[]groupKey{groupAuthor},
+		[]cli.GroupKey{cli.GroupAuthor},
 		false,
 		false,
 		nil,
@@ -410,7 +417,7 @@ func TestRenderGroup_ResolvesAuthorNames(t *testing.T) {
 	}
 	out, err := renderGroup(
 		groupTestPRs(),
-		[]groupKey{groupRepo, groupAuthor},
+		[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor},
 		false,
 		false,
 		nil,
@@ -438,7 +445,7 @@ func TestRenderGroup_JSONResolvesAuthorNames(t *testing.T) {
 	}
 	out, err := renderGroup(
 		groupTestPRs(),
-		[]groupKey{groupAuthor},
+		[]cli.GroupKey{cli.GroupAuthor},
 		true,
 		false,
 		nil,
@@ -562,7 +569,17 @@ func TestRenderGroup_GridFillsWidth(t *testing.T) {
 		}
 	}
 	out, err := renderGroup(
-		prs, []groupKey{groupAuthor}, false, false, nil, 80, 0, nil, nil, true, xansi.WcWidth,
+		prs,
+		[]cli.GroupKey{cli.GroupAuthor},
+		false,
+		false,
+		nil,
+		80,
+		0,
+		nil,
+		nil,
+		true,
+		xansi.WcWidth,
 	)
 	require.NoError(t, err)
 
@@ -583,7 +600,17 @@ func TestRenderGroup_FitsHeightStacks(t *testing.T) {
 		}
 	}
 	out, err := renderGroup(
-		prs, []groupKey{groupAuthor}, false, false, nil, 80, 40, nil, nil, true, xansi.WcWidth,
+		prs,
+		[]cli.GroupKey{cli.GroupAuthor},
+		false,
+		false,
+		nil,
+		80,
+		40,
+		nil,
+		nil,
+		true,
+		xansi.WcWidth,
 	)
 	require.NoError(t, err)
 
@@ -606,7 +633,17 @@ func TestRenderGroup_NoWidthStacks(t *testing.T) {
 		}
 	}
 	out, err := renderGroup(
-		prs, []groupKey{groupAuthor}, false, false, nil, 0, 0, nil, nil, true, xansi.WcWidth,
+		prs,
+		[]cli.GroupKey{cli.GroupAuthor},
+		false,
+		false,
+		nil,
+		0,
+		0,
+		nil,
+		nil,
+		true,
+		xansi.WcWidth,
 	)
 	require.NoError(t, err)
 
@@ -620,7 +657,7 @@ func TestRenderGroup_NoWidthStacks(t *testing.T) {
 func TestRenderGroup_TextNested(t *testing.T) {
 	out, err := renderGroup(
 		groupTestPRs(),
-		[]groupKey{groupRepo, groupAuthor},
+		[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor},
 		false,
 		false,
 		nil,
@@ -647,7 +684,7 @@ func TestRenderGroup_NestedGrid(t *testing.T) {
 	// instead of one long stack.
 	out, err := renderGroup(
 		groupTestPRs(),
-		[]groupKey{groupRepo, groupAuthor},
+		[]cli.GroupKey{cli.GroupRepo, cli.GroupAuthor},
 		false,
 		false,
 		nil,
@@ -669,7 +706,7 @@ func TestRenderGroup_NestedGrid(t *testing.T) {
 func TestRenderGroup_JSON(t *testing.T) {
 	out, err := renderGroup(
 		groupTestPRs(),
-		[]groupKey{groupState},
+		[]cli.GroupKey{cli.GroupState},
 		true,
 		false,
 		nil,
@@ -697,7 +734,17 @@ func TestRenderGroup_JSON(t *testing.T) {
 
 func TestRenderGroup_Empty(t *testing.T) {
 	out, err := renderGroup(
-		nil, []groupKey{groupAuthor}, false, false, nil, 0, 0, nil, nil, true, xansi.WcWidth,
+		nil,
+		[]cli.GroupKey{cli.GroupAuthor},
+		false,
+		false,
+		nil,
+		0,
+		0,
+		nil,
+		nil,
+		true,
+		xansi.WcWidth,
 	)
 	require.NoError(t, err)
 

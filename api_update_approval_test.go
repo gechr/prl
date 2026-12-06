@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
@@ -86,7 +87,7 @@ func TestApproveUpdatePinsBranchRequest(t *testing.T) {
 				}
 			})
 			err := actions.Execute(
-				&CLI{Approve: !tc.updateOnly, Update: true},
+				&cli.CLI{Approve: !tc.updateOnly, Update: true},
 				[]github.PullRequest{pr},
 			)
 			if tc.wantError {
@@ -101,7 +102,7 @@ func TestApproveUpdatePinsBranchRequest(t *testing.T) {
 
 func TestApproveUpdateRequiresSeparateMerge(t *testing.T) {
 	const message = "run --update first, then review the updated head before using --approve with --merge or --force-merge"
-	for _, cli := range []CLI{
+	for _, cli := range []cli.CLI{
 		{Approve: true, Update: true, Merge: new(true)},
 		{Approve: true, Update: true, ForceMerge: true},
 	} {
@@ -115,7 +116,7 @@ func TestApproveUpdateRequiresSeparateMerge(t *testing.T) {
 			message,
 		)
 	}
-	for _, cli := range []CLI{
+	for _, cli := range []cli.CLI{
 		{Update: true, Approve: true},
 		{Update: true, Approve: true, Merge: new(false)},
 		{Update: true, Merge: new(true)},

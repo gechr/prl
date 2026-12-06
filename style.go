@@ -367,7 +367,7 @@ func (p *prl) renderMergeStatus(pr github.PullRequest) string {
 		return constant.ValueUnknown
 	}
 	if pr.IsDraft {
-		return valueDraft
+		return constant.ValueDraft
 	}
 	switch pr.MergeStatus {
 	case github.MergeStatusReady:

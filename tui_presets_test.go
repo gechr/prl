@@ -15,6 +15,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -45,7 +46,7 @@ func TestPresetMenuClickSelectsAndPersists(t *testing.T) {
 	failing.Title, other.Title = "Failing build", "Passing build"
 	failing.MergeStatus = github.MergeStatusCIFailed
 	m := listTUIModel(failing, other)
-	m.cli.preset = "Needs your review"
+	m.cli.Preset = "Needs your review"
 	m.filterInput.Focus()
 	h := newTUIHarness(t, m)
 	tag := h.Locate(reel.Contains("Needs your review ▾"))
@@ -85,7 +86,7 @@ func TestPresetMenuDismissesWithoutChangingSelection(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
 	first.MergeStatus, second.MergeStatus = github.MergeStatusCIFailed, github.MergeStatusCIFailed
 	m := listTUIModel(first, second)
-	m.cli.preset = "Blocked"
+	m.cli.Preset = "Blocked"
 	h := newTUIHarness(t, m)
 	tag := h.Locate(reel.Contains("Blocked ▾"))
 	tag.LeftClick().Wait("✓ Blocked").LeftClick(0, 2).WaitNot("✓ Blocked").Assert("❯ 1")
@@ -97,7 +98,7 @@ func TestPresetMouseFollowsDisplayedOption(t *testing.T) {
 		t.Run(fmt.Sprintf("hover=%t", move), func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			m := listTUIModel(approvalTestPR(1))
-			m.cli.Author = &CSVFlag{Values: []string{"viewer"}}
+			m.cli.Author = &cli.CSVFlag{Values: []string{"viewer"}}
 			m.login = ""
 			m.cfg.TUI.Presets.Filters = []config.TUIPresetConfig{
 				{Name: "Conditional", Filter: "draft", When: config.PresetNotSelf},
@@ -121,7 +122,7 @@ func TestPresetMouseFollowsDisplayedOption(t *testing.T) {
 					tea.MouseClickMsg{X: target.X, Y: target.Y, Button: tea.MouseLeft},
 				)
 			}
-			require.Equal(t, "Target", m.cli.preset)
+			require.Equal(t, "Target", m.cli.Preset)
 		})
 	}
 }
@@ -133,8 +134,8 @@ func TestPresetMenuRespectsConfiguredAvailability(t *testing.T) {
 		{Name: "Other authors", Filter: "!mine", When: config.PresetNotSelf},
 		{Name: available, Filter: "ci:pending"},
 	}
-	m.cli.Author = &CSVFlag{Values: []string{constant.ValueAtMe}}
-	m.cli.preset, m.width = "Other authors", 16
+	m.cli.Author = &cli.CSVFlag{Values: []string{constant.ValueAtMe}}
+	m.cli.Preset, m.width = "Other authors", 16
 	h := newTUIHarness(t, m)
 	h.Locate(reel.Contains("All PRs ▾")).LeftClick()
 	assertPresetRows(t, h, []string{"✓ All PRs", available})
@@ -151,7 +152,7 @@ func TestPresetMenuScrollsInShortTerminal(t *testing.T) {
 		m.cfg.TUI.Presets.Filters = append(m.cfg.TUI.Presets.Filters,
 			config.TUIPresetConfig{Name: fmt.Sprintf("Filter %02d", i), Filter: "draft"})
 	}
-	m.height, m.cli.preset = 10, "Filter 00"
+	m.height, m.cli.Preset = 10, "Filter 00"
 	h := newTUIHarness(t, m)
 	h.Locate(reel.Contains("Filter 00 ▾")).LeftClick().Wait("✓ Filter 00").AssertNot("Filter 19")
 	menuRow := regexp.MustCompile(`│ +((?:✓ )?Filter [0-9]{2}|All PRs) +│`)
@@ -243,7 +244,7 @@ func TestPresetControlsHoverAndCaretClicks(t *testing.T) {
 
 func TestPresetMenuUnknownTimePresetChecksAllTime(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1))
-	m.cli.timePreset = "Removed"
+	m.cli.TimePreset = "Removed"
 	h := newTUIHarness(t, m)
 	h.Locate(reel.Contains("All Time ▾")).LeftClick()
 	assertPresetRows(
@@ -282,7 +283,7 @@ func TestPresetHitsFollowWideLabels(t *testing.T) {
 			m.p = m.p.withGraphemeWidth()
 		}
 		m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{{Name: name, MaxAge: "1h"}}
-		m.cli.timePreset = name
+		m.cli.TimePreset = name
 		method := m.reviewWidthMethod()
 		for _, width := range []int{80, 13, 10} {
 			m.width = width
@@ -321,9 +322,9 @@ func TestPresetMenusCenterOverTheirControls(t *testing.T) {
 		m := approvalTestModel("", approvalTestPR(1))
 		m.cfg = &config.Config{}
 		if timeFilter {
-			m.cli.timePreset = "10 minutes"
+			m.cli.TimePreset = "10 minutes"
 		} else {
-			m.cli.preset = "Needs your review"
+			m.cli.Preset = "Needs your review"
 		}
 		m.openFilterPresetMenu(timeFilter)
 		testListSeparator(&m)
@@ -381,7 +382,7 @@ func TestPresetMenuCenteringClampsToTerminal(t *testing.T) {
 	// A long time control places its menu against the left edge.
 	name := strings.Repeat("t", 61)
 	m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{{Name: name, MaxAge: "1h"}}
-	m.cli.timePreset = name
+	m.cli.TimePreset = name
 	m.openFilterPresetMenu(true)
 	testListSeparator(&m)
 	left, right := testControlBounds(m, presetMenuID)
@@ -391,7 +392,7 @@ func TestPresetMenuCenteringClampsToTerminal(t *testing.T) {
 	m.cfg.TUI.Presets.Filters = []config.TUIPresetConfig{
 		{Name: strings.Repeat("p", 30), Filter: "ci:pending"},
 	}
-	m.cli.timePreset = ""
+	m.cli.TimePreset = ""
 	m.openPresetMenu()
 	testListSeparator(&m)
 	_, right = testControlBounds(m, presetMenuID)
@@ -471,7 +472,7 @@ func TestFilterTagsHoverAndClickOpenOptions(t *testing.T) {
 	testListSeparator(&m)
 	start, end := testControlBounds(m, filterTagsID)
 	require.Equal(t, start, end)
-	m.cli.State, m.cli.stateExplicit = constant.ValueClosed, true
+	m.cli.State, m.cli.StateExplicit = constant.ValueClosed, true
 	h := newTUIHarness(t, m)
 	tag := h.Locate(reel.Contains("state:closed"))
 	base := cellStyle(h, tag)

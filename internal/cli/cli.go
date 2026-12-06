@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"fmt"
@@ -15,6 +15,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/plugin"
+	"github.com/gechr/prl/internal/vcs"
 	xfilepath "github.com/gechr/x/filepath"
 	xslices "github.com/gechr/x/slices"
 )
@@ -22,13 +23,13 @@ import (
 // CSVFlag is a comma-separated value flag backed by clib.
 type CSVFlag = clib.CSVFlag
 
-// formatCSV joins string values with commas.
-func formatCSV(values []string) string {
+// FormatCSV joins string values with commas.
+func FormatCSV(values []string) string {
 	return strings.Join(values, ",")
 }
 
 var userAliases = map[string]string{
-	valueCopilot: constant.CopilotReviewer,
+	ValueCopilot: constant.CopilotReviewer,
 	"me":         constant.ValueAtMe,
 }
 
@@ -130,23 +131,22 @@ type CLI struct {
 	Verbose bool           `help:"Enable verbose logging"                     clib:"terse='Verbose',group='Miscellaneous/1'"                                                                                                     short:"v"`
 	Version bool           `help:"Print version"                              clib:"terse='Version',group='Miscellaneous/2'"                                                                                                     short:"V"`
 
-	archivedExplicit bool `kong:"-"`
-	ciExplicit       bool `kong:"-"`
+	ArchivedExplicit bool `kong:"-"`
+	CIExplicit       bool `kong:"-"`
 	columnsExplicit  bool `kong:"-"`
-	draftExplicit    bool `kong:"-"`
-	limitExplicit    bool `kong:"-"`
-	noBotExplicit    bool `kong:"-"`
+	DraftExplicit    bool `kong:"-"`
+	LimitExplicit    bool `kong:"-"`
+	NoBotExplicit    bool `kong:"-"`
 	outputExplicit   bool `kong:"-"`
-	reviewExplicit   bool `kong:"-"`
+	ReviewExplicit   bool `kong:"-"`
 	sortExplicit     bool `kong:"-"`
-	stateExplicit    bool `kong:"-"`
+	StateExplicit    bool `kong:"-"`
 
 	// Names of the active status and time presets (tui.presets).
-	preset     string `kong:"-"`
-	timePreset string `kong:"-"`
+	Preset     string `kong:"-"`
+	TimePreset string `kong:"-"`
 
-	prl *prl           `kong:"-"`
-	cfg *config.Config `kong:"-"`
+	Config *config.Config `kong:"-"`
 }
 
 // ConductorFlags implements [conductor.FlagSource].
@@ -154,8 +154,8 @@ func (c *CLI) ConductorFlags() conductor.Flags {
 	return conductor.Flags{Verbose: c.Verbose, Color: c.Color}
 }
 
-// tuiFlag names the interactive browser mode requested on the command line.
-func (c *CLI) tuiFlag() string {
+// TUIMode names the interactive browser mode requested on the command line.
+func (c *CLI) TUIMode() string {
 	if c.Diff {
 		return "--diff"
 	}
@@ -165,11 +165,11 @@ func (c *CLI) tuiFlag() string {
 	return ""
 }
 
-func (c *CLI) diffOnly() bool {
+func (c *CLI) DiffOnly() bool {
 	return c != nil && c.Diff && !c.Interactive
 }
 
-func (c *CLI) validateApprovalUpdate() error {
+func (c *CLI) ValidateApprovalUpdate() error {
 	if c.Update && c.Approve && (c.ForceMerge || (c.Merge != nil && *c.Merge)) {
 		return fmt.Errorf(
 			"run --update first, then review the updated head before using --approve with --merge or --force-merge",
@@ -189,7 +189,7 @@ func (c *CLI) Validate() error {
 		var owner, repo string
 		var err error
 		if xfilepath.LooksLikePath(value) {
-			owner, repo, err = gitRemoteOwnerRepo(value)
+			owner, repo, err = vcs.RemoteOwnerRepo(value)
 		} else if ref, ok := forge.ParseURL(value); ok {
 			if ref.Host != forge.HostGitHub {
 				return fmt.Errorf("--repo URL must refer to a GitHub repository")
@@ -211,14 +211,14 @@ func (c *CLI) Validate() error {
 		if !xfilepath.LooksLikePath(v) {
 			continue
 		}
-		owner, _, err := gitRemoteOwnerRepo(v)
+		owner, _, err := vcs.RemoteOwnerRepo(v)
 		if err != nil {
 			return err
 		}
 		c.Owner.Values[i] = owner
 	}
 
-	if err := c.validateApprovalUpdate(); err != nil {
+	if err := c.ValidateApprovalUpdate(); err != nil {
 		return err
 	}
 	if c.Close && c.Approve {
@@ -284,7 +284,7 @@ func (c *CLI) Validate() error {
 	if sending && c.Web {
 		return fmt.Errorf("--send and --web are mutually exclusive")
 	}
-	mode := c.tuiFlag()
+	mode := c.TUIMode()
 	if mode != "" && c.HasAction() {
 		return fmt.Errorf("%s cannot be combined with action flags", mode)
 	}
@@ -375,7 +375,7 @@ func (c *CLI) Validate() error {
 
 	// Validate drift
 	if c.Drift != "" {
-		if _, _, err := parseDrift(c.Drift); err != nil {
+		if _, _, err := ParseDrift(c.Drift); err != nil {
 			return fmt.Errorf("invalid --drift value: %w", err)
 		}
 	}
@@ -489,13 +489,13 @@ func (c *CLI) Normalize(cfg *config.Config) {
 	if len(c.Owner.Values) == 0 && len(cfg.Default.Owners) > 0 {
 		c.Owner.Values = cfg.Default.Owners
 	}
-	c.limitExplicit = c.Limit != nil
+	c.LimitExplicit = c.Limit != nil
 	if c.Limit == nil {
 		// A --group breakdown defaults to the full result set (bounded by
 		// GitHub's 1000-result cap), not the small table default, so the counts
 		// aren't silently truncated. An explicit --limit still wins.
 		if c.GroupActive() {
-			limit := maxGroupResults
+			limit := constant.MaxGroupResults
 			c.Limit = &limit
 		} else {
 			c.Limit = &cfg.Default.Limit
@@ -509,11 +509,11 @@ func (c *CLI) Normalize(cfg *config.Config) {
 		c.Sort = &cfg.Default.Sort
 	}
 	// --closed-by / --merged-by imply state and sort-by-updated
-	if len(c.ClosedBy.Values) > 0 && !c.stateExplicit {
+	if len(c.ClosedBy.Values) > 0 && !c.StateExplicit {
 		c.State = constant.ValueClosed
 		clog.Debug().Msgf("--closed-by implied --state=%s", constant.ValueClosed)
 	}
-	if len(c.MergedBy.Values) > 0 && !c.stateExplicit {
+	if len(c.MergedBy.Values) > 0 && !c.StateExplicit {
 		c.State = constant.ValueMerged
 		clog.Debug().Msgf("--merged-by implied --state=%s", constant.ValueMerged)
 	}
@@ -574,7 +574,7 @@ func (c *CLI) Normalize(cfg *config.Config) {
 	c.columnsExplicit = len(c.Columns.Values) > 0
 	if c.columnsExplicit {
 		if !c.outputExplicit {
-			c.setOutput(constant.ValueTable)
+			c.SetOutput(constant.ValueTable)
 		}
 	} else if len(cfg.Default.Columns) > 0 {
 		c.Columns.Values = slices.Clone(cfg.Default.Columns)
@@ -582,7 +582,7 @@ func (c *CLI) Normalize(cfg *config.Config) {
 
 	// Team alias resolution
 	for i, t := range c.Team.Values {
-		if positive, negative := splitNegated([]string{t}); len(negative) > 0 {
+		if positive, negative := SplitNegated([]string{t}); len(negative) > 0 {
 			c.Team.Values[i] = "!" + cfg.ResolveTeamAlias(negative[0])
 		} else {
 			c.Team.Values[i] = cfg.ResolveTeamAlias(positive[0])
@@ -616,8 +616,8 @@ func (c *CLI) IsInteractive() bool {
 		c.Send
 }
 
-// setOutput sets the output format string.
-func (c *CLI) setOutput(s string) {
+// SetOutput sets the output format string.
+func (c *CLI) SetOutput(s string) {
 	c.Output = &s
 }
 
@@ -676,7 +676,7 @@ func (c *CLI) LimitValue() int {
 		if c.GroupActive() {
 			// A breakdown should reflect the full result set by default, not the
 			// small table default. Bounded by GitHub's 1000-result search cap.
-			return maxGroupResults
+			return constant.MaxGroupResults
 		}
 		return constant.DefaultLimit
 	}
@@ -689,10 +689,10 @@ func (c *CLI) GroupActive() bool {
 }
 
 // GroupKeys returns the parsed --group fields in the order given.
-func (c *CLI) GroupKeys() ([]groupKey, error) {
-	keys := make([]groupKey, 0, len(c.Group.Values))
+func (c *CLI) GroupKeys() ([]GroupKey, error) {
+	keys := make([]GroupKey, 0, len(c.Group.Values))
 	for _, v := range c.Group.Values {
-		k, ok := parseGroupKey(v)
+		k, ok := ParseGroupKey(v)
 		if !ok {
 			return nil, fmt.Errorf(
 				"invalid --group value %q (valid: author, repo, owner, state, draft, label)",
@@ -732,18 +732,18 @@ func quoteIfNeeded(s string) string {
 // ApplyOutputOverrides adjusts output mode based on action flags.
 func (c *CLI) ApplyOutputOverrides() {
 	if c.Open {
-		c.setOutput(constant.ValueURL)
+		c.SetOutput(constant.ValueURL)
 	}
 	if c.HasAction() || c.Clone {
 		if c.IsInteractive() {
-			c.setOutput(constant.ValueTable)
+			c.SetOutput(constant.ValueTable)
 		} else {
-			c.setOutput(constant.ValueURL)
+			c.SetOutput(constant.ValueURL)
 		}
 	}
 	// --columns defaults to table output (re-check after overrides)
 	if c.columnsExplicit && !c.outputExplicit {
-		c.setOutput(constant.ValueTable)
+		c.SetOutput(constant.ValueTable)
 	}
 
 	// --send-to implies --send
@@ -756,14 +756,18 @@ func (c *CLI) ApplyOutputOverrides() {
 	// --send: table for interactive selection; url for non-interactive (--yes)
 	if c.Send {
 		if c.IsInteractive() {
-			c.setOutput(constant.ValueTable)
+			c.SetOutput(constant.ValueTable)
 		} else {
-			c.setOutput(constant.ValueURL)
+			c.SetOutput(constant.ValueURL)
 		}
 		// --send implies --no-draft unless draft was explicitly set
-		if !c.draftExplicit {
+		if !c.DraftExplicit {
 			c.Draft = new(false)
 			clog.Debug().Msg("--send implied --no-draft")
 		}
 	}
 }
+
+const (
+	ValueCopilot = "copilot"
+)

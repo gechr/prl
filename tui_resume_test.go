@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	cansi "github.com/charmbracelet/x/ansi"
 	"github.com/gechr/prl/internal/author"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -82,7 +83,7 @@ func TestResumeCachedBrowser(t *testing.T) {
 			saved := loadSession(root, id)
 			require.NotNil(t, saved)
 			require.Equal(t, m.lastRefreshAt, saved.LastRefresh)
-			cached, at := initialTUISnapshot(&CLI{Diff: true}, nil, saved)
+			cached, at := initialTUISnapshot(&cli.CLI{Diff: true}, nil, saved)
 			require.Equal(t, saved.LastRefresh, at)
 			restored := resumeTestModel(cached)
 			saved.applySettings(restored.cli, restored.cfg)
@@ -150,7 +151,7 @@ func TestResumeKeepsTimeFilteredRowsUntilRefresh(t *testing.T) {
 	older := approvalTestPR(2)
 	older.UpdatedAt = pr.UpdatedAt.Add(-24 * time.Hour)
 	m := resumeTestModel([]github.PullRequest{pr, older})
-	m.cli.timePreset = "10 minutes"
+	m.cli.TimePreset = "10 minutes"
 	cutoff := m.sessionTimeCutoff()
 	require.Equal(t, []int{m.resolveIndex(github.MakePRKey(pr), -1)}, m.visibleIndices())
 
@@ -159,7 +160,7 @@ func TestResumeKeepsTimeFilteredRowsUntilRefresh(t *testing.T) {
 	pr.UpdatedAt = pr.UpdatedAt.Add(age)
 	older.UpdatedAt = older.UpdatedAt.Add(age)
 	m = resumeTestModel([]github.PullRequest{pr, older})
-	m.cli.timePreset = "10 minutes"
+	m.cli.TimePreset = "10 minutes"
 	require.Empty(t, m.visibleIndices())
 	saved := savedSession{TimeCutoff: new(cutoff.Add(age))}
 	saved.restore(&m)

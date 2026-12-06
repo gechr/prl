@@ -30,6 +30,7 @@ import (
 	"github.com/gechr/primer/table"
 	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/author"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
@@ -609,7 +610,7 @@ type tuiModel struct {
 
 	// Retained for re-rendering the table on resize and background refresh.
 	p             *prl
-	cli           *CLI
+	cli           *cli.CLI
 	cfg           *config.Config
 	tty           bool
 	resolver      *author.Resolver
@@ -625,11 +626,11 @@ func (m tuiModel) isCurrentUserPR(pr github.PullRequest) bool {
 	return m.login != "" && strings.EqualFold(pr.Author.Login, m.login)
 }
 
-func cloneCSVFlag(src CSVFlag) CSVFlag {
-	return CSVFlag{Values: append([]string(nil), src.Values...)}
+func cloneCSVFlag(src cli.CSVFlag) cli.CSVFlag {
+	return cli.CSVFlag{Values: append([]string(nil), src.Values...)}
 }
 
-func cloneCSVFlagPtr(src *CSVFlag) *CSVFlag {
+func cloneCSVFlagPtr(src *cli.CSVFlag) *cli.CSVFlag {
 	if src == nil {
 		return nil
 	}
@@ -645,7 +646,7 @@ func cloneSearchParams(src *SearchParams) *SearchParams {
 	return &cloned
 }
 
-func cloneCLI(src *CLI) *CLI {
+func cloneCLI(src *cli.CLI) *cli.CLI {
 	if src == nil {
 		return nil
 	}
@@ -687,7 +688,7 @@ func cloneCLI(src *CLI) *CLI {
 }
 
 type refreshSnapshot struct {
-	cli      *CLI
+	cli      *cli.CLI
 	cfg      *config.Config
 	p        *prl
 	tty      bool
@@ -1016,7 +1017,7 @@ func (m *tuiModel) exitDetailView() tea.Cmd {
 }
 
 func (m *tuiModel) exitDiffView() tea.Cmd {
-	if m.cli.diffOnly() {
+	if m.cli.DiffOnly() {
 		m.clearDiffLoading()
 		if m.actionsInFlight > 0 {
 			m.quitAfterActions = true
@@ -1709,7 +1710,7 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 	if idx < 0 {
 		return m, flashCmd // PR no longer in list (removed by refresh)
 	}
-	if m.cli.diffOnly() && (msg.err != nil || hint != nil || kept != nil) {
+	if m.cli.DiffOnly() && (msg.err != nil || hint != nil || kept != nil) {
 		return m, flashCmd
 	}
 	// A completed action may belong to a PR the user has already navigated away from.
@@ -3147,7 +3148,7 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 		return nil
 	}
 	dismiss := key.Hint{Key: tuiKeybindDiff, Desc: tuiHelpDismiss}
-	if m.cli.diffOnly() {
+	if m.cli.DiffOnly() {
 		dismiss = key.Hint{Key: tuiKeybindQuit, Desc: tuiHelpQuit}
 	}
 	if m.inline != nil {
@@ -3538,7 +3539,7 @@ func defaultSortAsc(column string) bool {
 // Resumed sessions restore their own list and queue. New diff queues need live
 // membership because their navigation order is fixed when they open.
 func initialTUISnapshot(
-	cli *CLI,
+	cli *cli.CLI,
 	params *SearchParams,
 	saved *savedSession,
 ) ([]github.PullRequest, time.Time) {
@@ -3559,7 +3560,7 @@ func initialTUISnapshot(
 func runTui(
 	p *prl,
 	clients *github.Clients,
-	cli *CLI,
+	cli *cli.CLI,
 	cfg *config.Config,
 	tty bool,
 	terminalEnv []string,
@@ -3728,8 +3729,8 @@ func runTui(
 		}
 	}
 	// Restoring a session takes precedence, including a deliberate return to the list.
-	startDiff := cli.Diff && (saved == nil || saved.View == tuiViewDiff || cli.diffOnly())
-	if startDiff && model.view == tuiViewList && !model.startInDiff() && cli.diffOnly() {
+	startDiff := cli.Diff && (saved == nil || saved.View == tuiViewDiff || cli.DiffOnly())
+	if startDiff && model.view == tuiViewList && !model.startInDiff() && cli.DiffOnly() {
 		fmt.Fprintln(os.Stderr, "No pull requests found")
 		return nil
 	}

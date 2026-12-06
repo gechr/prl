@@ -27,6 +27,7 @@ import (
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
 	"github.com/gechr/prl/internal/author"
+	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -229,7 +230,7 @@ func TestTuiTableRendererSuppressesIndexColumn(t *testing.T) {
 	models := testModels("owner")
 	m := tuiModel{
 		p:     testPRL,
-		cli:   &CLI{Author: &CSVFlag{}},
+		cli:   &cli.CLI{Author: &cli.CSVFlag{}},
 		width: 120,
 	}
 
@@ -1625,8 +1626,8 @@ func TestUpdateOptionsOverlaySpaceCyclesAndWraps(t *testing.T) {
 
 func TestOptionsOverlayClosesWithExplicitFlags(t *testing.T) {
 	m := filterClickTestModel()
-	m.cli.stateExplicit, m.cli.draftExplicit, m.cli.noBotExplicit = true, true, true
-	m.cli.archivedExplicit, m.cli.ciExplicit, m.cli.reviewExplicit = true, true, true
+	m.cli.StateExplicit, m.cli.DraftExplicit, m.cli.NoBotExplicit = true, true, true
+	m.cli.ArchivedExplicit, m.cli.CIExplicit, m.cli.ReviewExplicit = true, true, true
 	m.optionsPicker = m.newFilterPicker()
 	h := newTUIHarness(t, m)
 	for _, exit := range []string{"O", "q"} {
@@ -1636,7 +1637,7 @@ func TestOptionsOverlayClosesWithExplicitFlags(t *testing.T) {
 
 func TestUpdateOptionsOverlayCLIRowsAreEditable(t *testing.T) {
 	m := filterClickTestModel()
-	m.cli.stateExplicit = true
+	m.cli.StateExplicit = true
 	m.optionsPicker = m.newFilterPicker()
 	h := newTUIHarness(t, m)
 	h.Key("l")
@@ -1650,8 +1651,8 @@ func TestApplyFilterOptionsSavesOnlyChangedCLIRows(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", "")
 
 	cli := testCLI()
-	cli.State, cli.stateExplicit = constant.ValueMerged, true
-	cli.Review, cli.reviewExplicit = constant.ReviewFilterApproved, true
+	cli.State, cli.StateExplicit = constant.ValueMerged, true
+	cli.Review, cli.ReviewExplicit = constant.ReviewFilterApproved, true
 	m := tuiModel{
 		showOptions: true,
 		cli:         cli,
@@ -1672,7 +1673,7 @@ func TestApplyFilterOptionsSavesOnlyChangedCLIRows(t *testing.T) {
 
 func TestRenderOptionsOverlayCLIRowMatchesOtherRows(t *testing.T) {
 	m := filterClickTestModel()
-	m.cli.State, m.cli.stateExplicit = constant.ValueMerged, true
+	m.cli.State, m.cli.StateExplicit = constant.ValueMerged, true
 	m.optionsPicker = m.newFilterPicker()
 	m.optionsPicker.Cursor = int(filterRowDraft)
 	h := newTUIHarness(t, m)
@@ -1753,7 +1754,7 @@ func TestActiveFilterTagsNoBotsFromTestCLI(t *testing.T) {
 }
 
 func TestActiveFilterTagsEmptyWhenAllDefaults(t *testing.T) {
-	cli := &CLI{State: constant.ValueOpen}
+	cli := &cli.CLI{State: constant.ValueOpen}
 	m := tuiModel{cli: cli}
 
 	tags := m.activeFilterTags()
@@ -1797,7 +1798,7 @@ func TestActiveFilterTagsNilCLI(t *testing.T) {
 
 func TestListViewportAccountsForFilterIndicator(t *testing.T) {
 	// CLI with no active filter tags → no indicator line.
-	cliClean := &CLI{State: constant.ValueOpen}
+	cliClean := &cli.CLI{State: constant.ValueOpen}
 	m := tuiModel{
 		height:      20,
 		width:       80,
@@ -1971,7 +1972,7 @@ func TestBrowseNamedPRsAcrossStates(t *testing.T) {
 }
 
 func TestApplyTUIFilterDefaultsSetsNonExplicitFields(t *testing.T) {
-	cli := &CLI{}
+	cli := &cli.CLI{}
 	cli.Normalize(&config.Config{
 		Default: config.Defaults{
 			Limit:  constant.DefaultLimit,
@@ -1999,10 +2000,10 @@ func TestApplyTUIFilterDefaultsSetsNonExplicitFields(t *testing.T) {
 }
 
 func TestApplyTUIFilterDefaultsSkipsExplicitFields(t *testing.T) {
-	cli := &CLI{
+	cli := &cli.CLI{
 		State: "closed",
 	}
-	cli.stateExplicit = true
+	cli.StateExplicit = true
 	cli.Normalize(&config.Config{
 		Default: config.Defaults{
 			Limit:  constant.DefaultLimit,
@@ -2028,7 +2029,7 @@ func TestApplyTUIFilterDefaultsSkipsExplicitFields(t *testing.T) {
 }
 
 func TestApplyTUIFilterDefaultsIgnoresLegacyDraftTrue(t *testing.T) {
-	cli := &CLI{}
+	cli := &cli.CLI{}
 	cli.Normalize(&config.Config{
 		Default: config.Defaults{
 			Limit:  constant.DefaultLimit,
@@ -2177,7 +2178,7 @@ func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T)
 		},
 	}
 
-	cli := &CLI{}
+	cli := &cli.CLI{}
 	cli.Normalize(cfg)
 	cli.State = constant.ValueClosed
 	cli.NoBot = false
@@ -2270,7 +2271,7 @@ func TestApplyFilterOptionsKeepsUnrepresentedCIExpression(t *testing.T) {
 		Sort:   constant.ValueName,
 		Match:  "title",
 	}}
-	cli := &CLI{}
+	cli := &cli.CLI{}
 	cli.Normalize(cfg)
 	cli.CI = "pending,!success"
 	m := tuiModel{showOptions: true, cli: cli, cfg: cfg, styles: newTuiStyles()}
