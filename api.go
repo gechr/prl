@@ -17,6 +17,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
 	cfx "github.com/gechr/clog/fx"
+	"github.com/gechr/prl/internal/app"
 )
 
 var errReviewChanged = errors.New("the pull request changed, review its current revision")
@@ -163,7 +164,7 @@ func (a *ActionRunner) diffRESTClient() (*api.RESTClient, error) {
 	return a.diffClient, a.diffClientErr
 }
 
-// forceMergeAll logs each failure and returns errFatal if any PR failed.
+// forceMergeAll logs each failure and returns app.ErrFatal if any PR failed.
 func (a *ActionRunner) forceMergeAll(prs []PullRequest, revisions []*diffComparison) error {
 	if len(prs) == 0 {
 		return nil
@@ -225,7 +226,7 @@ func (a *ActionRunner) forceMergeAll(prs []PullRequest, revisions []*diffCompari
 	}
 
 	if len(failed) > 0 {
-		return errFatal
+		return app.ErrFatal
 	}
 	clog.Success().
 		Int("count", len(prs)).

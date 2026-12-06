@@ -7,6 +7,7 @@ import (
 	"github.com/alecthomas/kong"
 	clib "github.com/gechr/clib/cli/kong"
 	"github.com/gechr/clib/help"
+	"github.com/gechr/prl/internal/app"
 )
 
 // helpPrinter returns a Kong HelpPrinter that renders colored help output.
@@ -44,7 +45,7 @@ func buildExamplesSection() help.Section {
 			help.Examples{
 				{
 					Comment: "List your open PRs",
-					Command: programName,
+					Command: app.Name,
 				},
 				{
 					Comment: "List all your PRs (open + closed + merged)",

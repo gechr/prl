@@ -11,6 +11,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/app"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	"github.com/gofrs/flock"
@@ -100,7 +101,7 @@ func sessionRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, programName, "sessions", "v1", hashString(githubToken())), nil
+	return filepath.Join(dir, app.Name, "sessions", "v1", hashString(githubToken())), nil
 }
 
 func newTUISession(root string, args []string, previous string) *tuiSession {

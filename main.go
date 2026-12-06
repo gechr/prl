@@ -23,20 +23,15 @@ import (
 	"github.com/gechr/conductor"
 	cli "github.com/gechr/conductor/cli/kong"
 	"github.com/gechr/primer/pick"
+	"github.com/gechr/prl/internal/app"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 	"github.com/gechr/x/terminal"
 )
 
-// Sentinel errors for controlled exits.
-var (
-	errOK    = errors.New("ok")    // caller handled it; exit 0
-	errFatal = errors.New("fatal") // caller already logged; exit 1
-)
-
 func main() {
-	app := conductor.New(conductor.App{
-		Name:        programName,
+	application := conductor.New(conductor.App{
+		Name:        app.Name,
 		Description: "Search, filter, display, and act on GitHub pull requests",
 		Module:      "github.com/gechr/prl",
 		HelpShort:   "Short help",
@@ -58,7 +53,7 @@ func main() {
 	useIcons(iconsFor(resolveIconMode(mode)))
 
 	root := CLI{cfg: cfg}
-	prog, err := cli.New(app, &root,
+	prog, err := cli.New(application, &root,
 		// prl renders its own config-aware help, overriding conductor's
 		// default help wiring.
 		cli.WithKongOptions(kong.Help(func(options kong.HelpOptions, ctx *kong.Context) error {
@@ -83,7 +78,7 @@ func main() {
 	}
 	code := prog.Run(os.Args[1:])
 	if code != 0 {
-		reportProgramStatus(clog.ProgramStateError, "")
+		app.ReportStatus(clog.ProgramStateError, "")
 	}
 	os.Exit(code)
 }
@@ -92,9 +87,9 @@ func main() {
 // prints and exits directly, preserving the pre-conductor output.
 func exitCode(err error) int {
 	switch {
-	case errors.Is(err, errOK), errors.Is(err, errCanceled):
+	case errors.Is(err, app.ErrOK), errors.Is(err, app.ErrCanceled):
 		return 0
-	case errors.Is(err, errFatal):
+	case errors.Is(err, app.ErrFatal):
 		return 1
 	default:
 		clog.Fatal().Err(withGitHubErrorDetail(err)).Send()
@@ -112,27 +107,27 @@ func configureClog() {
 // Run implements the kong entry point: conductor dispatches here after
 // completion preflight, parsing, standard-flag application and the passive
 // update check.
-func (c *CLI) Run(app *conductor.Runtime) error {
+func (c *CLI) Run(rt *conductor.Runtime) error {
 	c.prl = newPRL(c.Theme)
 	if c.Version {
-		return c.run(app)
+		return c.run(rt)
 	}
-	reportProgramStatus(clog.ProgramStateWorking, "")
-	err := c.run(app)
-	state := completedProgramState(err)
-	reportProgramStatus(state, "")
+	app.ReportStatus(clog.ProgramStateWorking, "")
+	err := c.run(rt)
+	state := app.CompletedState(err)
+	app.ReportStatus(state, "")
 	if state == clog.ProgramStateIdle {
-		return errCanceled
+		return app.ErrCanceled
 	}
 	return err
 }
 
-func (c *CLI) run(app *conductor.Runtime) error {
+func (c *CLI) run(rt *conductor.Runtime) error {
 	prl, cfg, cli := c.prl, c.cfg, c
 
 	if cli.Version {
-		app.PrintVersion(false)
-		return errOK
+		rt.PrintVersion(false)
+		return app.ErrOK
 	}
 
 	// Init mode: write default config and exit
@@ -238,7 +233,7 @@ func (c *CLI) run(app *conductor.Runtime) error {
 	}
 
 	// Watch mode and the TUI handle interrupts themselves.
-	stopInterrupt := idleOnInterrupt()
+	stopInterrupt := app.IdleOnInterrupt()
 	defer stopInterrupt()
 
 	var output string
@@ -459,7 +454,7 @@ func runWatch(
 		return r.err
 	}
 	if !cachedOK && r.output == "" && cli.ExitZero {
-		return errFatal
+		return app.ErrFatal
 	}
 
 	fmt.Print(xansi.EnterAltScreen + xansi.HideCursor)
@@ -530,15 +525,15 @@ func runWatch(
 		fetch(nil, nil)
 	}
 
-	lastStatus := watchProgramStatus(fetching, validating, refreshFailed)
-	reportProgramStatus(lastStatus, "")
+	lastStatus := app.WatchStatus(fetching, validating, refreshFailed)
+	app.ReportStatus(lastStatus, "")
 	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 
 	for {
 		select {
 		case <-sig:
-			reportProgramStatus(clog.ProgramStateIdle, "")
+			app.ReportStatus(clog.ProgramStateIdle, "")
 			return nil
 		case <-ticker.C:
 		}
@@ -558,7 +553,7 @@ func runWatch(
 				lastOutput = r.output
 				lastPRs = r.prs
 			case cli.ExitZero && r.events == nil:
-				return errFatal
+				return app.ErrFatal
 			default:
 				lastOutput = noResults
 				lastPRs = nil
@@ -636,9 +631,9 @@ func runWatch(
 				}
 			}
 		}
-		state := watchProgramStatus(fetching, validating, refreshFailed)
+		state := app.WatchStatus(fetching, validating, refreshFailed)
 		if state != lastStatus {
-			reportProgramStatus(state, "")
+			app.ReportStatus(state, "")
 			lastStatus = state
 		}
 	}
@@ -761,7 +756,7 @@ func runOnce(
 	}
 	if len(result.prs) == 0 {
 		if cli.ExitZero && !result.matched {
-			return "", errFatal
+			return "", app.ErrFatal
 		}
 		return "", nil
 	}
@@ -895,13 +890,13 @@ func runOnce(
 func runInteractive(cli *CLI, clients *githubClients, cfg *Config, rows []TableRow) error {
 	selected, err := interactiveSelect(rows, buildActionHeader(cli))
 	if errors.Is(err, pick.ErrCanceled) {
-		return errCanceled
+		return app.ErrCanceled
 	}
 	if err != nil {
 		return err
 	}
 	if len(selected) == 0 {
-		return errCanceled
+		return app.ErrCanceled
 	}
 
 	selectedPRs := make([]PullRequest, len(selected))

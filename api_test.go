@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/app"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1008,7 +1009,7 @@ func TestExecuteForceMergeFailureReturnsError(t *testing.T) {
 		URL:        "https://github.com/example/repo/pull/1",
 		Repository: Repository{NameWithOwner: "example/repo", Name: "repo"},
 	}})
-	require.ErrorIs(t, err, errFatal)
+	require.ErrorIs(t, err, app.ErrFatal)
 }
 
 func TestConcurrentDiffClientInitialization(t *testing.T) {

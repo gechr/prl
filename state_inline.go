@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/diff"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
@@ -85,8 +86,8 @@ func (m *tuiModel) loadInlineState(login string) error {
 		account = hashString(githubToken())
 	}
 	accountDir := hashString(account)
-	m.draftDir = filepath.Join(dir, programName, "drafts", accountDir)
-	m.threadFoldDir = filepath.Join(dir, programName, "thread-folds", accountDir)
+	m.draftDir = filepath.Join(dir, app.Name, "drafts", accountDir)
+	m.threadFoldDir = filepath.Join(dir, app.Name, "thread-folds", accountDir)
 	_, err = os.Stat(m.draftDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil

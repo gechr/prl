@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/app"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	xslices "github.com/gechr/x/slices"
@@ -1005,7 +1006,7 @@ func initConfig() error {
 
 	if ok, _ := xos.Exists(cp); ok {
 		clog.Warn().Path("path", cp).Msg("Config already exists")
-		return errOK
+		return app.ErrOK
 	}
 
 	if err := os.MkdirAll(

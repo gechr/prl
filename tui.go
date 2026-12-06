@@ -28,6 +28,7 @@ import (
 	"github.com/gechr/primer/scrollbar"
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/markdown"
 	"github.com/gechr/prl/internal/timefmt"
@@ -773,7 +774,7 @@ func (m tuiModel) selectedConfirmOptionValue(row int) string {
 }
 
 func (m tuiModel) Init() tea.Cmd {
-	reportProgramStatus(m.programStatus())
+	app.ReportStatus(m.programStatus())
 	cmds := []tea.Cmd{m.updateToastBorder(nil)}
 	if m.screen != nil {
 		cmds = append(cmds, m.screen.root.Init())
@@ -1139,7 +1140,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	state, kind := tm.programStatus()
 	if state != previousState || kind != previousKind {
-		reportProgramStatus(state, kind)
+		app.ReportStatus(state, kind)
 	}
 	tm.saveSession()
 	toastCmd := tm.updateToastAnimations(msg)
@@ -3734,10 +3735,10 @@ func runTui(
 		fmt.Fprintln(os.Stderr, "No pull requests found")
 		return nil
 	}
-	var program *tea.Program
+	var prog *tea.Program
 	sw := scrollwheel.New(resolveWheelTarget, func(msg tea.Msg) {
-		if program != nil {
-			program.Send(msg)
+		if prog != nil {
+			prog.Send(msg)
 		}
 	})
 	defer sw.Stop()
@@ -3754,13 +3755,13 @@ func runTui(
 		model.nativeDiffText = true
 		opts = append(opts, tea.WithOutput(&diffBannerOutput{File: os.Stdout}))
 	}
-	program = tea.NewProgram(model, opts...)
-	final, err := program.Run()
+	prog = tea.NewProgram(model, opts...)
+	final, err := prog.Run()
 	if err != nil {
 		return fmt.Errorf("interactive TUI: %w", err)
 	}
 	if m, ok := final.(tuiModel); ok && m.exitErr != nil {
 		return m.exitErr
 	}
-	return errCanceled
+	return app.ErrCanceled
 }

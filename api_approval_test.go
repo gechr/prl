@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/app"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -269,11 +270,11 @@ func TestApproveForceMergePinsRevisionAcrossChecks(t *testing.T) {
 				case tc.changeDuringCI:
 					require.Equal(t, 1, checks)
 					require.Equal(t, []string{"one", "two"}, reads)
-					require.ErrorIs(t, err, errFatal)
+					require.ErrorIs(t, err, app.ErrFatal)
 				case tc.changeOnRetry:
 					require.Equal(t, 2, checks)
 					require.Equal(t, []string{"one", "one", "two"}, reads)
-					require.ErrorIs(t, err, errFatal)
+					require.ErrorIs(t, err, app.ErrFatal)
 				default:
 					require.Equal(t, 1, checks)
 					require.NoError(t, err)

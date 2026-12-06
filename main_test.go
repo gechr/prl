@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"github.com/gechr/prl/internal/app"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,4 +23,8 @@ func TestShouldDeferInitialWatchEnrichment(t *testing.T) {
 	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{
 		MergedBy: CSVFlag{Values: []string{"alice"}},
 	}, true))
+}
+
+func TestExitCodeCanceled(t *testing.T) {
+	require.Zero(t, exitCode(app.ErrCanceled))
 }

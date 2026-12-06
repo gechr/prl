@@ -8,6 +8,7 @@ import (
 	"github.com/gechr/clog"
 	"github.com/gechr/primer/input"
 	"github.com/gechr/primer/pick"
+	"github.com/gechr/prl/internal/app"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -56,8 +57,8 @@ func interactiveSelect(rows []TableRow, header string) ([]TableRow, error) {
 		}
 	})
 
-	reportProgramStatus(clog.ProgramStateBlocked, clog.ProgramStatusKindQuestion)
-	defer reportProgramStatus(clog.ProgramStateWorking, "")
+	app.ReportStatus(clog.ProgramStateBlocked, clog.ProgramStatusKindQuestion)
+	defer app.ReportStatus(clog.ProgramStateWorking, "")
 	return pick.MultiSelect(header, items, prlHuhTheme{}, maxSelectHeight, true)
 }
 
@@ -69,7 +70,7 @@ func interactiveEdit(actions *ActionRunner, prs []PullRequest) error {
 		entries[i] = input.EditorEntry{Label: pr.Ref(), Title: pr.Title}
 	}
 
-	reportProgramStatus(clog.ProgramStateBlocked, clog.ProgramStatusKindQuestion)
+	app.ReportStatus(clog.ProgramStateBlocked, clog.ProgramStatusKindQuestion)
 	results, submitted, err := input.Run(entries,
 		input.WithEditorStyles(prlEditorStyles()),
 		input.WithBodyFetch(func(index int) (string, error) {
@@ -82,10 +83,10 @@ func interactiveEdit(actions *ActionRunner, prs []PullRequest) error {
 		return err
 	}
 	if !submitted {
-		return errCanceled
+		return app.ErrCanceled
 	}
 
-	reportProgramStatus(clog.ProgramStateWorking, "")
+	app.ReportStatus(clog.ProgramStateWorking, "")
 	for i, result := range results {
 		pr := prs[i]
 		if !result.Changed {
