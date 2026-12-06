@@ -6,8 +6,7 @@ import (
 
 // Sentinel errors for controlled exits.
 var (
-	ErrOK    = errors.New("ok")    // caller handled it; exit 0
-	ErrFatal = errors.New("fatal") // caller already logged; exit 1
+	ErrCanceled = errors.New("canceled") // user canceled; exit 0
+	ErrFatal    = errors.New("fatal")    // caller already logged; exit 1
+	ErrOK       = errors.New("ok")       // caller handled it; exit 0
 )
-
-var ErrCanceled = errors.New("canceled")
