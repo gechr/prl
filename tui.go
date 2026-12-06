@@ -478,6 +478,8 @@ type tuiModel struct {
 	completingToast      toastID
 	detailToast          toastID
 	diffToast            toastID
+	diffOpenCount        int
+	diffOpenErr          error
 	refreshToast         toastID
 	toastBorder          *anim.Sequence
 	actions              *ActionRunner

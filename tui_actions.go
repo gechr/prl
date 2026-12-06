@@ -338,6 +338,23 @@ func setupConfirmPrompt(m *tuiModel, targets []targetPR, action, verb string) {
 	m.confirmPrompt = fmt.Sprintf("%s %d PRs?", verb, len(targets))
 }
 
+// pendingTargetsToast shows one pending toast for a key press, however many
+// targets it acts on. The action's result completes the same toast.
+func (m *tuiModel) pendingTargetsToast(verb string, targets []targetPR) toastID {
+	if len(targets) == 1 {
+		return m.setPendingToast(verb, targets[0].pr.Ref(), targets[0].pr.URL)
+	}
+	return m.setPendingToast(verb, fmt.Sprintf("%d PRs", len(targets)), "")
+}
+
+// approvalVerb names an approval change while it is in progress.
+func approvalVerb(remove bool) string {
+	if remove {
+		return confirmActionVerb[tuiActionUnapprove]
+	}
+	return confirmActionVerb[tuiActionApprove]
+}
+
 func runBatchAction(
 	actions *ActionRunner,
 	targets []targetPR,
@@ -524,7 +541,8 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		cmd := approvalChangeCmd(m.actions, targets, remove, nil)
 		if msg.String() == tuiKeybindApproveNoConfirm {
 			m.beginApprovalTargets(targets, remove, nil)
-			cmd = m.trackAction(cmd)
+			toast := m.pendingTargetsToast(approvalVerb(remove), targets)
+			cmd = m.trackActionWithToast(cmd, toast)
 			return m, cmd, true
 		}
 		m.confirmApprovalChange(targets, remove, cmd, nil)
@@ -536,7 +554,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		m.refreshTerminalSize()
-		cmd := m.openDiffQueue(keys)
+		cmd := m.openDiffQueue(keys, true)
 		return m, tea.Batch(requestWindowSizeCmd(), cmd), true
 
 	case tuiKeybindMerge:
@@ -636,11 +654,12 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			if len(targets) == 0 {
 				return m, nil, true
 			}
-			actionCmd := m.trackAction(batchCmd(m.actions, targets, tuiActionReopened,
+			toast := m.pendingTargetsToast(statusReopening, targets)
+			actionCmd := m.trackActionWithToast(batchCmd(m.actions, targets, tuiActionReopened,
 				func(a *ActionRunner, pr PullRequest) error {
 					owner, repo := prOwnerRepo(pr)
 					return a.reopenPR(owner, repo, pr.Number)
-				}))
+				}), toast)
 			return m, actionCmd, true
 		}
 		targets := m.targetActionablePRs()
@@ -783,10 +802,11 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		prompt := reviewPrompt(prCopy, m.cfg, provider)
 		// No dialog = no yolo opt-in. Provider defaults stand.
 		launch := reviewLaunch{provider: provider, model: model, effort: effort}
-		actionCmd := m.trackAction(func() tea.Msg {
+		toast := m.setPendingToast(statusAIReview, prCopy.Ref(), prCopy.URL)
+		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			err := launchAIReview(prCopy, prompt, m.cfg, launch)
 			return aiReviewMsg{index: idx, key: makePRKey(prCopy), err: err}
-		})
+		}, toast)
 		return m, actionCmd, true
 
 	case tuiKeybindSlack:
@@ -826,12 +846,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			prs[i] = t.pr
 		}
 		count := len(prs)
-		var toast toastID
-		if count == 1 {
-			toast = flashPending(&m, statusSlacking, &prs[0])
-		} else {
-			toast = m.setPendingToast(fmt.Sprintf("Sending %d PRs", count), "", "")
-		}
+		toast := m.pendingTargetsToast(statusSlacking, targets)
 		cfg := m.cfg
 		cli := m.cli
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
@@ -957,9 +972,10 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		actions := m.actions
 		rest := m.rest
+		toast := m.pendingTargetsToast(confirmActionVerb[tuiActionUnassign], targets)
 		if len(targets) == 1 {
 			t := targets[0]
-			actionCmd := m.trackAction(func() tea.Msg {
+			actionCmd := m.trackActionWithToast(func() tea.Msg {
 				login, err := getCurrentLogin(rest)
 				if err != nil {
 					return actionMsg{
@@ -977,12 +993,12 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					action: tuiActionUnsubscribed,
 					err:    err,
 				}
-			})
+			}, toast)
 			return m, actionCmd, true
 		}
 		batch := make([]targetPR, len(targets))
 		copy(batch, targets)
-		actionCmd := m.trackAction(func() tea.Msg {
+		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			login, err := getCurrentLogin(rest)
 			if err != nil {
 				return batchActionMsg{
@@ -997,7 +1013,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					owner, repo := prOwnerRepo(pr)
 					return a.removeReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
 				})
-		})
+		}, toast)
 		return m, actionCmd, true
 
 	case tuiKeybindCopilotReview:
@@ -1329,8 +1345,10 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			remove := isViewerApproved(ctx.pr)
 			revision := m.reviewedRevision()
 			targets := []targetPR{{ctx.idx, ctx.pr}}
-			approve = m.trackAction(
+			toast := m.pendingTargetsToast(approvalVerb(remove), targets)
+			approve = m.trackActionWithToast(
 				approvalChangeCmd(m.actions, targets, remove, revision),
+				toast,
 			)
 			m.beginApprovalTargets(targets, remove, revision)
 		}
@@ -1512,9 +1530,8 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.prForKey(m.detailKey) == nil {
 			return m, nil
 		}
-		m.clearDiffState()
 		m.refreshTerminalSize()
-		return m, tea.Batch(requestWindowSizeCmd(), m.openDiff(m.detailKey, 0))
+		return m, tea.Batch(requestWindowSizeCmd(), m.openDiffQueue([]prKey{m.detailKey}, true))
 	case tuiKeybindApprove, tuiKeybindApproveNoConfirm:
 		ctx, ok := m.actionContextForKey(m.detailKey)
 		if !ok || !m.isApprovable(ctx.pr) {
@@ -1530,7 +1547,8 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		refreshCmd := m.exitDetailView()
 		if msg.String() == tuiKeybindApproveNoConfirm {
 			m.beginApprovalTargets(targets, remove, revision)
-			cmd = m.trackAction(cmd)
+			toast := m.pendingTargetsToast(approvalVerb(remove), targets)
+			cmd = m.trackActionWithToast(cmd, toast)
 			return m, tea.Batch(refreshCmd, cmd)
 		}
 		m.confirmApprovalChange(targets, remove, cmd, revision)

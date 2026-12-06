@@ -611,6 +611,8 @@ func (m tuiModel) prepareAIReviewConfirm(pr PullRequest, idx int) tuiModel {
 	m.confirmOptions = reviewConfirmOptions(m.cfg, provider, model)
 	m.confirmOptionValues = reviewConfirmOptValues(m.cfg, provider, model, effort, reviewYoloNo)
 	m.confirmReviewPR = &prCopy
+	m.confirmSubject = prCopy.Ref()
+	m.confirmURL = prCopy.URL
 	m.confirmInputPlaceholder = "Leave blank to use the default prompt"
 	m.confirmInputValue = reviewPrompt(pr, m.cfg, provider)
 	m.confirmPrompt = "Launch AI review for " + styledRef(&prCopy) + "?"

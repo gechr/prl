@@ -407,20 +407,7 @@ func TestBackgroundApprovalCompletionPreservesNewDiffQueue(t *testing.T) {
 			m.detail.headSHA = "reviewed"
 			m.detail.baseRef = "main"
 			m, cmd := updateModel(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModAlt})
-			require.NotNil(t, cmd)
-			completion := cmd()
-			if batch, ok := completion.(tea.BatchMsg); ok {
-				for _, next := range batch {
-					if msg := next(); msg != nil {
-						if _, ok := msg.(actionDoneMsg); ok {
-							completion = msg
-							break
-						}
-					}
-				}
-			}
-			done, ok := completion.(actionDoneMsg)
-			require.True(t, ok)
+			done := actionDone(t, cmd)
 			require.Equal(t, 1, m.actionsInFlight)
 			result, ok := done.msg.(actionMsg)
 			require.True(t, ok)
@@ -429,7 +416,7 @@ func TestBackgroundApprovalCompletionPreservesNewDiffQueue(t *testing.T) {
 			m.view, m.diffKey = tuiViewDiff, k2
 			m.diffQueue = []prKey{k3}
 
-			m, _ = updateModel(t, m, completion)
+			m, _ = updateModel(t, m, done)
 			require.Zero(t, m.actionsInFlight)
 
 			require.Equal(t, k2, m.diffKey)

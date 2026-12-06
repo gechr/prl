@@ -115,6 +115,76 @@ func TestActionToastFinishesAfterPRLeavesList(t *testing.T) {
 	}
 }
 
+func TestDiffToastGroupsSelectedPRs(t *testing.T) {
+	m := numberedListTestModel(4)
+	keys := make([]prKey, 0, len(m.rows))
+	m.diffInFlight = make(prKeys)
+	for i := range m.rows {
+		key := m.rowKeyAt(i)
+		keys = append(keys, key)
+		m.selected[key] = true
+		m.diffInFlight[key] = true
+	}
+
+	m, _ = pressKey(t, m, tuiKeybindDiff)
+	require.Equal(t, 1, m.toasts.count)
+	require.Equal(t, "Diffing 4 PRs", ansi.Strip(m.toasts.latest().text))
+	id := m.toasts.latest().id
+	opened, _ := updateModel(t, m, diffFetchedMsg{key: keys[0]})
+	require.Equal(t, 1, opened.toasts.count)
+	require.Equal(t, id, opened.toasts.latest().id)
+	require.False(t, opened.toasts.latest().pending)
+	require.Equal(t, "Reviewing 4 PRs", ansi.Strip(opened.toasts.latest().text))
+
+	m, _ = updateModel(t, m, diffFetchedMsg{key: keys[0], err: errors.New("diff unavailable")})
+	require.Equal(t, 1, m.toasts.count)
+	require.Equal(t, id, m.toasts.latest().id)
+	require.Equal(t, keys[1], m.diffAwaitKey)
+	var remaining []PRRowModel
+	for _, item := range m.items {
+		if makePRKey(item.PR) != keys[1] {
+			remaining = append(remaining, item)
+		}
+	}
+	m, _ = updateModel(t, m, refreshResultMsg{items: remaining})
+	m, _ = updateModel(t, m, diffFetchedMsg{key: keys[1], index: -1})
+	require.Equal(t, 1, m.toasts.count)
+	require.Equal(t, id, m.toasts.latest().id)
+	require.Equal(t, keys[2], m.diffAwaitKey)
+	m, _ = updateModel(t, m, diffFetchedMsg{key: keys[2]})
+	require.Equal(t, 1, m.toasts.count)
+	require.Equal(t, id, m.toasts.latest().id)
+	require.False(t, m.toasts.latest().pending)
+	require.Equal(
+		t,
+		"Diff skipped: "+string(keys[0])+": diff unavailable\n"+
+			string(keys[1])+": pull request is no longer in the results",
+		ansi.Strip(m.toasts.latest().text),
+	)
+}
+
+func TestDiffToastsStackAcrossSeparatePRs(t *testing.T) {
+	m := numberedListTestModel(4)
+	m.diffInFlight = make(prKeys)
+	for i := range m.rows {
+		pr := m.rows[i].Item.PR
+		key := makePRKey(pr)
+		m.diffInFlight[key] = true
+		m.cursor = i
+		m, _ = pressKey(t, m, tuiKeybindDiff)
+		require.Equal(t, i+1, m.toasts.count)
+		require.Equal(t, "Diffing "+pr.Ref(), ansi.Strip(m.toasts.latest().text))
+		id := m.toasts.latest().id
+		m, _ = updateModel(t, m, diffFetchedMsg{key: key})
+		require.Equal(t, i+1, m.toasts.count)
+		require.Equal(t, id, m.toasts.latest().id)
+		require.Equal(t, "Opened diff for "+pr.Ref(), ansi.Strip(m.toasts.latest().text))
+		m, _ = pressKey(t, m, tuiKeybindQuit)
+		require.Equal(t, tuiViewList, m.view)
+		require.Equal(t, i+1, m.toasts.count)
+	}
+}
+
 func toastLabels(screen string) []string {
 	var labels []string
 	for line := range strings.SplitSeq(ansi.Strip(screen), nl) {

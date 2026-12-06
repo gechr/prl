@@ -151,18 +151,24 @@ func flashPending(m *tuiModel, verb string, pr *PullRequest) toastID {
 }
 
 func flashResult(m *tuiModel, action, ref, url string, isErr bool) tea.Cmd {
-	var msg string
+	return tuiFlashMessage(m, m.toastResultText(action, ref, url, isErr), isErr)
+}
+
+func (m tuiModel) toastResultText(action, ref, url string, isErr bool) string {
 	if isErr {
-		msg = fmt.Sprintf("%s %s", action, ref)
-	} else {
-		msg = m.styles.statusAction.Render(action) + " " + toastSubject(ref, url)
+		return fmt.Sprintf("%s %s", action, ref)
 	}
-	return tuiFlashMessage(m, msg, isErr)
+	return m.styles.statusAction.Render(action) + " " + toastSubject(ref, url)
 }
 
 func tuiFlashMessage(m *tuiModel, text string, isErr bool) tea.Cmd {
-	id := m.toasts.finish(m.completingToast, text, isErr)
+	id := m.completingToast
 	m.completingToast = 0
+	return m.finishToast(id, text, isErr)
+}
+
+func (m *tuiModel) finishToast(id toastID, text string, isErr bool) tea.Cmd {
+	id = m.toasts.finish(id, text, isErr)
 	m.stopToastBorderIfIdle()
 	return scheduleTick(tuiStatusFlash, toastExpiredMsg(id))
 }

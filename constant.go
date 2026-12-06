@@ -219,6 +219,7 @@ const (
 
 // Flash status strings shown while an action is in progress.
 const (
+	statusAIReview       = "Launching AI review for"
 	statusApproveMerging = "Approving/merging"
 	statusAutomerging    = "Automerging"
 	statusCopilotReview  = "Requesting Copilot review"
