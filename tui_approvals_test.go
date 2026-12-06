@@ -22,6 +22,8 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/github/search"
@@ -246,7 +248,7 @@ func TestBatchApprovalRestoresOnlyFailedKeys(t *testing.T) {
 		keys:     []github.PRKey{k1},
 		failures: []batchResult{{key: k2, ref: string(k2), err: errApproveTest}},
 		approvals: []approvalResult{
-			{key: k1, outcome: approvePosted},
+			{key: k1, outcome: action.ApprovePosted},
 			{key: k2, err: errApproveTest},
 		},
 	})
@@ -263,7 +265,7 @@ func TestAggregateSkipRollsBackViewerFlag(t *testing.T) {
 	m.beginApproval([]github.PRKey{key})
 
 	msg := approvedMsg(key, nil)
-	msg.outcome = approveSkippedAggregate
+	msg.outcome = action.ApproveSkippedAggregate
 	m, _ = updateModel(t, m, msg)
 
 	require.False(t, m.rows[0].Item.PR.ViewerApproved)
@@ -339,9 +341,9 @@ func TestListApproveConfirmBeginsOnAccept(t *testing.T) {
 	m.cli.Review = constant.ReviewFilterSelfRequired
 	pending, release := holdTUIRequest()
 	defer release()
-	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+	m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodGet {
-			return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
+			return githubtest.JSONResponse(req, http.StatusOK, githubtest.ReviewComparison), nil
 		}
 		<-pending
 		return githubtest.JSONResponse(req, http.StatusCreated, `{}`), nil
@@ -358,11 +360,11 @@ func TestBackgroundApprovalCompletionPreservesNewDiffQueue(t *testing.T) {
 		t.Run(fmt.Sprint(view), func(t *testing.T) {
 			var posts atomic.Int32
 			m := approvalTestModel("", prtest.PR(42), prtest.PR(2), prtest.PR(3))
-			m.actions = approveTestRunner(t, false, &posts)
+			m.actions = actiontest.ApproveRunner(t, false, &posts)
 			k1, k2, k3 := m.rowKeyAt(0), m.rowKeyAt(1), m.rowKeyAt(2)
 			m.view, m.detailKey = view, k1
-			m.detail.headSHA = "reviewed"
-			m.detail.baseRef = "main"
+			m.detail.HeadSHA = "reviewed"
+			m.detail.BaseRef = "main"
 			m, cmd := updateModel(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModAlt})
 			done := actionDone(t, cmd)
 			require.Equal(t, 1, m.actionsInFlight)
@@ -391,7 +393,7 @@ func TestAlreadyApprovedResultSwapsStaleCache(t *testing.T) {
 	m.refreshing, m.queryGen = true, 5
 	m.beginApproval([]github.PRKey{key})
 	msg := approvedMsg(key, nil)
-	msg.outcome = approveAlreadyViewer
+	msg.outcome = action.ApproveAlreadyViewer
 
 	m, cmd := updateModel(t, m, msg)
 
@@ -442,8 +444,8 @@ func TestApproveMergeBlocksAnotherApprovalUntilCompletion(t *testing.T) {
 
 func TestApproveMergeFailureKeepsSuccessfulApproval(t *testing.T) {
 	var posts atomic.Int32
-	actions := approveTestRunner(t, false, &posts)
-	actions.gql = nil
+	actions := actiontest.ApproveRunner(t, false, &posts)
+	actions.GQL = nil
 	// The runner accepts approval, but has no merge endpoint.
 	m := approvalTestModel(constant.ReviewFilterSelfRequired, prtest.PR(42))
 	m.actions = actions
@@ -471,8 +473,8 @@ func TestApproveMergeBatchSettlesApprovalAndMergeFailures(t *testing.T) {
 		prtest.PR(42),
 		prtest.PR(43),
 	)
-	m.actions = approveTestRunner(t, false, &posts)
-	m.actions.gql = nil
+	m.actions = actiontest.ApproveRunner(t, false, &posts)
+	m.actions.GQL = nil
 	k1, k2 := m.rowKeyAt(0), m.rowKeyAt(1)
 	m.selected[k1], m.selected[k2] = true, true
 	m, _ = pressKey(t, m, tuiKeybindApproveMerge)
@@ -503,9 +505,9 @@ func TestDiffApproveAdvancesInstantlyToPrefetchedDiff(t *testing.T) {
 	m.cacheDiffForTest(m.diffKey, "reviewed")
 	pending, release := holdTUIRequest()
 	defer release()
-	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+	m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodGet {
-			return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
+			return githubtest.JSONResponse(req, http.StatusOK, githubtest.ReviewComparison), nil
 		}
 		if req.Method != http.MethodPost || req.URL.Path != "/repos/owner/repo/pulls/1/reviews" {
 			return githubtest.JSONResponse(req, http.StatusNotFound, `{}`), nil
@@ -536,9 +538,9 @@ func TestDiffApproveOnLastPRReturnsToList(t *testing.T) {
 	m.cfg = &config.Config{}
 	pending, release := holdTUIRequest()
 	defer release()
-	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+	m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodGet {
-			return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
+			return githubtest.JSONResponse(req, http.StatusOK, githubtest.ReviewComparison), nil
 		}
 		<-pending
 		return githubtest.JSONResponse(req, http.StatusCreated, `{}`), nil
@@ -593,7 +595,7 @@ func TestDiffKeysIgnoredWhileNextDiffLoads(t *testing.T) {
 	m := diffTestModel(first, second)
 	m.cfg = &config.Config{}
 	m.diffInFlight = github.PRKeys{github.MakePRKey(second): true}
-	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+	m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 		t.Error("approval or duplicate fetch dispatched while loading the next diff")
 		return githubtest.JSONResponse(req, http.StatusBadRequest, `{}`), nil
 	})
@@ -985,10 +987,10 @@ func TestDiffArrowKeysNavigateQueue(t *testing.T) {
 	var reads atomic.Int32
 	firstFetch, release := holdTUIRequest()
 	defer release()
-	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+	m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusOK, `{"head":{"sha":"fixture"}}`), nil
 	})
-	m.actions.diffClient = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+	m.actions.DiffClient = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/repos/owner/repo/pulls/1":
 			reads.Add(1)
@@ -1000,7 +1002,7 @@ func TestDiffArrowKeysNavigateQueue(t *testing.T) {
 		default:
 			return githubtest.JSONResponse(req, http.StatusNotFound, `{}`), nil
 		}
-	}).rest
+	}).REST
 	h := newTUIHarness(t, m)
 	h.Wait("[1/2] " + first.Ref()).Assert("+first change")
 	h.KeyRight().Wait("[2/2] " + second.Ref()).Wait("+second change").WaitNot("+first change")

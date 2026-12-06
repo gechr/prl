@@ -11,6 +11,8 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/event/eventtest"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -19,8 +21,6 @@ import (
 	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/require"
 )
-
-const reviewTestComparison = `{"head":{"sha":"reviewed"},"base":{"sha":"parent","ref":"main"}}`
 
 func TestDetailReviewWaitsForCurrentContent(t *testing.T) {
 	old := prtest.PR(1)
@@ -32,7 +32,7 @@ func TestDetailReviewWaitsForCurrentContent(t *testing.T) {
 	m.openDetail(0, 0)
 	m, _ = updateModel(t, m, detailFetchedMsg{
 		key: key, reviewVersion: m.reviewVersion(old), fetchedAt: time.Now(),
-		detail: PRDetail{Body: "Earlier description", headSHA: old.HeadSHA},
+		detail: action.PRDetail{Body: "Earlier description", HeadSHA: old.HeadSHA},
 	})
 	m.eventStreams.Pending[key] = event.ScopeNewHead
 	m, _ = pressKey(t, m, tuiKeybindApproveNoConfirm)
@@ -54,7 +54,7 @@ func TestDetailReviewWaitsForCurrentContent(t *testing.T) {
 	require.Empty(t, m.confirmAction)
 	m, _ = updateModel(t, m, detailFetchedMsg{
 		key: key, reviewVersion: m.reviewVersion(next), fetchedAt: time.Now(),
-		detail: PRDetail{Body: "Current description", headSHA: next.HeadSHA},
+		detail: action.PRDetail{Body: "Current description", HeadSHA: next.HeadSHA},
 	})
 	m, _ = pressKey(t, m, tuiKeybindApproveNoConfirm)
 	require.Equal(t, 1, m.actionsInFlight)
@@ -94,7 +94,7 @@ func TestReviewedApprovalAndMergePinEveryWrite(t *testing.T) {
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch {
 		case req.Method == http.MethodGet:
-			return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
+			return githubtest.JSONResponse(req, http.StatusOK, githubtest.ReviewComparison), nil
 		case strings.HasSuffix(req.URL.Path, "/reviews"):
 			var body map[string]string
 			require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
@@ -131,9 +131,9 @@ func TestReviewedApprovalAndMergePinEveryWrite(t *testing.T) {
 			return githubtest.JSONResponse(req, http.StatusOK, `{"data":{}}`), nil
 		}
 	})
-	actions := testActionRunner(t, transport)
+	actions := actiontest.Runner(t, transport)
 	var err error
-	actions.gql, err = api.NewGraphQLClient(githubtest.ClientOptions(transport))
+	actions.GQL, err = api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	_, _, err = approveAndMerge(actions, pr, &reviewedRevision{head: head, base: reviewTestBase()})
 	require.NoError(t, err)
@@ -165,7 +165,7 @@ func TestReviewWaitsForMissingComparisonMetadata(t *testing.T) {
 				patchDigest:      search.HashString("unchanged patch"),
 			}}
 			_, err := m.reviewedRevision().resolve(m.actions, legacy)
-			require.ErrorIs(t, err, errReviewChanged)
+			require.ErrorIs(t, err, action.ErrReviewChanged)
 			m, _ = pressKey(t, m, tuiKeybindApprove)
 			require.Zero(t, m.actionsInFlight)
 			require.Equal(t, tuiViewDiff, m.view)
@@ -188,13 +188,13 @@ func TestReviewWithoutCommentMetadataVerifiesDiff(t *testing.T) {
 	const raw = "+displayed"
 	revision := &reviewedRevision{
 		head:        "revision",
-		base:        diffBase{Ref: "main"},
+		base:        action.DiffBase{Ref: "main"},
 		patchDigest: search.HashString(raw),
 		verifyDiff:  true,
 	}
 	for _, current := range []string{raw, "+different"} {
 		written := false
-		actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+		actions := actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 			if req.Method == http.MethodGet {
 				return githubtest.JSONResponse(
 					req,
@@ -208,15 +208,15 @@ func TestReviewWithoutCommentMetadataVerifiesDiff(t *testing.T) {
 			written = true
 			return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 		})
-		actions.diffClient = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+		actions.DiffClient = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 			return githubtest.JSONResponse(req, http.StatusOK, current), nil
-		}).rest
+		}).REST
 		err := revision.approve(actions, pr).err
 		if current == raw {
 			require.NoError(t, err)
 			require.True(t, written)
 		} else {
-			require.ErrorIs(t, err, errReviewChanged)
+			require.ErrorIs(t, err, action.ErrReviewChanged)
 			require.False(t, written)
 		}
 	}
@@ -243,7 +243,11 @@ func TestRetargetBetweenReviewWrites(t *testing.T) {
 					if len(writes) >= tc.changed {
 						return githubtest.JSONResponse(req, http.StatusOK, retarget), nil
 					}
-					return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
+					return githubtest.JSONResponse(
+						req,
+						http.StatusOK,
+						githubtest.ReviewComparison,
+					), nil
 				case strings.HasSuffix(req.URL.Path, "/reviews"):
 					writes = append(writes, "approve")
 					return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
@@ -267,16 +271,16 @@ func TestRetargetBetweenReviewWrites(t *testing.T) {
 					), nil
 				}
 			})
-			actions := testActionRunner(t, transport)
+			actions := actiontest.Runner(t, transport)
 			var err error
-			actions.gql, err = api.NewGraphQLClient(githubtest.ClientOptions(transport))
+			actions.GQL, err = api.NewGraphQLClient(githubtest.ClientOptions(transport))
 			require.NoError(t, err)
 			m := diffTestModel(pr)
 			m.cacheDiffForTest(m.diffKey, "reviewed")
 			_, approval, err := approveAndMerge(actions, pr, m.reviewedRevision())
-			require.ErrorIs(t, err, errReviewChanged)
+			require.ErrorIs(t, err, action.ErrReviewChanged)
 			if tc.changed == 0 {
-				require.ErrorIs(t, approval.err, errReviewChanged)
+				require.ErrorIs(t, approval.err, action.ErrReviewChanged)
 			} else {
 				require.NoError(t, approval.err)
 			}
@@ -304,7 +308,7 @@ func TestDiffReviewRechecksPatchOnBaseAdvance(t *testing.T) {
 			m.diffCache = map[github.PRKey]diffFetchedMsg{m.diffKey: cached}
 			m.diff = displayed
 			written := false
-			actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+			actions := actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodGet {
 					return githubtest.JSONResponse(
 						req,
@@ -316,20 +320,20 @@ func TestDiffReviewRechecksPatchOnBaseAdvance(t *testing.T) {
 				return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 			})
 			reads := 0
-			actions.diffClient = testActionRunner(
+			actions.DiffClient = actiontest.Runner(
 				t,
 				func(req *http.Request) (*http.Response, error) {
 					reads++
 					return githubtest.JSONResponse(req, http.StatusOK, tc.current), nil
 				},
-			).rest
+			).REST
 			err := m.reviewedRevision().approve(actions, pr).err
 			require.Equal(t, 1, reads)
 			if tc.current == displayed {
 				require.NoError(t, err)
 				require.True(t, written)
 			} else {
-				require.ErrorIs(t, err, errReviewChanged)
+				require.ErrorIs(t, err, action.ErrReviewChanged)
 				require.False(t, written)
 			}
 		})
@@ -342,7 +346,7 @@ func TestDetailReviewChecksBaseRef(t *testing.T) {
 		current string
 		approve bool
 	}{
-		{"same target", reviewTestComparison, true},
+		{"same target", githubtest.ReviewComparison, true},
 		{"advanced target", `{"head":{"sha":"reviewed"},"base":{"sha":"newer","ref":"main"}}`, true},
 		{"different target", `{"head":{"sha":"reviewed"},"base":{"sha":"parent","ref":"release"}}`, false},
 	} {
@@ -350,9 +354,9 @@ func TestDetailReviewChecksBaseRef(t *testing.T) {
 			pr := prtest.PR(1)
 			m := listTUIModel(pr)
 			m.view, m.detailKey = tuiViewDetail, github.MakePRKey(pr)
-			m.detail = PRDetail{headSHA: "reviewed", baseRef: "main"}
+			m.detail = action.PRDetail{HeadSHA: "reviewed", BaseRef: "main"}
 			written := false
-			actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+			actions := actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodGet {
 					return githubtest.JSONResponse(req, http.StatusOK, tc.current), nil
 				}
@@ -363,7 +367,7 @@ func TestDetailReviewChecksBaseRef(t *testing.T) {
 			if tc.approve {
 				require.NoError(t, err)
 			} else {
-				require.ErrorIs(t, err, errReviewChanged)
+				require.ErrorIs(t, err, action.ErrReviewChanged)
 			}
 			require.Equal(t, tc.approve, written)
 		})
@@ -392,6 +396,6 @@ func TestDirectReopenSupersedesPendingClose(t *testing.T) {
 	require.Equal(t, constant.ValueOpen, m.prForKey(key).State)
 }
 
-func reviewTestBase() diffBase {
-	return diffBase{Ref: "main", SHA: "parent"}
+func reviewTestBase() action.DiffBase {
+	return action.DiffBase{Ref: "main", SHA: "parent"}
 }

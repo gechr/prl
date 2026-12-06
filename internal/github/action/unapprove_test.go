@@ -1,4 +1,4 @@
-package main
+package action //nolint:testpackage // exercises unexported internals
 
 import (
 	"encoding/json"
@@ -60,7 +60,7 @@ func TestUnapproveOnlyDismissesOwnApprovalsAcrossPages(t *testing.T) {
 			return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
 		}
 	})
-	require.NoError(t, actions.unapprovePR(approveTestPR(), message))
+	require.NoError(t, actions.UnapprovePR(approveTestPR(), message))
 	require.Equal(t, []string{"1", "2"}, pages)
 	require.Equal(t, []string{
 		"/repos/owner/repo/pulls/42/reviews/11/dismissals",
@@ -68,72 +68,9 @@ func TestUnapproveOnlyDismissesOwnApprovalsAcrossPages(t *testing.T) {
 	}, dismissed)
 }
 
-func TestUnapproveFailsWithoutWriting(t *testing.T) {
-	for _, scenario := range []string{"blank reason", "missing login", "login failure", "reviews failure", "later page failure", "no own approval"} {
-		t.Run(scenario, func(t *testing.T) {
-			requests := 0
-			actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
-				requests++
-				require.Equal(t, http.MethodGet, req.Method)
-				if req.URL.Path == "/user" {
-					switch scenario {
-					case "missing login":
-						return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
-					case "login failure":
-						return githubtest.JSONResponse(
-							req,
-							http.StatusUnauthorized,
-							`{"message":"unauthorized"}`,
-						), nil
-					default:
-						return githubtest.JSONResponse(
-							req,
-							http.StatusOK,
-							`{"login":"viewer"}`,
-						), nil
-					}
-				}
-				if scenario == "reviews failure" || req.URL.Query().Get("page") == "2" {
-					return githubtest.JSONResponse(
-						req,
-						http.StatusForbidden,
-						`{"message":"forbidden"}`,
-					), nil
-				}
-				if scenario == "later page failure" {
-					review := `{"id":11,"state":"APPROVED","user":{"login":"viewer"}}`
-					return githubtest.JSONResponse(
-						req,
-						http.StatusOK,
-						"["+strings.Repeat(review+",", 99)+review+"]",
-					), nil
-				}
-				return githubtest.JSONResponse(
-					req,
-					http.StatusOK,
-					`[{"id":11,"state":"APPROVED","user":{"login":"someone-else"}}]`,
-				), nil
-			})
-			message := defaultUnapproveMessage
-			if scenario == "blank reason" {
-				message = " \n "
-			}
-			err := actions.unapprovePR(approveTestPR(), message)
-			if scenario == "no own approval" {
-				require.NoError(t, err)
-			} else {
-				require.Error(t, err)
-			}
-			if scenario == "blank reason" {
-				require.Zero(t, requests)
-			}
-		})
-	}
-}
-
-func testActionRunner(t *testing.T, transport githubtest.RoundTripFunc) *ActionRunner {
+func testActionRunner(t *testing.T, transport githubtest.RoundTripFunc) *Runner {
 	t.Helper()
 	rest, err := api.NewRESTClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
-	return NewActionRunner(rest, nil)
+	return NewRunner(rest, nil)
 }

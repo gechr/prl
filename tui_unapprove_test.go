@@ -11,6 +11,8 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
@@ -147,9 +149,9 @@ func TestUnapproveWithoutConfirmationUsesDefaultReason(t *testing.T) {
 	h.Key("alt+a").Wait("Unapproved " + pr.Ref()).AssertNot("unapprove")
 }
 
-func dismissalTestRunner(t *testing.T, dismiss func(path, reason string) int) *ActionRunner {
+func dismissalTestRunner(t *testing.T, dismiss func(path, reason string) int) *action.Runner {
 	t.Helper()
-	return testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+	return actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 		path := req.URL.Path
 		switch {
 		case req.Method == http.MethodGet && path == "/user":

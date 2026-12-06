@@ -14,6 +14,7 @@ import (
 	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/search"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
@@ -33,15 +34,15 @@ func (*draftConflictError) Error() string { return "draft changed in another prl
 // Drafts live outside the terminal resume cache: quitting an interactive
 // session must leave unpublished text available on the next launch.
 type storedInlineDraft struct {
-	PR          github.PRKey   `json:"pr"`
-	Head        string         `json:"head,omitempty"`
-	Base        diffBase       `json:"base,omitzero"`
-	PatchDigest string         `json:"patch_digest,omitempty"`
-	Lines       diff.LineRange `json:"lines"`
-	Thread      string         `json:"thread,omitempty"`
-	CommentID   int64          `json:"comment_id,omitempty"`
-	RootID      int64          `json:"root_id,omitempty"`
-	Body        string         `json:"body"`
+	PR          github.PRKey    `json:"pr"`
+	Head        string          `json:"head,omitempty"`
+	Base        action.DiffBase `json:"base,omitzero"`
+	PatchDigest string          `json:"patch_digest,omitempty"`
+	Lines       diff.LineRange  `json:"lines"`
+	Thread      string          `json:"thread,omitempty"`
+	CommentID   int64           `json:"comment_id,omitempty"`
+	RootID      int64           `json:"root_id,omitempty"`
+	Body        string          `json:"body"`
 }
 
 func (t inlineTarget) fileName() string {
@@ -59,7 +60,7 @@ func (t inlineTarget) fileName() string {
 	}
 	if t.patchDigest != "" {
 		side += fmt.Sprintf("/%q/patch/%q", t.base.Ref, t.patchDigest)
-	} else if t.base != (diffBase{}) {
+	} else if t.base != (action.DiffBase{}) {
 		side += fmt.Sprintf("/%q/%q", t.base.Ref, t.base.SHA)
 	}
 	return search.HashString(

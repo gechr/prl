@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/plugin"
 	"github.com/gechr/prl/internal/render"
 	"github.com/gechr/x/ansi"
@@ -328,7 +329,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			t := targets[0]
 			m.confirmCmd = func() tea.Msg {
 				owner, repo := github.OwnerRepo(t.pr)
-				result, err := actions.mergeOrAutomerge(owner, repo, t.pr)
+				result, err := actions.MergeOrAutomerge(owner, repo, t.pr)
 				return actionMsg{
 					index:  t.index,
 					key:    github.MakePRKey(t.pr),
@@ -373,7 +374,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			m.confirmPrompt = "Force-merge " + styledRef(&targets[0].pr) + "?"
 			t := targets[0]
 			m.confirmCmd = func() tea.Msg {
-				err := actions.retryForceMergePR(context.Background(), t.pr.NodeID)
+				err := actions.RetryForceMergePR(context.Background(), t.pr.NodeID)
 				return actionMsg{
 					index:  t.index,
 					key:    github.MakePRKey(t.pr),
@@ -389,8 +390,8 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					actions,
 					batch,
 					tuiActionForceMerged,
-					func(a *ActionRunner, pr github.PullRequest) error {
-						return a.retryForceMergePR(context.Background(), pr.NodeID)
+					func(a *action.Runner, pr github.PullRequest) error {
+						return a.RetryForceMergePR(context.Background(), pr.NodeID)
 					},
 				)
 			}
@@ -407,9 +408,9 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			}
 			toast := m.pendingTargetsToast(statusReopening, targets)
 			actionCmd := m.trackActionWithToast(batchCmd(m.actions, targets, tuiActionReopened,
-				func(a *ActionRunner, pr github.PullRequest) error {
+				func(a *action.Runner, pr github.PullRequest) error {
 					owner, repo := github.OwnerRepo(pr)
-					return a.reopenPR(owner, repo, pr.Number)
+					return a.ReopenPR(owner, repo, pr.Number)
 				}), toast)
 			return m, actionCmd, true
 		}
@@ -432,7 +433,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				comment, deleteBranch := submission.Input, submission.DeleteBranch
 				return func() tea.Msg {
 					owner, repo := github.OwnerRepo(t.pr)
-					err := actions.closePR(owner, repo, t.pr.Number, comment, deleteBranch)
+					err := actions.ClosePR(owner, repo, t.pr.Number, comment, deleteBranch)
 					return actionMsg{
 						index:  t.index,
 						key:    github.MakePRKey(t.pr),
@@ -470,7 +471,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if pr.IsDraft {
 			toast := flashPending(&m, statusMarkingReady, pr)
 			actionCmd := m.trackActionWithToast(func() tea.Msg {
-				err := actions.markReady(prCopy.NodeID)
+				err := actions.MarkReady(prCopy.NodeID)
 				return actionMsg{
 					index:  idx,
 					key:    github.MakePRKey(prCopy),
@@ -482,7 +483,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		toast := flashPending(&m, statusMarkingDraft, pr)
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
-			err := actions.markDraft(prCopy.NodeID)
+			err := actions.MarkDraft(prCopy.NodeID)
 			return actionMsg{
 				index:  idx,
 				key:    github.MakePRKey(prCopy),
@@ -511,7 +512,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			comment := submission.Input
 			return func() tea.Msg {
 				owner, repo := github.OwnerRepo(prCopy)
-				err := actions.comment(owner, repo, prCopy.Number, comment)
+				err := actions.Comment(owner, repo, prCopy.Number, comment)
 				return actionMsg{
 					index:  idx,
 					key:    github.MakePRKey(prCopy),
@@ -653,9 +654,9 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			tuiActionUpdateBranch,
 			tuiActionBranchUpdated,
 			"Update branch for",
-			func(a *ActionRunner, pr github.PullRequest) error {
+			func(a *action.Runner, pr github.PullRequest) error {
 				owner, repo := github.OwnerRepo(pr)
-				return a.updateBranch(owner, repo, pr.Number, nil)
+				return a.UpdateBranch(owner, repo, pr.Number, nil)
 			},
 		)
 		return m, nil, true
@@ -686,7 +687,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					}
 				}
 				owner, repo := github.OwnerRepo(t.pr)
-				err = actions.removeReviewRequest(owner, repo, t.pr.Number, login, t.pr.NodeID)
+				err = actions.RemoveReviewRequest(owner, repo, t.pr.Number, login, t.pr.NodeID)
 				return actionMsg{
 					index:  t.index,
 					key:    github.MakePRKey(t.pr),
@@ -708,9 +709,9 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					}
 				}
 				return runBatchAction(actions, batch, tuiActionUnsubscribed,
-					func(a *ActionRunner, pr github.PullRequest) error {
+					func(a *action.Runner, pr github.PullRequest) error {
 						owner, repo := github.OwnerRepo(pr)
-						return a.removeReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
+						return a.RemoveReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
 					})
 			}
 		}
@@ -737,7 +738,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					}
 				}
 				owner, repo := github.OwnerRepo(t.pr)
-				err = actions.removeReviewRequest(owner, repo, t.pr.Number, login, t.pr.NodeID)
+				err = actions.RemoveReviewRequest(owner, repo, t.pr.Number, login, t.pr.NodeID)
 				return actionMsg{
 					index:  t.index,
 					key:    github.MakePRKey(t.pr),
@@ -760,9 +761,9 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				}
 			}
 			return runBatchAction(actions, batch, tuiActionUnsubscribed,
-				func(a *ActionRunner, pr github.PullRequest) error {
+				func(a *action.Runner, pr github.PullRequest) error {
 					owner, repo := github.OwnerRepo(pr)
-					return a.removeReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
+					return a.RemoveReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
 				})
 		}, toast)
 		return m, actionCmd, true
@@ -778,7 +779,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			toast := flashPending(&m, statusCopilotReview, &t.pr)
 			actionCmd := m.trackActionWithToast(func() tea.Msg {
 				owner, repo := github.OwnerRepo(t.pr)
-				err := actions.requestReview(
+				err := actions.RequestReview(
 					owner,
 					repo,
 					t.pr.Number,
@@ -799,9 +800,9 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			tuiActionCopilotReview,
 			tuiActionReviewRequested,
 			"Request Copilot review for",
-			func(a *ActionRunner, pr github.PullRequest) error {
+			func(a *action.Runner, pr github.PullRequest) error {
 				owner, repo := github.OwnerRepo(pr)
-				return a.requestReview(
+				return a.RequestReview(
 					owner,
 					repo,
 					pr.Number,
@@ -893,7 +894,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		m.confirmPrompt = "Update branch for " + styledRef(&pr) + "?"
 		m.confirmCmd = func() tea.Msg {
 			owner, repo := github.OwnerRepo(pr)
-			err := actions.updateBranch(owner, repo, pr.Number, nil)
+			err := actions.UpdateBranch(owner, repo, pr.Number, nil)
 			return actionMsg{
 				index:  ctx.idx,
 				key:    ctx.key,
@@ -915,7 +916,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if pr.IsDraft {
 			toast := flashPending(&m, statusMarkingReady, &pr)
 			actionCmd := m.trackActionWithToast(func() tea.Msg {
-				err := actions.markReady(pr.NodeID)
+				err := actions.MarkReady(pr.NodeID)
 				return actionMsg{
 					index:  ctx.idx,
 					key:    ctx.key,
@@ -927,7 +928,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		toast := flashPending(&m, statusMarkingDraft, &pr)
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
-			err := actions.markDraft(pr.NodeID)
+			err := actions.MarkDraft(pr.NodeID)
 			return actionMsg{index: ctx.idx, key: ctx.key, action: tuiActionMarkedDraft, err: err}
 		}, toast)
 		return m, tea.Batch(exitCmd, actionCmd), true
@@ -949,7 +950,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			comment := submission.Input
 			return func() tea.Msg {
 				owner, repo := github.OwnerRepo(pr)
-				err := actions.comment(owner, repo, pr.Number, comment)
+				err := actions.Comment(owner, repo, pr.Number, comment)
 				return actionMsg{
 					index:  ctx.idx,
 					key:    ctx.key,
@@ -980,7 +981,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		actions := m.actions
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			owner, repo := github.OwnerRepo(pr)
-			err := actions.requestReview(owner, repo, pr.Number, constant.CopilotReviewer)
+			err := actions.RequestReview(owner, repo, pr.Number, constant.CopilotReviewer)
 			return actionMsg{
 				index:  ctx.idx,
 				key:    ctx.key,
@@ -1124,7 +1125,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			toast := flashPending(&m, statusReopening, &pr)
 			actionCmd := m.trackActionWithToast(func() tea.Msg {
 				owner, repo := github.OwnerRepo(pr)
-				err := actions.reopenPR(owner, repo, pr.Number)
+				err := actions.ReopenPR(owner, repo, pr.Number)
 				return actionMsg{
 					index:  idx,
 					key:    github.MakePRKey(pr),
@@ -1146,7 +1147,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			comment, deleteBranch := submission.Input, submission.DeleteBranch
 			return func() tea.Msg {
 				owner, repo := github.OwnerRepo(pr)
-				err := actions.closePR(owner, repo, pr.Number, comment, deleteBranch)
+				err := actions.ClosePR(owner, repo, pr.Number, comment, deleteBranch)
 				return actionMsg{
 					index:  idx,
 					key:    github.MakePRKey(pr),
@@ -1173,7 +1174,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		login := m.login
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			owner, repo := github.OwnerRepo(pr)
-			err := actions.removeReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
+			err := actions.RemoveReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
 			return actionMsg{
 				index:  idx,
 				key:    github.MakePRKey(pr),
@@ -1377,10 +1378,10 @@ func mergeableTargets(targets []targetPR) []targetPR {
 
 // batchCmd returns a tea.Cmd that runs fn for a single target or as a batch.
 func batchCmd(
-	actions *ActionRunner,
+	actions *action.Runner,
 	targets []targetPR,
 	result tuiAction,
-	fn func(*ActionRunner, github.PullRequest) error,
+	fn func(*action.Runner, github.PullRequest) error,
 ) tea.Cmd {
 	if len(targets) == 1 {
 		t := targets[0]
@@ -1403,7 +1404,7 @@ func setupConfirmBatch(
 	action string,
 	result tuiAction,
 	verb string,
-	fn func(*ActionRunner, github.PullRequest) error,
+	fn func(*action.Runner, github.PullRequest) error,
 ) {
 	setupConfirmPrompt(m, targets, action, verb)
 	m.confirmCmd = batchCmd(m.actions, targets, result, fn)
@@ -1431,10 +1432,10 @@ func approvalVerb(remove bool) string {
 }
 
 func runBatchAction(
-	actions *ActionRunner,
+	actions *action.Runner,
 	targets []targetPR,
 	action tuiAction,
-	fn func(*ActionRunner, github.PullRequest) error,
+	fn func(*action.Runner, github.PullRequest) error,
 ) batchActionMsg {
 	results := make([]batchResult, len(targets))
 	var wg sync.WaitGroup
@@ -1472,12 +1473,12 @@ func runBatchAction(
 }
 
 // runMergeBatch retains each PR's actual merge or automerge outcome.
-func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batchActionMsg {
+func runMergeBatch(actions *action.Runner, targets []targetPR, approve bool) batchActionMsg {
 	var mu sync.Mutex
 	results := make(map[github.PRKey]tuiAction, len(targets))
 	var approvals []approvalResult
 	msg := runBatchAction(actions, targets, tuiActionMerged,
-		func(a *ActionRunner, pr github.PullRequest) error {
+		func(a *action.Runner, pr github.PullRequest) error {
 			var result string
 			var err error
 			var approval approvalResult
@@ -1485,7 +1486,7 @@ func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batc
 				result, approval, err = approveAndMerge(a, pr, nil)
 			} else {
 				owner, repo := github.OwnerRepo(pr)
-				result, err = a.mergeOrAutomerge(owner, repo, pr)
+				result, err = a.MergeOrAutomerge(owner, repo, pr)
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -1504,20 +1505,20 @@ func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batc
 // together, such as a stack, no longer count as open users of each other's
 // branches. PRs that share a head branch delete it once.
 func runBatchClose(
-	actions *ActionRunner,
+	actions *action.Runner,
 	targets []targetPR,
 	comment string,
 	deleteBranch bool,
 ) batchActionMsg {
 	var mu sync.Mutex
-	heads := make(map[github.PRKey]prHead, len(targets))
+	heads := make(map[github.PRKey]action.PRHead, len(targets))
 	msg := runBatchAction(
 		actions,
 		targets,
 		tuiActionClosed,
-		func(a *ActionRunner, pr github.PullRequest) error {
+		func(a *action.Runner, pr github.PullRequest) error {
 			owner, repo := github.OwnerRepo(pr)
-			head, err := a.closePRHead(owner, repo, pr.Number, comment)
+			head, err := a.ClosePRHead(owner, repo, pr.Number, comment)
 			mu.Lock()
 			heads[github.MakePRKey(pr)] = head
 			mu.Unlock()
@@ -1553,8 +1554,8 @@ func runBatchClose(
 		actions,
 		deletions,
 		tuiActionClosed,
-		func(a *ActionRunner, pr github.PullRequest) error {
-			return a.deleteHeadBranch(heads[github.MakePRKey(pr)])
+		func(a *action.Runner, pr github.PullRequest) error {
+			return a.DeleteHeadBranch(heads[github.MakePRKey(pr)])
 		},
 	)
 	msg.warnings = deleted.failures

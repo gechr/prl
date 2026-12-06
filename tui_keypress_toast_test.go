@@ -10,6 +10,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
@@ -105,7 +106,7 @@ func keypressToastTransport(req *http.Request) (*http.Response, error) {
 func keypressToastModel(t *testing.T, prs ...github.PullRequest) tuiModel {
 	t.Helper()
 	m := listTUIModel(prs...)
-	m.actions = testActionRunner(t, keypressToastTransport)
+	m.actions = actiontest.Runner(t, keypressToastTransport)
 	rest, err := api.NewRESTClient(githubtest.ClientOptions(keypressToastTransport))
 	require.NoError(t, err)
 	m.rest = rest

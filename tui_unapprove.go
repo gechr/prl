@@ -3,6 +3,7 @@ package main
 import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 )
 
 const defaultUnapproveMessage = "Approval withdrawn by reviewer."
@@ -58,7 +59,7 @@ func approvalHelp(remove bool) string {
 }
 
 func approvalChangeCmd(
-	actions *ActionRunner,
+	actions *action.Runner,
 	targets []targetPR,
 	remove bool,
 	revision *reviewedRevision,
@@ -69,13 +70,13 @@ func approvalChangeCmd(
 	return unapproveTargetsCmd(actions, targets, defaultUnapproveMessage)
 }
 
-func unapproveTargetsCmd(actions *ActionRunner, targets []targetPR, message string) tea.Cmd {
+func unapproveTargetsCmd(actions *action.Runner, targets []targetPR, message string) tea.Cmd {
 	cmd := batchCmd(
 		actions,
 		targets,
 		tuiActionUnapproved,
-		func(a *ActionRunner, pr github.PullRequest) error {
-			return a.unapprovePR(pr, message)
+		func(a *action.Runner, pr github.PullRequest) error {
+			return a.UnapprovePR(pr, message)
 		},
 	)
 	return func() tea.Msg {

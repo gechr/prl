@@ -1,7 +1,8 @@
-package main
+package action
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -16,6 +17,10 @@ const (
 	inlineRightSide     = "RIGHT"
 	inlineCommentFields = `pageInfo { hasNextPage endCursor }
 			nodes { fullDatabaseId viewerCanUpdate viewerCanDelete body url createdAt author { login } }`
+)
+
+var ErrInlineHeadChanged = errors.New(
+	"diff changed, press Esc and select the lines again to use this draft",
 )
 
 type threadCommentsPage struct {
@@ -45,7 +50,7 @@ func (p threadCommentsPage) appendTo(t *diff.Thread) {
 	}
 }
 
-type reviewThreadNode struct {
+type ReviewThreadNode struct {
 	ID, Path, DiffSide, StartDiffSide                string
 	Line, StartLine, OriginalLine, OriginalStartLine int
 	IsOutdated, IsResolved, ViewerCanReply           bool
@@ -53,14 +58,14 @@ type reviewThreadNode struct {
 	Comments                                         threadCommentsPage
 }
 
-func (n reviewThreadNode) canChangeResolution() bool {
+func (n ReviewThreadNode) CanChangeResolution() bool {
 	if n.IsResolved {
 		return n.ViewerCanUnresolve
 	}
 	return n.ViewerCanResolve
 }
 
-func (a *ActionRunner) readThread(n reviewThreadNode) (diff.Thread, error) {
+func (a *Runner) readThread(n ReviewThreadNode) (diff.Thread, error) {
 	start, end := n.StartLine, n.Line
 	if n.IsOutdated {
 		start, end = n.OriginalStartLine, n.OriginalLine
@@ -76,7 +81,7 @@ func (a *ActionRunner) readThread(n reviewThreadNode) (diff.Thread, error) {
 		Outdated:            n.IsOutdated,
 		Resolved:            n.IsResolved,
 		CanReply:            n.ViewerCanReply,
-		CanChangeResolution: n.canChangeResolution(),
+		CanChangeResolution: n.CanChangeResolution(),
 	}
 	page := n.Comments
 	var after *string
@@ -99,7 +104,7 @@ func (a *ActionRunner) readThread(n reviewThreadNode) (diff.Thread, error) {
 				... on PullRequestReviewThread { comments(first: 100, after: $after) { ` + inlineCommentFields + ` } }
 			}
 		}`
-		if err := a.gql.Do(query, map[string]any{"id": n.ID, keyAfter: after}, &more); err != nil {
+		if err := a.GQL.Do(query, map[string]any{"id": n.ID, KeyAfter: after}, &more); err != nil {
 			return t, err
 		}
 		if more.Node == nil {
@@ -109,7 +114,7 @@ func (a *ActionRunner) readThread(n reviewThreadNode) (diff.Thread, error) {
 	}
 }
 
-func (a *ActionRunner) fetchThreads(pr github.PullRequest) ([]diff.Thread, string, error) {
+func (a *Runner) FetchThreads(pr github.PullRequest) ([]diff.Thread, string, error) {
 	const query = `query InlineReviewThreads($owner: String!, $repo: String!, $number: Int!, $after: String) {
 		repository(owner: $owner, name: $repo) {
 			pullRequest(number: $number) {
@@ -136,14 +141,14 @@ func (a *ActionRunner) fetchThreads(pr github.PullRequest) ([]diff.Thread, strin
 					HeadRefOID    string
 					ReviewThreads struct {
 						PageInfo search.DetailPageInfo
-						Nodes    []reviewThreadNode
+						Nodes    []ReviewThreadNode
 					}
 				}
 			}
 		}
-		if err := a.gql.Do(
+		if err := a.GQL.Do(
 			query,
-			map[string]any{"owner": owner, "repo": repo, "number": pr.Number, keyAfter: after},
+			map[string]any{"owner": owner, "repo": repo, "number": pr.Number, KeyAfter: after},
 			&page,
 		); err != nil {
 			return nil, "", err
@@ -175,9 +180,9 @@ func (a *ActionRunner) fetchThreads(pr github.PullRequest) ([]diff.Thread, strin
 	}
 }
 
-func (a *ActionRunner) postInline(
+func (a *Runner) PostInline(
 	pr github.PullRequest,
-	comparison *diffComparison,
+	comparison *DiffComparison,
 	lines diff.LineRange,
 	reply int64,
 	body string,
@@ -185,16 +190,16 @@ func (a *ActionRunner) postInline(
 	owner, repo := github.OwnerRepo(pr)
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
 	if reply > 0 {
-		return a.rest.Post(
+		return a.REST.Post(
 			fmt.Sprintf("%s/comments/%d/replies", path, reply),
 			jsonBody(map[string]string{constant.KeyBody: body}),
 			nil,
 		)
 	}
 	if comparison == nil || comparison.patchDigest == "" {
-		return errInlineHeadChanged
+		return ErrInlineHeadChanged
 	}
-	head, err := comparison.checkedHead(a, path, errInlineHeadChanged)
+	head, err := comparison.checkedHead(a, path, ErrInlineHeadChanged)
 	if err != nil {
 		return err
 	}
@@ -214,22 +219,22 @@ func (a *ActionRunner) postInline(
 	if lines.Start != lines.End {
 		payload["start_line"], payload["start_side"] = lines.Start.Line, side(lines.Start)
 	}
-	return a.rest.Post(path+"/comments", jsonBody(payload), nil)
+	return a.REST.Post(path+"/comments", jsonBody(payload), nil)
 }
 
-func (a *ActionRunner) editInlineComment(pr github.PullRequest, id int64, body string) error {
-	return a.rest.Patch(
+func (a *Runner) EditInlineComment(pr github.PullRequest, id int64, body string) error {
+	return a.REST.Patch(
 		inlineCommentPath(pr, id),
 		jsonBody(map[string]string{constant.KeyBody: body}),
 		nil,
 	)
 }
 
-func (a *ActionRunner) deleteInlineComment(pr github.PullRequest, id int64) error {
-	return a.rest.Delete(inlineCommentPath(pr, id), nil)
+func (a *Runner) DeleteInlineComment(pr github.PullRequest, id int64) error {
+	return a.REST.Delete(inlineCommentPath(pr, id), nil)
 }
 
-func (a *ActionRunner) setThreadResolution(id string, resolved bool) (reviewThreadNode, error) {
+func (a *Runner) SetThreadResolution(id string, resolved bool) (ReviewThreadNode, error) {
 	mutation := "resolveReviewThread"
 	if !resolved {
 		mutation = "unresolveReviewThread"
@@ -240,9 +245,9 @@ func (a *ActionRunner) setThreadResolution(id string, resolved bool) (reviewThre
 		}
 	}`
 	var result struct {
-		Update struct{ Thread reviewThreadNode }
+		Update struct{ Thread ReviewThreadNode }
 	}
-	err := a.gql.Do(query, map[string]any{"id": id}, &result)
+	err := a.GQL.Do(query, map[string]any{"id": id}, &result)
 	thread := result.Update.Thread
 	if err == nil && (thread.ID != id || thread.IsResolved != resolved) {
 		err = fmt.Errorf("GitHub did not confirm the requested thread state")

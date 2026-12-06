@@ -35,6 +35,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/markdown"
@@ -171,7 +172,7 @@ func (a tuiAction) String() string {
 	case tuiActionApproved:
 		return resultApproved
 	case tuiActionAutomerged:
-		return resultAutomerged
+		return action.ResultAutomerged
 	case tuiActionBranchUpdated:
 		return resultBranchUpdated
 	case tuiActionClosed:
@@ -179,7 +180,7 @@ func (a tuiAction) String() string {
 	case tuiActionCommented:
 		return resultCommented
 	case tuiActionEnqueued:
-		return resultEnqueued
+		return action.ResultEnqueued
 	case tuiActionForceMerged:
 		return resultForceMerged
 	case tuiActionMarkedDraft:
@@ -187,7 +188,7 @@ func (a tuiAction) String() string {
 	case tuiActionMarkedReady:
 		return resultMarkedReady
 	case tuiActionMerged:
-		return resultMerged
+		return action.ResultMerged
 	case tuiActionOpened:
 		return resultOpened
 	case tuiActionReopened:
@@ -247,7 +248,7 @@ type actionMsg struct {
 	url    string
 	action tuiAction
 	// outcome is set for approvals.
-	outcome   approveOutcome
+	outcome   action.ApproveOutcome
 	approvals []approvalResult // includes the approval leg when a subsequent merge fails
 	// navigated is true when navigation is handled at dispatch, so a
 	// background completion must preserve the current view.
@@ -260,7 +261,7 @@ type detailFetchedMsg struct {
 	reviewStamp
 
 	key     github.PRKey
-	detail  PRDetail
+	detail  action.PRDetail
 	visited bool
 	err     error
 }
@@ -272,8 +273,8 @@ type diffFetchedMsg struct {
 	key              github.PRKey // stable lookup after refresh
 	diff             string
 	headSHA          string
-	base             diffBase // REST comparison behind the displayed lines
-	patchDigest      string   // hash of the raw PR diff, before display formatting
+	base             action.DiffBase // REST comparison behind the displayed lines
+	patchDigest      string          // hash of the raw PR diff, before display formatting
 	visited          bool
 	fetchedAt        time.Time
 	requestedHeadSHA string // head known when the fetch started
@@ -329,7 +330,7 @@ type detailRefreshTickMsg struct {
 type detailChecksRefreshedMsg struct {
 	id     int
 	key    github.PRKey
-	checks []PRCheck
+	checks []action.PRCheck
 	err    error
 }
 
@@ -385,7 +386,7 @@ type tuiModel struct {
 	diffKey              github.PRKey
 	diffView             *reviewViewport
 	diffWordWrap         *bool
-	detail               PRDetail
+	detail               action.PRDetail
 	detailLines          []string
 	detailKey            github.PRKey
 	detailView           *reviewViewport
@@ -403,7 +404,7 @@ type tuiModel struct {
 	diffOpenErr          error
 	refreshToast         toastID
 	toastBorder          *anim.Sequence
-	actions              *ActionRunner
+	actions              *action.Runner
 	width                int
 	height               int
 	styles               tuiStyles
@@ -781,7 +782,7 @@ func (m *tuiModel) touchInteraction() { m.lastInteraction = time.Now() }
 
 func (m tuiModel) detailHasPendingChecks() bool {
 	for _, check := range m.detail.Checks {
-		if check.Status != ciStatusCompleted {
+		if check.Status != action.CIStatusCompleted {
 			return true
 		}
 	}
@@ -1111,7 +1112,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				{key: msg.key, outcome: msg.outcome, err: msg.err},
 			})
 		}
-		if errors.Is(msg.err, errReviewChanged) {
+		if errors.Is(msg.err, action.ErrReviewChanged) {
 			flash := m.actionFlash(msg)
 			if m.view == tuiViewDiff && m.diffKey == msg.key {
 				return m, tea.Batch(flash, settleCmd, m.refreshOpenReview())
@@ -1245,7 +1246,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		id := msg.id
 		nodeID := pr.NodeID
 		cmd := m.trackRead(func() tea.Msg {
-			checks, err := actions.fetchChecksGraphQL(nodeID)
+			checks, err := actions.FetchChecksGraphQL(nodeID)
 			return detailChecksRefreshedMsg{id: id, key: key, checks: checks, err: err}
 		})
 		return m, cmd
@@ -1465,9 +1466,9 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	// HintError: action succeeded but has a follow-up hint for the user.
-	hint, isHint := errors.AsType[*HintError](msg.err)
+	hint, isHint := errors.AsType[*action.HintError](msg.err)
 	// BranchKeptError: the PR closed, but its branch is still there.
-	kept, isKept := errors.AsType[*BranchKeptError](msg.err)
+	kept, isKept := errors.AsType[*action.BranchKeptError](msg.err)
 	if isHint || isKept {
 		msg.err = nil // treat as success
 	}
@@ -2381,7 +2382,7 @@ func (m tuiModel) renderDetailContent() []string {
 			var icon string
 			var iconStyle lg.Style
 			switch {
-			case c.Status != ciStatusCompleted:
+			case c.Status != action.CIStatusCompleted:
 				icon = render.ActiveIcons.CIInProgress
 				iconStyle = render.StyleWarning
 			case c.Conclusion == github.CIStatusSuccess:
@@ -2450,7 +2451,7 @@ func (m tuiModel) renderDetailContent() []string {
 			switch f.Status {
 			case valueAdded:
 				prefix = render.StyleGreen.Bold(true).Render("A")
-			case valueRemoved:
+			case action.ValueRemoved:
 				prefix = render.StyleRed.Bold(true).Render("D")
 			case valueRenamed:
 				prefix = render.StyleMagenta.Bold(true).Render("R")
@@ -3248,9 +3249,9 @@ func tuiListPrefixWidth(total int) int {
 // parseMergeResult converts a mergeOrAutomerge result string to a tuiAction.
 func parseMergeResult(result string) tuiAction {
 	switch result {
-	case resultAutomerged:
+	case action.ResultAutomerged:
 		return tuiActionAutomerged
-	case resultEnqueued:
+	case action.ResultEnqueued:
 		return tuiActionEnqueued
 	default:
 		return tuiActionMerged
@@ -3484,7 +3485,7 @@ func renderHeadBranch(pr github.PullRequest) string {
 	return xansi.Force().Hyperlink(link.String(), label)
 }
 
-func renderReviewIcon(review PRReview) string {
+func renderReviewIcon(review action.PRReview) string {
 	icon := render.ActiveIcons.Commented
 	switch review.State {
 	case constant.ReviewApproved:
@@ -3717,7 +3718,7 @@ func runTui(
 		return r.err
 	}
 
-	actions := NewActionRunner(clients.REST, gql)
+	actions := action.NewRunner(clients.REST, gql)
 
 	fi := textinput.New()
 	fi.Prompt = ""

@@ -1,4 +1,4 @@
-package main
+package action_test
 
 import (
 	"testing"
@@ -6,6 +6,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
@@ -18,10 +19,10 @@ func TestCommandSharesClientsWithActions(t *testing.T) {
 	require.NoError(t, err)
 	gql, err := clients.GraphQL()
 	require.NoError(t, err)
-	actions, err := actionRunnerFor(clients, &cli.CLI{Approve: true})
+	actions, err := action.RunnerFor(clients, &cli.CLI{Approve: true})
 	require.NoError(t, err)
-	require.Same(t, clients.REST, actions.rest)
-	require.Same(t, gql, actions.gql)
+	require.Same(t, clients.REST, actions.REST)
+	require.Same(t, gql, actions.GQL)
 	first, err := clients.Events()
 	require.NoError(t, err)
 	second, err := clients.Events()
@@ -43,9 +44,9 @@ func TestActionRunnerGraphQLOnlyWhenNeeded(t *testing.T) {
 			clients := &github.Clients{GraphQL: func() (*api.GraphQLClient, error) {
 				return api.NewGraphQLClient(githubtest.ClientOptions(nil))
 			}}
-			actions, err := actionRunnerFor(clients, &tc.cli)
+			actions, err := action.RunnerFor(clients, &tc.cli)
 			require.NoError(t, err)
-			require.Equal(t, tc.wantGQL, actions.gql != nil)
+			require.Equal(t, tc.wantGQL, actions.GQL != nil)
 		})
 	}
 }

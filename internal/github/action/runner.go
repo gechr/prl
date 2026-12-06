@@ -1,4 +1,4 @@
-package main
+package action
 
 import (
 	"github.com/cli/go-gh/v2/pkg/api"
@@ -6,9 +6,9 @@ import (
 	"github.com/gechr/prl/internal/github"
 )
 
-// actionRunner creates an ActionRunner, initializing a GraphQL client
+// RunnerFor creates a Runner, initializing a GraphQL client
 // only when the CLI flags require one.
-func actionRunnerFor(clients *github.Clients, cli *cli.CLI) (*ActionRunner, error) {
+func RunnerFor(clients *github.Clients, cli *cli.CLI) (*Runner, error) {
 	var gql *api.GraphQLClient
 	if cli.Approve || cli.DeleteBranch || cli.ForceMerge || cli.MarkDraft || cli.MarkReady ||
 		cli.Merge != nil || cli.Unsubscribe {
@@ -18,5 +18,5 @@ func actionRunnerFor(clients *github.Clients, cli *cli.CLI) (*ActionRunner, erro
 			return nil, err
 		}
 	}
-	return NewActionRunner(clients.REST, gql), nil
+	return NewRunner(clients.REST, gql), nil
 }

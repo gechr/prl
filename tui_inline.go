@@ -19,6 +19,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/render"
 )
 
@@ -36,14 +37,10 @@ const (
 	inlineEditUnavailable = "Cannot edit this comment"
 )
 
-var errInlineHeadChanged = errors.New(
-	"diff changed, press Esc and select the lines again to use this draft",
-)
-
 type inlineTarget struct {
 	key         github.PRKey
 	head        string
-	base        diffBase // a tip SHA exists only on older, digest-less drafts
+	base        action.DiffBase // a tip SHA exists only on older, digest-less drafts
 	patchDigest string
 	lines       diff.LineRange
 	thread      string
@@ -341,7 +338,7 @@ func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.
 }
 
 func (m tuiModel) canCommentOnDiff(key github.PRKey) bool {
-	return m.diffConfig().ReviewCommentsEnabled() && m.actions != nil && m.actions.rest != nil &&
+	return m.diffConfig().ReviewCommentsEnabled() && m.actions != nil && m.actions.REST != nil &&
 		m.diffCache[key].headSHA != ""
 }
 
@@ -642,7 +639,7 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 	}
 	if target.thread == "" &&
 		(m.reviewOutdated() || !target.matchesDiff(m.diffCache[target.key]) || m.patch == nil) {
-		e.err = errInlineHeadChanged.Error()
+		e.err = action.ErrInlineHeadChanged.Error()
 		return m.refreshCachedDiff(target.key)
 	}
 	actions, pull := m.actions, *pr
@@ -671,7 +668,7 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 		var ok bool
 		lines, ok = m.patch.ReviewRange(lines)
 		if !ok {
-			e.err = errInlineHeadChanged.Error()
+			e.err = action.ErrInlineHeadChanged.Error()
 			return nil
 		}
 	default:
@@ -686,13 +683,17 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 		m.inlinePosts = make(map[string]*inlineComposer)
 	}
 	m.inlinePosts[target.fileName()] = e
-	comparison := newDiffComparison(target.head, m.diffCache[target.key].base, target.patchDigest)
+	comparison := action.NewDiffComparison(
+		target.head,
+		m.diffCache[target.key].base,
+		target.patchDigest,
+	)
 	return m.trackAction(func() tea.Msg {
 		var err error
 		if target.commentID != 0 {
-			err = actions.editInlineComment(pull, target.commentID, body)
+			err = actions.EditInlineComment(pull, target.commentID, body)
 		} else {
-			err = actions.postInline(pull, comparison, lines, replyID, body)
+			err = actions.PostInline(pull, comparison, lines, replyID, body)
 		}
 		return inlinePostedMsg{editor: e, err: err}
 	})
@@ -713,7 +714,7 @@ func (m *tuiModel) finishInlinePost(msg inlinePostedMsg) tea.Cmd {
 			}
 			notice = tuiFlashMessage(m, "Could not submit comment: "+msg.err.Error(), true)
 		}
-		if errors.Is(msg.err, errInlineHeadChanged) {
+		if errors.Is(msg.err, action.ErrInlineHeadChanged) {
 			m.invalidateDiffHead(e.target.key)
 			return tea.Batch(notice, m.refreshCachedDiff(e.target.key))
 		}

@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/search"
 )
 
@@ -100,7 +101,7 @@ func (m *tuiModel) fetchDetailCmd(idx int) tea.Cmd {
 	version, actions := m.reviewVersion(pr), m.actions
 	return m.trackRead(func() tea.Msg {
 		owner, repo := github.OwnerRepo(pr)
-		detail, err := actions.fetchPRDetail(owner, repo, pr.Number, pr.NodeID)
+		detail, err := actions.FetchPRDetail(owner, repo, pr.Number, pr.NodeID)
 		stamp := reviewStamp{reviewVersion: version, fetchedAt: time.Now()}
 		return detailFetchedMsg{reviewStamp: stamp, key: key, detail: detail, err: err}
 	})
@@ -165,7 +166,7 @@ func (m *tuiModel) handleDetailFetched(msg detailFetchedMsg) tea.Cmd {
 	return nil
 }
 
-func (m *tuiModel) setDetailContent(detail PRDetail) {
+func (m *tuiModel) setDetailContent(detail action.PRDetail) {
 	m.detail = detail
 	m.contentRevision++
 	m.detailLines = m.renderDetailContent()
@@ -174,7 +175,7 @@ func (m *tuiModel) setDetailContent(detail PRDetail) {
 
 func (m *tuiModel) showDetail(
 	key github.PRKey,
-	detail PRDetail,
+	detail action.PRDetail,
 	idx int,
 	from fx.Direction,
 ) tea.Cmd {

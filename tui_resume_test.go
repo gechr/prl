@@ -16,6 +16,8 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/github/search"
@@ -228,7 +230,7 @@ func TestResumedReviewWaitsForLiveContent(t *testing.T) {
 			pr.NodeID = ""
 			key := github.MakePRKey(pr)
 			m := resumeTestModel([]github.PullRequest{pr})
-			m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+			m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 				if strings.HasSuffix(req.URL.Path, "/reviews") ||
 					strings.HasSuffix(req.URL.Path, "/files") {
 					return githubtest.JSONResponse(req, http.StatusOK, "[]"), nil
@@ -239,15 +241,15 @@ func TestResumedReviewWaitsForLiveContent(t *testing.T) {
 					`{"head":{"sha":"current"},"body":"Live description"}`,
 				), nil
 			})
-			m.actions.diffClient = testActionRunner(
+			m.actions.DiffClient = actiontest.Runner(
 				t,
 				func(req *http.Request) (*http.Response, error) {
 					return githubtest.JSONResponse(req, http.StatusOK, "+live patch"), nil
 				},
-			).rest
+			).REST
 			saved := savedSession{
 				Active: key, View: tc.view,
-				Diff: "+saved patch", Detail: PRDetail{Body: "Saved description"},
+				Diff: "+saved patch", Detail: action.PRDetail{Body: "Saved description"},
 			}
 			saved.restore(&m)
 			require.True(t, m.reviewOutdated())
@@ -296,12 +298,14 @@ func TestFailedNavigationPreservesLiveResumedDetail(t *testing.T) {
 	saved := savedSession{
 		View:   tuiViewDetail,
 		Active: key,
-		Detail: PRDetail{Body: "Saved description"},
+		Detail: action.PRDetail{Body: "Saved description"},
 	}
 	saved.restore(&m)
 	m.openDetail(m.resolveIndex(github.MakePRKey(next), -1), 0)
 	m, _ = updateModel(t, m, detailFetchedMsg{
-		key: key, reviewVersion: m.reviewVersion(pr), detail: PRDetail{Body: "Live description"},
+		key:           key,
+		reviewVersion: m.reviewVersion(pr),
+		detail:        action.PRDetail{Body: "Live description"},
 	})
 	m, _ = updateModel(t, m, detailFetchedMsg{
 		key: github.MakePRKey(next), reviewVersion: m.reviewVersion(next), err: errApproveTest,

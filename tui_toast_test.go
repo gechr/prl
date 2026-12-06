@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/render"
@@ -71,7 +72,7 @@ func TestStatusToastSlidesFromRight(t *testing.T) {
 func TestPRCloseToastsStackAndCompleteIndependently(t *testing.T) {
 	prs := []github.PullRequest{prtest.PR(1), prtest.PR(2), prtest.PR(3)}
 	m := listTUIModel(prs...)
-	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+	m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, http.MethodPatch, req.Method)
 		return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
 	})

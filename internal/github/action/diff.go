@@ -1,4 +1,4 @@
-package main
+package action
 
 import (
 	"errors"
@@ -10,36 +10,36 @@ import (
 	"github.com/gechr/prl/internal/github/search"
 )
 
-type diffBase struct {
+type DiffBase struct {
 	Ref string `json:"ref"`
 	SHA string `json:"sha,omitempty"`
 }
 
-type diffComparison struct {
+type DiffComparison struct {
 	Head struct{ SHA string }
-	Base diffBase
+	Base DiffBase
 
 	patchDigest string // empty for a review of PR details only
 	headOnly    bool   // CLI and list approvals have no displayed patch
 }
 
-func newDiffComparison(head string, base diffBase, patchDigest string) *diffComparison {
-	c := &diffComparison{Base: base, patchDigest: patchDigest}
+func NewDiffComparison(head string, base DiffBase, patchDigest string) *DiffComparison {
+	c := &DiffComparison{Base: base, patchDigest: patchDigest}
 	c.Head.SHA = head
 	return c
 }
 
 // GitHub's three-dot diff can stay identical as the base tip advances. Recheck
 // the reviewed patch only when the branch tip no longer proves its identity.
-func (c *diffComparison) checkedHead(a *ActionRunner, path string, changed error) (string, error) {
+func (c *DiffComparison) checkedHead(a *Runner, path string, changed error) (string, error) {
 	if c == nil {
 		return "", nil
 	}
 	if !c.headOnly && (c.Head.SHA == "" || c.Base.Ref == "") {
 		return "", changed
 	}
-	var current diffComparison
-	if err := a.rest.Get(path, &current); err != nil {
+	var current DiffComparison
+	if err := a.REST.Get(path, &current); err != nil {
 		return "", err
 	}
 	if current.Head.SHA == "" || (c.Head.SHA != "" && current.Head.SHA != c.Head.SHA) {
@@ -67,34 +67,34 @@ func (c *diffComparison) checkedHead(a *ActionRunner, path string, changed error
 	return c.Head.SHA, nil
 }
 
-func (a *ActionRunner) fetchDiff(
+func (a *Runner) FetchDiff(
 	owner, repo string,
 	number int,
 	withComparison bool,
-) (string, diffComparison, error) {
+) (string, DiffComparison, error) {
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-	var pr diffComparison
+	var pr DiffComparison
 	if !withComparison {
 		raw, err := a.readPullDiff(path)
 		return raw, pr, err
 	}
-	if err := a.rest.Get(path, &pr); err != nil {
+	if err := a.REST.Get(path, &pr); err != nil {
 		return "", pr, err
 	}
 	return a.readComparedDiff(path, pr)
 }
 
-func (a *ActionRunner) readComparedDiff(
+func (a *Runner) readComparedDiff(
 	path string,
-	before diffComparison,
-) (string, diffComparison, error) {
+	before DiffComparison,
+) (string, DiffComparison, error) {
 	for range 2 {
 		raw, err := a.readPullDiff(path)
 		if err != nil {
 			return "", before, err
 		}
-		var after diffComparison
-		if err := a.rest.Get(path, &after); err != nil {
+		var after DiffComparison
+		if err := a.REST.Get(path, &after); err != nil {
 			return "", after, err
 		}
 		if after.Head.SHA == "" {
@@ -105,10 +105,10 @@ func (a *ActionRunner) readComparedDiff(
 		}
 		before = after
 	}
-	return "", diffComparison{}, errors.New("pull request changed while fetching its diff")
+	return "", DiffComparison{}, errors.New("pull request changed while fetching its diff")
 }
 
-func (a *ActionRunner) readPullDiff(path string) (string, error) {
+func (a *Runner) readPullDiff(path string) (string, error) {
 	client, err := a.diffRESTClient()
 	if err != nil {
 		return "", err
@@ -122,8 +122,8 @@ func (a *ActionRunner) readPullDiff(path string) (string, error) {
 	return string(b), err
 }
 
-func selectedPRHead(pr github.PullRequest) *diffComparison {
-	c := &diffComparison{headOnly: true}
+func SelectedPRHead(pr github.PullRequest) *DiffComparison {
+	c := &DiffComparison{headOnly: true}
 	c.Head.SHA = pr.HeadSHA
 	return c
 }

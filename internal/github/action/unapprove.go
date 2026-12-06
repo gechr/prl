@@ -1,4 +1,4 @@
-package main
+package action
 
 import (
 	"fmt"
@@ -8,8 +8,8 @@ import (
 	"github.com/gechr/prl/internal/github"
 )
 
-// unapprovePR dismisses only approving reviews authored by the authenticated user.
-func (a *ActionRunner) unapprovePR(pr github.PullRequest, message string) error {
+// UnapprovePR dismisses only approving reviews authored by the authenticated user.
+func (a *Runner) UnapprovePR(pr github.PullRequest, message string) error {
 	if strings.TrimSpace(message) == "" {
 		return fmt.Errorf("an approval dismissal message is required")
 	}
@@ -31,7 +31,7 @@ func (a *ActionRunner) unapprovePR(pr github.PullRequest, message string) error 
 				Login string `json:"login"`
 			} `json:"user"`
 		}
-		if err := a.rest.Get(
+		if err := a.REST.Get(
 			fmt.Sprintf("%s?per_page=%d&page=%d", path, constant.MaxPerPage, page),
 			&reviews,
 		); err != nil {
@@ -49,7 +49,7 @@ func (a *ActionRunner) unapprovePR(pr github.PullRequest, message string) error 
 	}
 	for _, id := range ids {
 		body := jsonBody(map[string]string{"message": message})
-		if err := a.rest.Put(fmt.Sprintf("%s/%d/dismissals", path, id), body, nil); err != nil {
+		if err := a.REST.Put(fmt.Sprintf("%s/%d/dismissals", path, id), body, nil); err != nil {
 			return err
 		}
 	}

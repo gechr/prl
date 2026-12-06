@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/search"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
@@ -80,7 +81,7 @@ type sessionContent struct {
 	PRs     []search.CachedPullRequest `json:"prs"`
 	Diff    string                     `json:"diff"`
 	RawDiff bool                       `json:"rawDiff,omitempty"`
-	Detail  PRDetail                   `json:"detail"`
+	Detail  action.PRDetail            `json:"detail"`
 }
 
 type sessionPosition struct {

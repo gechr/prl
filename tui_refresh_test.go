@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/event/eventtest"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -49,7 +50,7 @@ func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 			m.selected[cursorKey] = true
 			actions, calls := changedPRTestClient(t, []int{2, 4})
 			m.actions = actions
-			m.gql = m.actions.gql
+			m.gql = m.actions.GQL
 			for _, n := range []int{2, 4} {
 				key := github.MakePRKey(prs[n-1])
 				m.beginApproval([]github.PRKey{key})
@@ -97,8 +98,8 @@ func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 func TestUnchangedActionsDoNotQueueRefresh(t *testing.T) {
 	for _, msg := range []actionMsg{
 		{action: tuiActionApproved, err: errApproveTest},
-		{action: tuiActionApproved, outcome: approveSkippedAggregate},
-		{action: tuiActionApproved, outcome: approveAlreadyViewer},
+		{action: tuiActionApproved, outcome: action.ApproveSkippedAggregate},
+		{action: tuiActionApproved, outcome: action.ApproveAlreadyViewer},
 		{action: tuiActionClosed, err: errors.New("close failed")},
 		{action: tuiActionOpened},
 	} {
@@ -114,7 +115,7 @@ func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 	first, second := prtest.PR(1), prtest.PR(2)
 	first.HeadSHA, second.HeadSHA = "original", "unrelated"
 	k1, k2 := github.MakePRKey(first), github.MakePRKey(second)
-	stale := fmt.Errorf("review precondition: %w", errReviewChanged)
+	stale := fmt.Errorf("review precondition: %w", action.ErrReviewChanged)
 	for _, tc := range []struct {
 		name string
 		msg  tea.Msg
@@ -125,7 +126,7 @@ func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 		}},
 		{"approval succeeded before stale merge", actionMsg{
 			action: tuiActionMerged, key: k1, err: stale,
-			approvals: []approvalResult{{key: k1, outcome: approvePosted}},
+			approvals: []approvalResult{{key: k1, outcome: action.ApprovePosted}},
 		}},
 		{"batch approvals", batchActionMsg{
 			action: tuiActionApproved, count: 2, failed: 2,
@@ -134,7 +135,7 @@ func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 		}},
 		{"batch approve and merge", batchActionMsg{
 			action: tuiActionMerged, count: 2, failed: 2,
-			approvals: []approvalResult{{key: k1, outcome: approveAlreadyViewer}, {key: k2, err: errApproveTest}},
+			approvals: []approvalResult{{key: k1, outcome: action.ApproveAlreadyViewer}, {key: k2, err: errApproveTest}},
 			failures:  []batchResult{{key: k1, err: stale}, {key: k2, err: errApproveTest}},
 		}},
 	} {
@@ -143,7 +144,7 @@ func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 			m.cfg = &config.Config{}
 			m.autoRefresh = false
 			actions, calls := changedPRTestClient(t, []int{1})
-			m.gql = actions.gql
+			m.gql = actions.GQL
 			m, cmd := updateModel(t, m, actionDoneMsg{msg: tc.msg})
 			require.True(t, m.changedRefreshInFlight)
 			require.False(t, m.refreshing)
@@ -175,7 +176,7 @@ func TestLateActionRefreshesAfterExit(t *testing.T) {
 	require.False(t, m.refreshing)
 	actions, calls := changedPRTestClient(t, []int{1})
 	m.actions = actions
-	m.gql = m.actions.gql
+	m.gql = m.actions.GQL
 	m, cmd := updateModel(t, m, actionDoneMsg{msg: approvedMsg(key, nil)})
 	require.True(t, m.changedRefreshInFlight)
 	require.False(t, m.refreshing)
@@ -219,8 +220,8 @@ func TestBatchRefreshIncludesOnlySuccessfulMutations(t *testing.T) {
 		failed: 1,
 		keys:   []github.PRKey{k1, k2},
 		approvals: []approvalResult{
-			{key: k1, outcome: approvePosted},
-			{key: k2, outcome: approveAlreadyViewer},
+			{key: k1, outcome: action.ApprovePosted},
+			{key: k2, outcome: action.ApproveAlreadyViewer},
 		},
 		failures: []batchResult{{key: k3, err: errApproveTest}},
 	})
@@ -232,7 +233,7 @@ func TestApprovalRefreshesEvenWhenMergeFails(t *testing.T) {
 	key := m.rowKeyAt(0)
 	m, _ = updateModel(t, m, actionMsg{
 		key: key, action: tuiActionMerged, err: errors.New("merge failed"),
-		approvals: []approvalResult{{key: key, outcome: approvePosted}},
+		approvals: []approvalResult{{key: key, outcome: action.ApprovePosted}},
 	})
 	require.Equal(t, github.PRKeys{key: true}, m.changedPRs)
 }
@@ -369,7 +370,7 @@ func TestStatusEventKeepsConfirmedApprovalAndHiddenRows(t *testing.T) {
 	first, second := prtest.PR(1), prtest.PR(2)
 	m := approvalTestModel(constant.ReviewFilterSelfRequired, first, second)
 	key := github.MakePRKey(first)
-	m.settleApprovals([]approvalResult{{key: key, outcome: approveAlreadyViewer}})
+	m.settleApprovals([]approvalResult{{key: key, outcome: action.ApproveAlreadyViewer}})
 	other := github.MakePRKey(second)
 	m.applyActionState(other, tuiActionClosed)
 	m.applyChangedPRs(
@@ -608,7 +609,7 @@ func TestFocusCatchupKeepsToastQuiet(t *testing.T) {
 	require.Empty(t, m.toasts.latest().text)
 }
 
-func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
+func changedPRTestClient(t *testing.T, numbers []int) (*action.Runner, *int) {
 	t.Helper()
 	calls := 0
 	gql, err := api.NewGraphQLClient(api.ClientOptions{
@@ -666,5 +667,5 @@ func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
 		}),
 	})
 	require.NoError(t, err)
-	return NewActionRunner(nil, gql), &calls
+	return action.NewRunner(nil, gql), &calls
 }

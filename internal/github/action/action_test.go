@@ -1,4 +1,4 @@
-package main
+package action //nolint:testpackage // exercises unexported internals
 
 import (
 	"cmp"
@@ -31,24 +31,24 @@ import (
 type fakeBranchAPI struct {
 	mu           sync.Mutex
 	got          []string
-	head         string // JSON for the closed PR's head
+	Head         string `json:"-"` // JSON for the closed PR's head
 	headUser     string // open PR node using the branch as its head
 	baseUser     string // open PR node stacked on the branch
 	refMissing   bool
 	checkStatus  int
-	deleteStatus int
+	DeleteStatus int `json:"-"`
 }
 
-func (f *fakeBranchAPI) runner(t *testing.T) *ActionRunner {
+func (f *fakeBranchAPI) Runner(t *testing.T) *Runner {
 	t.Helper()
 	actions := testActionRunner(t, f.roundTrip)
 	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(f.roundTrip))
 	require.NoError(t, err)
-	actions.gql = gql
+	actions.GQL = gql
 	return actions
 }
 
-func (f *fakeBranchAPI) requests() []string {
+func (f *fakeBranchAPI) Requests() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.got)
@@ -61,7 +61,7 @@ func (f *fakeBranchAPI) roundTrip(r *http.Request) (*http.Response, error) {
 	switch r.Method {
 	case http.MethodPatch:
 		f.got = append(f.got, request)
-		return githubtest.JSONResponse(r, http.StatusOK, `{"head":`+f.head+`}`), nil
+		return githubtest.JSONResponse(r, http.StatusOK, `{"head":`+f.Head+`}`), nil
 	case http.MethodPost:
 		var body struct {
 			Variables map[string]string `json:"variables"`
@@ -89,7 +89,7 @@ func (f *fakeBranchAPI) roundTrip(r *http.Request) (*http.Response, error) {
 			`,"pullRequests":`+nodes(f.baseUser)+`}}}`), nil
 	case http.MethodDelete:
 		f.got = append(f.got, request)
-		status := cmp.Or(f.deleteStatus, http.StatusNoContent)
+		status := cmp.Or(f.DeleteStatus, http.StatusNoContent)
 		return githubtest.JSONResponse(r, status, `{"message":"Reference does not exist"}`), nil
 	}
 	return nil, fmt.Errorf("unexpected request %s", request)
@@ -146,14 +146,14 @@ func TestMergeOrAutomergeBlockedStillTriesDirectMergeFirst(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
+	actions := NewRunner(rest, gql)
 	pr := github.PullRequest{
 		MergeStatus: github.MergeStatusBlocked,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
 
-	_, err = actions.mergeOrAutomerge("owner", "repo", pr)
+	_, err = actions.MergeOrAutomerge("owner", "repo", pr)
 	require.Error(t, err)
 	require.Equal(
 		t,
@@ -195,16 +195,16 @@ func TestMergeOrAutomergeReadyStillPrefersDirectMerge(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
+	actions := NewRunner(rest, gql)
 	pr := github.PullRequest{
 		MergeStatus: github.MergeStatusReady,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
 
-	result, err := actions.mergeOrAutomerge("owner", "repo", pr)
+	result, err := actions.MergeOrAutomerge("owner", "repo", pr)
 	require.NoError(t, err)
-	require.Equal(t, resultMerged, result)
+	require.Equal(t, ResultMerged, result)
 	require.EqualValues(t, 1, mergeCalls.Load())
 }
 
@@ -257,16 +257,16 @@ func TestMergeOrAutomergeBlockedFallsBackToAutoMergeWhenQueueUnavailable(t *test
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
+	actions := NewRunner(rest, gql)
 	pr := github.PullRequest{
 		MergeStatus: github.MergeStatusBlocked,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
 
-	result, err := actions.mergeOrAutomerge("owner", "repo", pr)
+	result, err := actions.MergeOrAutomerge("owner", "repo", pr)
 	require.NoError(t, err)
-	require.Equal(t, resultAutomerged, result)
+	require.Equal(t, ResultAutomerged, result)
 }
 
 func TestMergeOrAutomergeQueueTakesPriorityOverAutomerge(t *testing.T) {
@@ -324,16 +324,16 @@ func TestMergeOrAutomergeQueueTakesPriorityOverAutomerge(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
+	actions := NewRunner(rest, gql)
 	pr := github.PullRequest{
 		MergeStatus: github.MergeStatusBlocked,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
 
-	result, err := actions.mergeOrAutomerge("owner", "repo", pr)
+	result, err := actions.MergeOrAutomerge("owner", "repo", pr)
 	require.NoError(t, err)
-	require.Equal(t, resultEnqueued, result)
+	require.Equal(t, ResultEnqueued, result)
 	require.EqualValues(t, 1, mergeCalls.Load())
 	require.Zero(t, autoCalls.Load(), "automerge should not run after enqueue succeeds")
 }
@@ -387,14 +387,14 @@ func TestMergeOrAutomergeIgnoresMissingMergeQueueInFinalError(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
+	actions := NewRunner(rest, gql)
 	pr := github.PullRequest{
 		MergeStatus: github.MergeStatusBlocked,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
 
-	_, err = actions.mergeOrAutomerge("owner", "repo", pr)
+	_, err = actions.MergeOrAutomerge("owner", "repo", pr)
 	require.Error(t, err)
 	require.Equal(
 		t,
@@ -449,7 +449,7 @@ func TestAutomergeMutationsUseCurrentGitHubFieldNames(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
+	actions := NewRunner(rest, gql)
 
 	require.NoError(t, actions.enableAutomerge("PR_node", ""))
 	require.NoError(t, actions.disableAutomerge("PR_node"))
@@ -500,7 +500,7 @@ func TestExecuteBulkUnsubscribeResolvesCurrentLoginOnce(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
+	actions := NewRunner(rest, gql)
 	err = actions.Execute(&cli.CLI{Unsubscribe: true}, []github.PullRequest{
 		{
 			NodeID:     "PR_1",
@@ -586,7 +586,7 @@ func TestExecuteForceMergeBatchesCheckPolling(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
+	actions := NewRunner(rest, gql)
 	prs := []github.PullRequest{
 		{
 			NodeID:     "PR_1",
@@ -653,7 +653,7 @@ func TestForceMergeCheckPollReachesLateWaiter(t *testing.T) {
 			}),
 		)
 		require.NoError(t, err)
-		batcher := newCheckStateBatcher(NewActionRunner(nil, gql), []github.PullRequest{pr})
+		batcher := newCheckStateBatcher(NewRunner(nil, gql), []github.PullRequest{pr})
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go batcher.run(ctx)
@@ -722,15 +722,15 @@ func TestFetchPRDetailUsesSingleGraphQLPageWhenItFits(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
-	detail, err := actions.fetchPRDetail("owner", "repo", 42, "PR_node")
+	actions := NewRunner(rest, gql)
+	detail, err := actions.FetchPRDetail("owner", "repo", 42, "PR_node")
 	require.NoError(t, err)
 
 	require.Zero(t, restCalls.Load())
 	require.EqualValues(t, 1, gqlCalls.Load())
 	require.Equal(t, "hello world", detail.Body)
-	require.Equal(t, "reviewed", detail.headSHA)
-	require.Equal(t, "main", detail.baseRef)
+	require.Equal(t, "reviewed", detail.HeadSHA)
+	require.Equal(t, "main", detail.BaseRef)
 	require.Equal(t, constant.ValueBehind, detail.MergeableState)
 	require.NotNil(t, detail.MergeStatus)
 	require.Equal(t, github.MergeStatusCIPending, *detail.MergeStatus)
@@ -805,8 +805,8 @@ func TestFetchPRDetailPaginatesFilesWhenNeeded(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, gql)
-	detail, err := actions.fetchPRDetail("owner", "repo", 42, "PR_node")
+	actions := NewRunner(rest, gql)
+	detail, err := actions.FetchPRDetail("owner", "repo", 42, "PR_node")
 	require.NoError(t, err)
 
 	require.EqualValues(t, 2, gqlCalls.Load())
@@ -854,20 +854,20 @@ func TestFetchDiffReusesDedicatedClient(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, nil)
-	actions.diffClient = diffREST
+	actions := NewRunner(rest, nil)
+	actions.DiffClient = diffREST
 
-	diff, sha, err := actions.fetchDiff("owner", "repo", 42, true)
+	diff, sha, err := actions.FetchDiff("owner", "repo", 42, true)
 	require.NoError(t, err)
 	require.Equal(t, "diff --git a/a.txt b/a.txt", diff)
 	require.Equal(t, "abc123", sha.Head.SHA)
-	firstClient := actions.diffClient
+	firstClient := actions.DiffClient
 
-	diff, sha, err = actions.fetchDiff("owner", "repo", 42, false)
+	diff, sha, err = actions.FetchDiff("owner", "repo", 42, false)
 	require.NoError(t, err)
 	require.Equal(t, "diff --git a/a.txt b/a.txt", diff)
 	require.Empty(t, sha)
-	require.Same(t, firstClient, actions.diffClient)
+	require.Same(t, firstClient, actions.DiffClient)
 	require.EqualValues(t, 2, diffCalls.Load())
 	require.EqualValues(t, 2, shaCalls.Load())
 }
@@ -890,8 +890,8 @@ func TestIsBranchUpToDateErrMatchesNoNewCommitsResponse(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	actions := NewActionRunner(rest, nil)
-	err = actions.updateBranch("owner", "repo", 42, nil)
+	actions := NewRunner(rest, nil)
+	err = actions.UpdateBranch("owner", "repo", 42, nil)
 	require.Error(t, err)
 	require.True(t, isBranchUpToDateErr(err), "expected up-to-date error, got %v", err)
 
@@ -914,10 +914,10 @@ func TestApprovePRSkipsWhenViewerKnownApproved(t *testing.T) {
 	pr.ViewerApproved = true
 	pr.ViewerApprovalLoaded = true
 
-	outcome, err := NewActionRunner(rest, gql).approvePR(pr)
+	outcome, err := NewRunner(rest, gql).approvePR(pr)
 
 	require.NoError(t, err)
-	require.Equal(t, approveAlreadyViewer, outcome)
+	require.Equal(t, ApproveAlreadyViewer, outcome)
 	require.Zero(t, posts.Load())
 }
 
@@ -930,7 +930,7 @@ func TestApprovePRRechecksStaleViewerState(t *testing.T) {
 	outcome, err := actions.approvePR(pr)
 
 	require.NoError(t, err)
-	require.Equal(t, approveAlreadyViewer, outcome)
+	require.Equal(t, ApproveAlreadyViewer, outcome)
 	require.Zero(t, posts.Load())
 }
 
@@ -944,7 +944,7 @@ func TestApprovePRPostsWhenOnlyOthersApproved(t *testing.T) {
 	outcome, err := actions.approvePR(pr)
 
 	require.NoError(t, err)
-	require.Equal(t, approvePosted, outcome)
+	require.Equal(t, ApprovePosted, outcome)
 	require.EqualValues(t, 1, posts.Load())
 }
 
@@ -961,10 +961,10 @@ func TestApprovePRFallsBackToAggregateWhenViewerUnknown(t *testing.T) {
 	pr.ReviewDecision = constant.ReviewApproved
 	pr.ReviewDecisionLoaded = true
 
-	outcome, err := NewActionRunner(rest, nil).approvePR(pr)
+	outcome, err := NewRunner(rest, nil).approvePR(pr)
 
 	require.NoError(t, err)
-	require.Equal(t, approveSkippedAggregate, outcome)
+	require.Equal(t, ApproveSkippedAggregate, outcome)
 }
 
 func TestExecuteForceMergeFailureReturnsError(t *testing.T) {
@@ -987,7 +987,7 @@ func TestExecuteForceMergeFailureReturnsError(t *testing.T) {
 	gql, err := api.NewGraphQLClient(opts)
 	require.NoError(t, err)
 
-	err = NewActionRunner(rest, gql).Execute(&cli.CLI{ForceMerge: true}, []github.PullRequest{{
+	err = NewRunner(rest, gql).Execute(&cli.CLI{ForceMerge: true}, []github.PullRequest{{
 		NodeID:     "PR_1",
 		Number:     1,
 		URL:        "https://github.com/example/repo/pull/1",
@@ -1000,7 +1000,7 @@ func TestConcurrentDiffClientInitialization(t *testing.T) {
 	t.Setenv("GH_HOST", "github.com")
 	t.Setenv("GH_CONFIG_DIR", t.TempDir())
 	t.Setenv("GH_TOKEN", "test")
-	actions := NewActionRunner(nil, nil)
+	actions := NewRunner(nil, nil)
 	type result struct {
 		client *api.RESTClient
 		err    error
@@ -1043,12 +1043,12 @@ func TestClosePRDeleteBranch(t *testing.T) {
 	}{
 		{
 			name: "same repo",
-			fake: &fakeBranchAPI{head: sameRepo},
+			fake: &fakeBranchAPI{Head: sameRepo},
 			want: []string{patch, check, deleteHead},
 		},
 		{
 			name: "fork",
-			fake: &fakeBranchAPI{head: `{"ref":"topic","repo":{"full_name":"contributor/fork"}}`},
+			fake: &fakeBranchAPI{Head: `{"ref":"topic","repo":{"full_name":"contributor/fork"}}`},
 			want: []string{
 				patch,
 				"POST /graphql contributor/fork refs/heads/topic base=topic",
@@ -1057,17 +1057,17 @@ func TestClosePRDeleteBranch(t *testing.T) {
 		},
 		{
 			name: "deleted fork",
-			fake: &fakeBranchAPI{head: `{"ref":"topic","repo":null}`},
+			fake: &fakeBranchAPI{Head: `{"ref":"topic","repo":null}`},
 			want: []string{patch},
 		},
 		{
 			name: "branch already gone",
-			fake: &fakeBranchAPI{head: sameRepo, refMissing: true},
+			fake: &fakeBranchAPI{Head: sameRepo, refMissing: true},
 			want: []string{patch, check},
 		},
 		{
 			name: "fragment character",
-			fake: &fakeBranchAPI{head: `{"ref":"group/topic#one","repo":{"full_name":"owner/repo"}}`},
+			fake: &fakeBranchAPI{Head: `{"ref":"group/topic#one","repo":{"full_name":"owner/repo"}}`},
 			want: []string{
 				patch,
 				"POST /graphql owner/repo refs/heads/group/topic#one base=group/topic#one",
@@ -1076,7 +1076,7 @@ func TestClosePRDeleteBranch(t *testing.T) {
 		},
 		{
 			name: "percent escape",
-			fake: &fakeBranchAPI{head: `{"ref":"group/topic%23one","repo":{"full_name":"owner/repo"}}`},
+			fake: &fakeBranchAPI{Head: `{"ref":"group/topic%23one","repo":{"full_name":"owner/repo"}}`},
 			want: []string{
 				patch,
 				"POST /graphql owner/repo refs/heads/group/topic%23one base=group/topic%23one",
@@ -1086,7 +1086,7 @@ func TestClosePRDeleteBranch(t *testing.T) {
 		{
 			name: "stacked PR uses branch as base",
 			fake: &fakeBranchAPI{
-				head:     sameRepo,
+				Head:     sameRepo,
 				baseUser: `{"number":8,"repository":{"nameWithOwner":"owner/repo"}}`,
 			},
 			want:     []string{patch, check},
@@ -1096,7 +1096,7 @@ func TestClosePRDeleteBranch(t *testing.T) {
 			// The same branch also backs a PR into a sibling fork.
 			name: "PR into another repo uses branch as head",
 			fake: &fakeBranchAPI{
-				head:     `{"ref":"topic","repo":{"full_name":"contributor/fork"}}`,
+				Head:     `{"ref":"topic","repo":{"full_name":"contributor/fork"}}`,
 				headUser: `{"number":3,"repository":{"nameWithOwner":"sibling/fork"}}`,
 			},
 			want: []string{
@@ -1107,21 +1107,21 @@ func TestClosePRDeleteBranch(t *testing.T) {
 		},
 		{
 			name:     "check fails",
-			fake:     &fakeBranchAPI{head: sameRepo, checkStatus: http.StatusBadGateway},
+			fake:     &fakeBranchAPI{Head: sameRepo, checkStatus: http.StatusBadGateway},
 			want:     []string{patch, check},
 			wantKept: "checking for other PRs failed",
 		},
 		{
 			name:     "delete fails",
-			fake:     &fakeBranchAPI{head: sameRepo, deleteStatus: http.StatusUnprocessableEntity},
+			fake:     &fakeBranchAPI{Head: sameRepo, DeleteStatus: http.StatusUnprocessableEntity},
 			want:     []string{patch, check, deleteHead},
 			wantKept: "deleting it failed",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := tc.fake
-			err := fake.runner(t).closePR("owner", "repo", 7, "", true)
-			require.Equal(t, tc.want, fake.requests())
+			err := fake.Runner(t).ClosePR("owner", "repo", 7, "", true)
+			require.Equal(t, tc.want, fake.Requests())
 			if tc.wantKept == "" {
 				require.NoError(t, err)
 				return
@@ -1134,14 +1134,14 @@ func TestClosePRDeleteBranch(t *testing.T) {
 }
 
 func TestClosePRKeepsBranchWithoutDeleteFlag(t *testing.T) {
-	fake := &fakeBranchAPI{head: `{"ref":"topic","repo":{"full_name":"owner/repo"}}`}
-	require.NoError(t, fake.runner(t).closePR("owner", "repo", 7, "", false))
-	require.Equal(t, []string{"PATCH /repos/owner/repo/pulls/7"}, fake.requests())
+	fake := &fakeBranchAPI{Head: `{"ref":"topic","repo":{"full_name":"owner/repo"}}`}
+	require.NoError(t, fake.Runner(t).ClosePR("owner", "repo", 7, "", false))
+	require.Equal(t, []string{"PATCH /repos/owner/repo/pulls/7"}, fake.Requests())
 }
 
-// approveTestRunner returns an ActionRunner whose GraphQL viewer-review query
+// approveTestRunner returns an Runner whose GraphQL viewer-review query
 // reports viewerApproved, and counts approval POSTs.
-func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *ActionRunner {
+func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *Runner {
 	t.Helper()
 	state := "COMMENTED"
 	if viewerApproved {
@@ -1163,7 +1163,7 @@ func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *
 					`{"author":{"login":"reviewer"},"state":"`+state+`"}]}}]}}`,
 			), nil
 		case "/repos/owner/repo/pulls/42":
-			return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
+			return githubtest.JSONResponse(req, http.StatusOK, githubtest.ReviewComparison), nil
 		case "/repos/owner/repo/pulls/42/reviews":
 			posts.Add(1)
 			return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
@@ -1176,7 +1176,7 @@ func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *
 	require.NoError(t, err)
 	gql, err := api.NewGraphQLClient(opts)
 	require.NoError(t, err)
-	return NewActionRunner(rest, gql)
+	return NewRunner(rest, gql)
 }
 
 func approveTestPR() github.PullRequest {

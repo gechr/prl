@@ -30,6 +30,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin"
@@ -935,7 +936,7 @@ func runActions(cli *cli.CLI, clients *github.Clients, prs []github.PullRequest)
 	if !cli.HasAction() {
 		return nil
 	}
-	actions, err := actionRunnerFor(clients, cli)
+	actions, err := action.RunnerFor(clients, cli)
 	if err != nil {
 		return err
 	}

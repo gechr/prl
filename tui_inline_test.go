@@ -19,6 +19,8 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin/plugintest"
@@ -513,10 +515,10 @@ func TestInlineRefusesChangedHead(t *testing.T) {
 	require.True(t, ok)
 	result, ok := done.msg.(inlinePostedMsg)
 	require.True(t, ok)
-	require.ErrorIs(t, result.err, errInlineHeadChanged)
+	require.ErrorIs(t, result.err, action.ErrInlineHeadChanged)
 	m.finishInlinePost(result)
 	require.Equal(t, "Keep this draft", m.inline.input.Value())
-	require.Equal(t, errInlineHeadChanged.Error(), m.inline.err)
+	require.Equal(t, action.ErrInlineHeadChanged.Error(), m.inline.err)
 }
 
 func TestInlineDragClaimsSelectionAndShowsRail(t *testing.T) {
@@ -1174,7 +1176,7 @@ func TestResolveInlineThread(t *testing.T) {
 	m := inlineDiffModel(t, 100, config.ThemeDark, transport)
 	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
-	m.actions.gql = gql
+	m.actions.GQL = gql
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
 	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
 		head: "revision-one", threads: []diff.Thread{
@@ -1209,14 +1211,14 @@ func inlineDiffModel(
 	t.Helper()
 	m := nativeDiffModel(t, width, config.TUIDiffConfig{Theme: theme})
 	m.applyWindowSize(width, 24)
-	m.actions = testActionRunner(t, transport)
+	m.actions = actiontest.Runner(t, transport)
 	m.diffCache = map[github.PRKey]diffFetchedMsg{
 		m.diffKey: {
 			key:         m.diffKey,
 			diff:        m.diff,
 			patch:       m.patch,
 			headSHA:     "revision-one",
-			base:        diffBase{Ref: "main", SHA: "base-one"},
+			base:        action.DiffBase{Ref: "main", SHA: "base-one"},
 			patchDigest: search.HashString(m.diff),
 			fetchedAt:   time.Now(),
 		},

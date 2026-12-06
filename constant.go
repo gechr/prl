@@ -15,22 +15,8 @@ const helpGap = "  "
 // Filter/state string values.
 const (
 	valueAdded   = "added"
-	valueDeleted = "deleted"
 	valueHide    = "hide"
-	valueRemoved = "removed"
 	valueRenamed = "renamed"
-
-	// JSON/GraphQL field names exchanged with the GitHub API.
-	keyAfter = "after"
-
-	mediaTypeGitHubDiff = "application/vnd.github.diff"
-)
-
-// GitHub API status values.
-const (
-	valueCIInProgress = "IN_PROGRESS"
-	valueCIQueued     = "QUEUED"
-	valueCIUnknown    = "UNKNOWN"
 )
 
 // Action result strings.
@@ -39,16 +25,13 @@ const (
 	resultApprovalPending = "Approval pending"
 	resultApproved        = "Approved"
 	resultUnapproved      = "Unapproved"
-	resultAutomerged      = "Automerge enabled"
 	resultBranchUpdated   = "Branch updated"
 	resultClosed          = "Closed"
 	resultCommented       = "Commented"
 	resultCopied          = "Copied"
-	resultEnqueued        = "Enqueued"
 	resultForceMerged     = "Force-merged"
 	resultMarkedDraft     = "Marked draft"
 	resultMarkedReady     = "Marked ready"
-	resultMerged          = "Merged"
 	resultOpened          = "Opened"
 	resultReopened        = "Reopened"
 	resultReviewRequested = "Copilot review requested"
@@ -83,8 +66,6 @@ const (
 // ansiSpinnerClear erases the spinner line and restores the cursor. Composed
 // from xansi primitives so the shared package owns the literals.
 const ansiSpinnerClear = xansi.ClearLine + xansi.ShowCursor
-
-const ciStatusCompleted = "completed"
 
 // UI layout.
 const (

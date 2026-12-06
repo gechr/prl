@@ -10,6 +10,7 @@ import (
 	"github.com/gechr/primer/pick"
 	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/render"
 	xslices "github.com/gechr/x/slices"
 )
@@ -66,7 +67,7 @@ func interactiveSelect(rows []render.TableRow, header string) ([]render.TableRow
 
 // interactiveEdit presents an edit TUI for the selected PRs with ctrl+n/ctrl+p navigation.
 // Bodies are fetched lazily. Changes are only submitted on ctrl+s.
-func interactiveEdit(actions *ActionRunner, prs []github.PullRequest) error {
+func interactiveEdit(actions *action.Runner, prs []github.PullRequest) error {
 	entries := make([]input.EditorEntry, len(prs))
 	for i, pr := range prs {
 		entries[i] = input.EditorEntry{Label: pr.Ref(), Title: pr.Title}
@@ -78,7 +79,7 @@ func interactiveEdit(actions *ActionRunner, prs []github.PullRequest) error {
 		input.WithBodyFetch(func(index int) (string, error) {
 			pr := prs[index]
 			owner, repo := github.OwnerRepo(pr)
-			return actions.fetchPRBody(owner, repo, pr.Number)
+			return actions.FetchPRBody(owner, repo, pr.Number)
 		}),
 	)
 	if err != nil {
@@ -99,7 +100,7 @@ func interactiveEdit(actions *ActionRunner, prs []github.PullRequest) error {
 		}
 
 		owner, repo := github.OwnerRepo(pr)
-		if err := actions.updatePR(owner, repo, pr.Number, result.Title, result.Body); err != nil {
+		if err := actions.UpdatePR(owner, repo, pr.Number, result.Title, result.Body); err != nil {
 			return fmt.Errorf("updating %s: %w", pr.URL, err)
 		}
 		clog.Success().

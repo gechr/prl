@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
@@ -34,7 +36,7 @@ func TestApprovalCompletionKeepsReplacementHeadState(t *testing.T) {
 		{name: "selected", input: "original"},
 		{name: "batch", input: "original", batch: true},
 		{name: "resolved head", batch: true},
-		{name: "review", review: &reviewedRevision{head: "original", base: diffBase{Ref: "main"}}},
+		{name: "review", review: &reviewedRevision{head: "original", base: action.DiffBase{Ref: "main"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			first, second := prtest.PR(1), prtest.PR(2)
@@ -42,7 +44,7 @@ func TestApprovalCompletionKeepsReplacementHeadState(t *testing.T) {
 			second.HeadSHA = "original"
 			key := github.MakePRKey(first)
 			m := approvalTestModel("", first, second)
-			m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+			m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodGet {
 					return githubtest.JSONResponse(
 						req,

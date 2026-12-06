@@ -11,6 +11,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/search"
@@ -105,7 +106,9 @@ func TestPaginatedCheckSuites(t *testing.T) {
 				require.NoError(t, err)
 				var status github.MergeStatus
 				if view == "detail" {
-					detail, detailErr := (&ActionRunner{gql: gql}).fetchPRDetailFirstPage("request")
+					detail, detailErr := (&action.Runner{GQL: gql}).FetchPRDetailFirstPage(
+						"request",
+					)
 					require.NoError(t, detailErr)
 					status = detail.MergeStatus
 				} else {

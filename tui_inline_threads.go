@@ -187,7 +187,7 @@ func (m tuiModel) replyRoot(target inlineTarget) int64 {
 }
 
 func (m *tuiModel) refreshThreads() tea.Cmd {
-	if m.view != tuiViewDiff || !m.inlineAvailable() || m.actions.gql == nil || m.reviewOutdated() {
+	if m.view != tuiViewDiff || !m.inlineAvailable() || m.actions.GQL == nil || m.reviewOutdated() {
 		return nil
 	}
 	key := m.diffKey
@@ -210,7 +210,7 @@ func (m *tuiModel) refreshThreads() tea.Cmd {
 	entry.loading = true
 	actions, pull, gen := m.actions, *pr, entry.gen
 	return m.trackRead(func() tea.Msg {
-		threads, remoteHead, err := actions.fetchThreads(pull)
+		threads, remoteHead, err := actions.FetchThreads(pull)
 		return inlineThreadsMsg{
 			key:           key,
 			requestedHead: head,
@@ -350,7 +350,7 @@ func (m *tuiModel) confirmDeleteComment(req deleteCommentRequest) {
 	m.confirmCmd = func() tea.Msg {
 		return deleteCommentResult{
 			deleteCommentRequest: req,
-			err:                  actions.deleteInlineComment(pull, req.id),
+			err:                  actions.DeleteInlineComment(pull, req.id),
 		}
 	}
 }
@@ -391,7 +391,7 @@ func (m *tuiModel) finishDeleteComment(msg deleteCommentResult) tea.Cmd {
 
 func (m *tuiModel) setThreadResolution(req threadResolutionRequest) tea.Cmd {
 	if m.view != tuiViewDiff || m.diffKey != req.key || !m.inlineAvailable() ||
-		m.actions.gql == nil ||
+		m.actions.GQL == nil ||
 		m.confirmUsesDialog() ||
 		m.help != nil ||
 		m.resolvingThreads[req.thread] {
@@ -407,10 +407,10 @@ func (m *tuiModel) setThreadResolution(req threadResolutionRequest) tea.Cmd {
 	m.resolvingThreads[req.thread] = true
 	actions := m.actions
 	return m.trackAction(func() tea.Msg {
-		node, err := actions.setThreadResolution(req.thread, req.resolved)
+		node, err := actions.SetThreadResolution(req.thread, req.resolved)
 		return threadResolutionResult{
 			threadResolutionRequest: req,
-			canChange:               node.canChangeResolution(),
+			canChange:               node.CanChangeResolution(),
 			err:                     err,
 		}
 	})

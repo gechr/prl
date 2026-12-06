@@ -10,6 +10,7 @@ import (
 	"github.com/gechr/clog"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/render"
 )
@@ -18,38 +19,38 @@ import (
 // content with a revision-checked read only when the reviewer takes an action.
 type reviewedRevision struct {
 	head        string
-	base        diffBase
+	base        action.DiffBase
 	patchDigest string
 	verifyDiff  bool
 }
 
 func (r *reviewedRevision) resolve(
-	a *ActionRunner,
+	a *action.Runner,
 	pr github.PullRequest,
-) (*diffComparison, error) {
+) (*action.DiffComparison, error) {
 	if r == nil {
-		return selectedPRHead(pr), nil
+		return action.SelectedPRHead(pr), nil
 	}
 	if !r.verifyDiff {
-		return newDiffComparison(r.head, r.base, r.patchDigest), nil
+		return action.NewDiffComparison(r.head, r.base, r.patchDigest), nil
 	}
 	if r.head == "" || r.base.Ref == "" {
-		return nil, errReviewChanged
+		return nil, action.ErrReviewChanged
 	}
 	owner, repo := github.OwnerRepo(pr)
-	raw, comparison, err := a.fetchDiff(owner, repo, pr.Number, true)
+	raw, comparison, err := a.FetchDiff(owner, repo, pr.Number, true)
 	if err != nil {
 		return nil, err
 	}
 	head := comparison.Head.SHA
 	if r.head != head || r.base.Ref != comparison.Base.Ref ||
 		search.HashString(raw) != r.patchDigest {
-		return nil, errReviewChanged
+		return nil, action.ErrReviewChanged
 	}
-	return newDiffComparison(head, comparison.Base, r.patchDigest), nil
+	return action.NewDiffComparison(head, comparison.Base, r.patchDigest), nil
 }
 
-func (r *reviewedRevision) approve(a *ActionRunner, pr github.PullRequest) approvalResult {
+func (r *reviewedRevision) approve(a *action.Runner, pr github.PullRequest) approvalResult {
 	comparison, err := r.resolve(a, pr)
 	if err != nil {
 		return approvalResult{key: github.MakePRKey(pr), err: err}
@@ -57,13 +58,13 @@ func (r *reviewedRevision) approve(a *ActionRunner, pr github.PullRequest) appro
 	return submitApproval(a, pr, comparison)
 }
 
-func (r *reviewedRevision) merge(a *ActionRunner, pr github.PullRequest) (string, error) {
+func (r *reviewedRevision) merge(a *action.Runner, pr github.PullRequest) (string, error) {
 	comparison, err := r.resolve(a, pr)
 	if err != nil {
 		return "", err
 	}
 	owner, repo := github.OwnerRepo(pr)
-	return a.mergeOrAutomergeAt(owner, repo, pr, comparison)
+	return a.MergeOrAutomergeAt(owner, repo, pr, comparison)
 }
 
 // pendingApproval records an approval change that has been sent but not confirmed.
@@ -77,7 +78,7 @@ type approvalResult struct {
 	key     github.PRKey
 	head    string
 	remove  bool
-	outcome approveOutcome
+	outcome action.ApproveOutcome
 	err     error
 }
 
@@ -98,7 +99,7 @@ func (m tuiModel) reviewedRevision() *reviewedRevision {
 		if cached.headSHA == "" {
 			return &reviewedRevision{
 				head:        cached.requestedHeadSHA,
-				base:        diffBase{Ref: cached.baseRef},
+				base:        action.DiffBase{Ref: cached.baseRef},
 				patchDigest: cached.patchDigest,
 				verifyDiff:  true,
 			}
@@ -109,7 +110,7 @@ func (m tuiModel) reviewedRevision() *reviewedRevision {
 			patchDigest: cached.patchDigest,
 		}
 	}
-	return &reviewedRevision{head: m.detail.headSHA, base: diffBase{Ref: m.detail.baseRef}}
+	return &reviewedRevision{head: m.detail.HeadSHA, base: action.DiffBase{Ref: m.detail.BaseRef}}
 }
 
 func (m *tuiModel) itemForKey(key github.PRKey) *render.PRRowModel {
@@ -178,7 +179,7 @@ func (m *tuiModel) settleApprovals(results []approvalResult) tea.Cmd {
 		pending, wasPending := m.pendingApprovals[r.key]
 		delete(m.pendingApprovals, r.key)
 		m.approvalGen[r.key]++
-		if r.err == nil && r.outcome != approveSkippedAggregate {
+		if r.err == nil && r.outcome != action.ApproveSkippedAggregate {
 			updated = true
 			changed[r.key] = true
 			head := r.head
@@ -247,11 +248,11 @@ func (m *tuiModel) approvalFlash(msg actionMsg) tea.Cmd {
 		return flashResult(m, msg.action.Verb()+" failed:",
 			fmt.Sprintf("%s: %v", msg.ref, github.WithErrorDetail(msg.err)), "", true)
 	}
-	action := msg.action.String()
-	if msg.action == tuiActionApproved && msg.outcome != approvePosted {
-		action = resultAlreadyApproved
+	actionLabel := msg.action.String()
+	if msg.action == tuiActionApproved && msg.outcome != action.ApprovePosted {
+		actionLabel = resultAlreadyApproved
 	}
-	return flashResult(m, action, msg.ref, msg.url, false)
+	return flashResult(m, actionLabel, msg.ref, msg.url, false)
 }
 
 // statusCmd re-fetches the status of the PR shown in the diff view.
@@ -273,7 +274,7 @@ func (m *tuiModel) statusCmd(key github.PRKey) tea.Cmd {
 	gen := m.approvalGen[key]
 	changeGen := m.prChangeGen[key]
 	return m.trackRead(func() tea.Msg {
-		fresh, err := fetchPRStatus(gql, prCopy)
+		fresh, err := action.FetchPRStatus(gql, prCopy)
 		return prStatusMsg{
 			key:       key,
 			gen:       gen,
@@ -386,11 +387,11 @@ func (m tuiModel) isApprovable(pr github.PullRequest) bool {
 }
 
 func submitApproval(
-	a *ActionRunner,
+	a *action.Runner,
 	pr github.PullRequest,
-	comparison *diffComparison,
+	comparison *action.DiffComparison,
 ) approvalResult {
-	outcome, err := a.approvePRAt(pr, comparison)
+	outcome, err := a.ApprovePRAt(pr, comparison)
 	return approvalResult{
 		key:     github.MakePRKey(pr),
 		head:    comparison.Head.SHA,
@@ -400,7 +401,7 @@ func submitApproval(
 }
 
 // approveCmd approves a single PR in the background.
-func approveCmd(actions *ActionRunner, t targetPR, revision *reviewedRevision) tea.Cmd {
+func approveCmd(actions *action.Runner, t targetPR, revision *reviewedRevision) tea.Cmd {
 	return func() tea.Msg {
 		approval := revision.approve(actions, t.pr)
 		return actionMsg{
@@ -419,7 +420,7 @@ func approveCmd(actions *ActionRunner, t targetPR, revision *reviewedRevision) t
 
 // approveTargetsCmd approves one PR or a batch in the background.
 func approveTargetsCmd(
-	actions *ActionRunner,
+	actions *action.Runner,
 	targets []targetPR,
 	revision *reviewedRevision,
 ) tea.Cmd {
@@ -432,7 +433,7 @@ func approveTargetsCmd(
 		var mu sync.Mutex
 		approvals := make([]approvalResult, 0, len(batch))
 		msg := runBatchAction(actions, batch, tuiActionApproved,
-			func(a *ActionRunner, pr github.PullRequest) error {
+			func(a *action.Runner, pr github.PullRequest) error {
 				approval := revision.approve(a, pr)
 				mu.Lock()
 				approvals = append(approvals, approval)
@@ -446,7 +447,7 @@ func approveTargetsCmd(
 
 // approveAndMerge keeps the approval outcome separate from the merge outcome.
 func approveAndMerge(
-	actions *ActionRunner,
+	actions *action.Runner,
 	pr github.PullRequest,
 	revision *reviewedRevision,
 ) (string, approvalResult, error) {
@@ -459,12 +460,12 @@ func approveAndMerge(
 		return "", approval, approval.err
 	}
 	owner, repo := github.OwnerRepo(pr)
-	result, err := actions.mergeOrAutomergeAt(owner, repo, pr, comparison)
+	result, err := actions.MergeOrAutomergeAt(owner, repo, pr, comparison)
 	return result, approval, err
 }
 
 func approveMergeTargetsCmd(
-	actions *ActionRunner,
+	actions *action.Runner,
 	targets []targetPR,
 	revision *reviewedRevision,
 ) tea.Cmd {

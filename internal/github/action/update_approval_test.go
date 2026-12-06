@@ -1,4 +1,4 @@
-package main
+package action_test
 
 import (
 	"encoding/json"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/gechr/prl/internal/cli"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/stretchr/testify/require"
@@ -44,7 +45,7 @@ func TestApproveUpdatePinsBranchRequest(t *testing.T) {
 			var writes []write
 			live := "selected"
 			const path = "/repos/owner/repo/pulls/1"
-			actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+			actions := action.TestActionRunner(t, func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodGet && req.URL.Path == path {
 					if tc.updateOnly {
 						return nil, errors.New("unexpected standalone head lookup")
@@ -108,7 +109,7 @@ func TestApproveUpdateRequiresSeparateMerge(t *testing.T) {
 		{Approve: true, Update: true, ForceMerge: true},
 	} {
 		require.EqualError(t, cli.Validate(), message)
-		actions := testActionRunner(t, func(*http.Request) (*http.Response, error) {
+		actions := action.TestActionRunner(t, func(*http.Request) (*http.Response, error) {
 			return nil, errors.New("unexpected action before validation")
 		})
 		require.EqualError(

@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/render"
@@ -46,12 +47,12 @@ func (m *tuiModel) recordChangedPRs(msg tea.Msg) {
 		return
 	case actionMsg:
 		approvals = msg.approvals
-		_, hint := errors.AsType[*HintError](msg.err)
-		_, kept := errors.AsType[*BranchKeptError](msg.err)
+		_, hint := errors.AsType[*action.HintError](msg.err)
+		_, kept := errors.AsType[*action.BranchKeptError](msg.err)
 		if msg.err != nil && !hint && !kept {
 			failures = []batchResult{{key: msg.key, err: msg.err}}
 		} else if msg.action != tuiActionOpened &&
-			(msg.action != tuiActionApproved || msg.outcome == approvePosted) {
+			(msg.action != tuiActionApproved || msg.outcome == action.ApprovePosted) {
 			changed[msg.key] = true
 			if msg.action == tuiActionBranchUpdated {
 				m.invalidateDiffHead(msg.key)
@@ -72,12 +73,12 @@ func (m *tuiModel) recordChangedPRs(msg tea.Msg) {
 		return
 	}
 	for _, approval := range approvals {
-		if approval.err == nil && approval.outcome == approvePosted {
+		if approval.err == nil && approval.outcome == action.ApprovePosted {
 			changed[approval.key] = true
 		}
 	}
 	for _, failure := range failures {
-		if errors.Is(failure.err, errReviewChanged) {
+		if errors.Is(failure.err, action.ErrReviewChanged) {
 			changed[failure.key] = true
 			m.invalidateDiffHead(failure.key)
 			delete(m.diffStatus, failure.key)

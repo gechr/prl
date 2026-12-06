@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/search"
 	xslices "github.com/gechr/x/slices"
 )
@@ -33,7 +34,7 @@ func (m *tuiModel) fetchDiffCmd(key github.PRKey) tea.Cmd {
 	cached := m.diffCache[key]
 	return m.trackRead(func() tea.Msg {
 		owner, repo := github.OwnerRepo(pr)
-		raw, comparison, err := actions.fetchDiff(
+		raw, comparison, err := actions.FetchDiff(
 			owner,
 			repo,
 			pr.Number,
@@ -318,7 +319,7 @@ func (m tuiModel) handleDiffOpenError(
 func (m *tuiModel) refreshVisibleDiff(msg diffFetchedMsg) {
 	if e := m.inline; e != nil && e.target.thread == "" && !e.target.matchesDiff(msg) {
 		// Keep the original lines behind the draft until its author can reselect.
-		e.err = errInlineHeadChanged.Error()
+		e.err = action.ErrInlineHeadChanged.Error()
 		return
 	}
 	if m.inline != nil && msg.patch == nil {

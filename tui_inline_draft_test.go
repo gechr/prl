@@ -12,6 +12,8 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/stretchr/testify/require"
@@ -48,7 +50,7 @@ func TestInlineRetargetPreservesReviewedLines(t *testing.T) {
 				changed.patchDigest = search.HashString(changed.diff)
 				m, _ = updateModel(t, m, changed)
 				require.Same(t, oldPatch, m.patch)
-				require.Equal(t, errInlineHeadChanged.Error(), m.inline.err)
+				require.Equal(t, action.ErrInlineHeadChanged.Error(), m.inline.err)
 				require.Nil(t, m.postInlineComment())
 				require.Zero(t, m.actionsInFlight)
 				m.dismissInlineEditor(true)
@@ -69,14 +71,14 @@ func TestInlineRetargetPreservesReviewedLines(t *testing.T) {
 func TestInlineRechecksBaseBeforePosting(t *testing.T) {
 	for _, tc := range []struct {
 		name                   string
-		base                   diffBase
+		base                   action.DiffBase
 		changed                bool
 		wantPatches, wantPosts int
 	}{
-		{"same comparison", diffBase{Ref: "main", SHA: "base-one"}, false, 0, 1},
-		{"unchanged patch after push", diffBase{Ref: "main", SHA: "base-two"}, false, 1, 1},
-		{"changed patch after push", diffBase{Ref: "main", SHA: "base-two"}, true, 1, 0},
-		{"retarget with identical lines", diffBase{Ref: "release", SHA: "base-one"}, false, 0, 0},
+		{"same comparison", action.DiffBase{Ref: "main", SHA: "base-one"}, false, 0, 1},
+		{"unchanged patch after push", action.DiffBase{Ref: "main", SHA: "base-two"}, false, 1, 1},
+		{"changed patch after push", action.DiffBase{Ref: "main", SHA: "base-two"}, true, 1, 0},
+		{"retarget with identical lines", action.DiffBase{Ref: "release", SHA: "base-one"}, false, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var patches, posts int
@@ -103,13 +105,13 @@ func TestInlineRechecksBaseBeforePosting(t *testing.T) {
 			if tc.changed {
 				raw = strings.Replace(raw, "old version", "unreviewed deletion", 1)
 			}
-			m.actions.diffClient = testActionRunner(
+			m.actions.DiffClient = actiontest.Runner(
 				t,
 				func(r *http.Request) (*http.Response, error) {
 					patches++
 					return githubtest.JSONResponse(r, http.StatusOK, raw), nil
 				},
-			).rest
+			).REST
 			a := diff.Anchor{Path: "sample.txt", Line: 1, Old: true}
 			m.showInlineEditor(diff.LineRange{Start: a, End: a}, "")
 			m.updateInlineInput(tea.PasteMsg{Content: "Review these lines"})
@@ -118,7 +120,7 @@ func TestInlineRechecksBaseBeforePosting(t *testing.T) {
 			msg, ok := done.msg.(inlinePostedMsg)
 			require.True(t, ok)
 			if tc.wantPosts == 0 {
-				require.ErrorIs(t, msg.err, errInlineHeadChanged)
+				require.ErrorIs(t, msg.err, action.ErrInlineHeadChanged)
 			} else {
 				require.NoError(t, msg.err)
 			}
@@ -160,7 +162,7 @@ func TestInlineBasePushPreservesDraftAcrossSessions(t *testing.T) {
 	current.patchDigest = search.HashString(current.diff)
 	current.base.SHA = "other-base"
 	restarted, _ = updateModel(t, restarted, current)
-	require.Equal(t, errInlineHeadChanged.Error(), restarted.inline.err)
+	require.Equal(t, action.ErrInlineHeadChanged.Error(), restarted.inline.err)
 	restarted.dismissInlineEditor(true)
 	require.Equal(t, target, restarted.reanchorDrafts[restarted.diffKey])
 }
@@ -245,7 +247,7 @@ func TestInlineThreadRetryAndReplyPermissions(t *testing.T) {
 	})
 	m := inlineDiffModel(t, 100, config.ThemeDark, tr)
 	var err error
-	m.actions.gql, err = api.NewGraphQLClient(githubtest.ClientOptions(tr))
+	m.actions.GQL, err = api.NewGraphQLClient(githubtest.ClientOptions(tr))
 	require.NoError(t, err)
 	m, _ = updateModel(t, m, m.refreshThreads()())
 	m, cmd := pressKey(t, m, "]")

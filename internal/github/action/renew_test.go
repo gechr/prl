@@ -1,4 +1,4 @@
-package main
+package action_test
 
 import (
 	"io"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
@@ -30,7 +31,7 @@ func TestGitHubRequestsRenewAuthenticationOnce(t *testing.T) {
 				func(req *http.Request) (*http.Response, error) {
 					attempts++
 					if operation == "diff" {
-						require.Equal(t, mediaTypeGitHubDiff, req.Header.Get("Accept"))
+						require.Equal(t, action.MediaTypeGitHubDiff, req.Header.Get("Accept"))
 					}
 					if req.Body != nil {
 						body, err := io.ReadAll(req.Body)
@@ -74,8 +75,8 @@ func TestGitHubRequestsRenewAuthenticationOnce(t *testing.T) {
 			require.NoError(t, err)
 			switch operation {
 			case "diff":
-				actions := NewActionRunner(clients.REST, nil)
-				_, _, err = actions.fetchDiff("owner", "repo", 1, false)
+				actions := action.NewRunner(clients.REST, nil)
+				_, _, err = actions.FetchDiff("owner", "repo", 1, false)
 			case "graphql":
 				gql, gqlErr := clients.GraphQL()
 				require.NoError(t, gqlErr)

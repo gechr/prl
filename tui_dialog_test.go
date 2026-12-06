@@ -21,6 +21,8 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/render"
@@ -395,7 +397,7 @@ func TestInputConfirmDialogRestoresCanceledDraftForSamePR(t *testing.T) {
 	first.Title, second.Title = "First change", "Second change"
 	second.URL = "https://example.com/pulls/2"
 	m := listTUIModel(first, second)
-	m.actions = testActionRunner(t, func(r *http.Request) (*http.Response, error) {
+	m.actions = actiontest.Runner(t, func(r *http.Request) (*http.Response, error) {
 		require.Equal(t, http.MethodPost, r.Method)
 		require.Equal(t, "/repos/owner/repo/issues/1/comments", r.URL.Path)
 		return githubtest.JSONResponse(r, http.StatusCreated, "{}"), nil
@@ -725,11 +727,11 @@ func TestCloseDialogBranchShortcuts(t *testing.T) {
 			pr := prtest.PR(1)
 			pr.Title = "Example change"
 			m := listTUIModel(pr)
-			fake := &fakeBranchAPI{
-				head:         `{"ref":"topic","repo":{"full_name":"owner/repo"}}`,
-				deleteStatus: tc.deleteStatus,
+			fake := &actiontest.BranchAPI{
+				Head:         `{"ref":"topic","repo":{"full_name":"owner/repo"}}`,
+				DeleteStatus: tc.deleteStatus,
 			}
-			m.actions = fake.runner(t)
+			m.actions = fake.Runner(t)
 			h := newTUIHarness(t, m)
 			prompt := "Close " + pr.Ref() + "?"
 			h.Locate(reel.Contains(pr.Title)).LeftClick().
@@ -737,7 +739,7 @@ func TestCloseDialogBranchShortcuts(t *testing.T) {
 				Assert([]string{"close (delete branch)", "close (keep branch)"}).
 				Key(tc.key).WaitNot(prompt).Wait(tc.wantToast).
 				WaitNot(pr.Title) // closed rows leave the open-PR list
-			require.Equal(t, tc.want, fake.requests())
+			require.Equal(t, tc.want, fake.Requests())
 		})
 	}
 }
@@ -777,10 +779,10 @@ func TestBatchCloseDeletesStackedBranches(t *testing.T) {
 			return githubtest.JSONResponse(r, http.StatusNoContent, ""), nil
 		}
 	}
-	actions := testActionRunner(t, transport)
+	actions := actiontest.Runner(t, transport)
 	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
-	actions.gql = gql
+	actions.GQL = gql
 	targets := []targetPR{{0, bottom}, {1, top}, {2, twin}}
 	msg := runBatchClose(actions, targets, "", true)
 	require.Zero(t, msg.failed)
@@ -798,7 +800,7 @@ func TestBatchClosePromptListsKeptBranches(t *testing.T) {
 		count:  2,
 		warnings: []batchResult{{
 			ref: "owner/repo#1",
-			err: &BranchKeptError{Reason: "owner/repo#5 still uses it"},
+			err: &action.BranchKeptError{Reason: "owner/repo#5 still uses it"},
 		}},
 	}
 	require.Equal(t,

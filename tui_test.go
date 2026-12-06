@@ -31,6 +31,8 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/render"
@@ -81,7 +83,7 @@ func TestCopilotReviewShortcut(t *testing.T) {
 			m := actionViewTestModel(view, pr)
 			pending, release := holdTUIRequest()
 			defer release()
-			m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+			m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodPost &&
 					req.URL.Path == "/repos/owner/repo/pulls/1/requested_reviewers" {
 					<-pending
@@ -720,8 +722,8 @@ func TestStaleDetailRefreshCompletionIgnoredAfterExitAndReopen(t *testing.T) {
 		items:     []render.PRRowModel{{PR: pr}},
 		view:      tuiViewDetail,
 		detailKey: key,
-		detail: PRDetail{
-			Checks: []PRCheck{{Name: "build", Status: github.CIStatusPending}},
+		detail: action.PRDetail{
+			Checks: []action.PRCheck{{Name: "build", Status: github.CIStatusPending}},
 		},
 		detailLines:     []string{"old"},
 		autoRefresh:     true,
@@ -735,15 +737,17 @@ func TestStaleDetailRefreshCompletionIgnoredAfterExitAndReopen(t *testing.T) {
 
 	bm.view = tuiViewDetail
 	bm.detailKey = key
-	bm.detail = PRDetail{Checks: []PRCheck{{Name: "build", Status: github.CIStatusPending}}}
+	bm.detail = action.PRDetail{
+		Checks: []action.PRCheck{{Name: "build", Status: github.CIStatusPending}},
+	}
 	bm.detailLines = []string{"old"}
 
 	model, cmd := bm.Update(detailChecksRefreshedMsg{
 		id:  0,
 		key: key,
-		checks: []PRCheck{{
+		checks: []action.PRCheck{{
 			Name:       "build",
-			Status:     ciStatusCompleted,
+			Status:     action.CIStatusCompleted,
 			Conclusion: github.CIStatusSuccess,
 		}},
 	})
@@ -764,7 +768,7 @@ func TestDetailApproveUsesImmediateRefreshPathWhenDue(t *testing.T) {
 		view:            tuiViewDetail,
 		detailKey:       key,
 		detailLines:     []string{"line"},
-		actions:         &ActionRunner{},
+		actions:         &action.Runner{},
 		autoRefresh:     true,
 		lastInteraction: time.Now(),
 		lastRefreshAt:   time.Now().Add(-2 * watchMaxInterval),
@@ -821,7 +825,9 @@ func TestDetailViewReviewAndStatusIcons(t *testing.T) {
 			m := actionViewTestModel(tuiViewDetail, pr)
 			m.width = 80
 			m.resolver = author.NewResolver(m.cfg)
-			m.detail.Reviews = []PRReview{{User: constant.CopilotReviewer, State: "COMMENTED"}}
+			m.detail.Reviews = []action.PRReview{
+				{User: constant.CopilotReviewer, State: "COMMENTED"},
+			}
 			h := newTUIHarness(t, m)
 			top := h.Locate(reel.Contains("Overview"))
 			lines := strings.Split(
@@ -846,7 +852,7 @@ func TestRenderReviewIconStylesApprovalGreen(t *testing.T) {
 	require.Equal(
 		t,
 		render.StyleOK.Render("\u2714"),
-		renderReviewIcon(PRReview{State: constant.ReviewApproved}),
+		renderReviewIcon(action.PRReview{State: constant.ReviewApproved}),
 	)
 }
 
@@ -858,7 +864,7 @@ func TestRenderReviewIconKeepsUnicodeApproval(t *testing.T) {
 	require.Equal(
 		t,
 		"✅",
-		renderReviewIcon(PRReview{State: constant.ReviewApproved}),
+		renderReviewIcon(action.PRReview{State: constant.ReviewApproved}),
 	)
 }
 
@@ -1011,48 +1017,56 @@ func TestRenderDetailContentStylesCheckIcons(t *testing.T) {
 
 	pr := testReviewPullRequest()
 	pr.Author.Login = "alice"
-	checks := []PRCheck{
+	checks := []action.PRCheck{
 		{Name: "pending", Status: github.CIStatusPending},
 		{
 			Name:       "success",
-			Status:     ciStatusCompleted,
+			Status:     action.CIStatusCompleted,
 			Conclusion: github.CIStatusSuccess,
 			Duration:   5 * time.Second,
 		},
-		{Name: "failure", Status: ciStatusCompleted, Conclusion: github.CIStatusFailure},
+		{Name: "failure", Status: action.CIStatusCompleted, Conclusion: github.CIStatusFailure},
 		{
 			Name:       github.CIConclusionCancelled,
-			Status:     ciStatusCompleted,
+			Status:     action.CIStatusCompleted,
 			Conclusion: github.CIConclusionCancelled,
 		},
 		{
 			Name:       github.CIConclusionSkipped,
-			Status:     ciStatusCompleted,
+			Status:     action.CIStatusCompleted,
 			Conclusion: github.CIConclusionSkipped,
 		},
-		{Name: "timed out", Status: ciStatusCompleted, Conclusion: github.CIConclusionTimedOut},
+		{
+			Name:       "timed out",
+			Status:     action.CIStatusCompleted,
+			Conclusion: github.CIConclusionTimedOut,
+		},
 		{
 			Name:       "action required",
-			Status:     ciStatusCompleted,
+			Status:     action.CIStatusCompleted,
 			Conclusion: github.CIConclusionActionRequired,
 		},
 		{
 			Name:       github.CIConclusionNeutral,
-			Status:     ciStatusCompleted,
+			Status:     action.CIStatusCompleted,
 			Conclusion: github.CIConclusionNeutral,
 		},
 		{
 			Name:       github.CIConclusionStale,
-			Status:     ciStatusCompleted,
+			Status:     action.CIStatusCompleted,
 			Conclusion: github.CIConclusionStale,
 		},
-		{Name: constant.ValueUnknown, Status: ciStatusCompleted, Conclusion: constant.ValueUnknown},
+		{
+			Name:       constant.ValueUnknown,
+			Status:     action.CIStatusCompleted,
+			Conclusion: constant.ValueUnknown,
+		},
 	}
 	m := tuiModel{
 		p:         testPRL,
 		rows:      []render.TableRow{{Item: render.PRRowModel{PR: pr}}},
 		detailKey: github.MakePRKey(pr),
-		detail:    PRDetail{Checks: checks},
+		detail:    action.PRDetail{Checks: checks},
 		resolver:  author.NewResolver(&config.Config{}),
 		width:     80,
 	}
@@ -2235,9 +2249,9 @@ func TestApplyFilterOptionsKeepsUnrepresentedCIExpression(t *testing.T) {
 func TestDetailCodeBlockFitsBesideScrollbar(t *testing.T) {
 	m := actionViewTestModel(tuiViewDetail, testReviewPullRequest())
 	m.detail.Body = "~~~go\nsun := 4\n~~~"
-	m.detail.Files = []PRFile{
+	m.detail.Files = []action.PRFile{
 		{Filename: "arrival.txt", Status: valueAdded, Additions: 2456},
-		{Filename: "past.txt", Status: valueRemoved, Deletions: 64},
+		{Filename: "past.txt", Status: action.ValueRemoved, Deletions: 64},
 		{Filename: "name.txt", Status: valueRenamed},
 	}
 	m.detailLines = m.renderDetailContent()

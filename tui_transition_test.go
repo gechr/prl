@@ -18,6 +18,8 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/action"
+	"github.com/gechr/prl/internal/github/action/actiontest"
 	"github.com/gechr/prl/internal/github/event"
 	"github.com/gechr/prl/internal/github/event/eventtest"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -233,7 +235,7 @@ func TestDetailNavigationFollowsFilteredList(t *testing.T) {
 	first.Title, hidden.Title, last.Title = "Visible A", "Hidden B", "Visible C"
 	m := listTUIModel(first, hidden, last)
 	m.sortColumn, m.sortAsc = constant.ColTitle, true
-	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+	m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/repos/owner/repo/pulls/1":
 			firstReads.Add(1)
@@ -373,7 +375,7 @@ func TestDetailRefreshAfterEventKeepsCachedNavigation(t *testing.T) {
 	result := func(pr github.PullRequest, body string) detailFetchedMsg {
 		return detailFetchedMsg{
 			reviewVersion: m.reviewVersion(pr), fetchedAt: time.Now(),
-			key: github.MakePRKey(pr), detail: PRDetail{Body: body},
+			key: github.MakePRKey(pr), detail: action.PRDetail{Body: body},
 		}
 	}
 	m.openDetail(m.resolveIndex(k1, -1), 0)
@@ -414,7 +416,7 @@ func TestFirstDetailVisitAfterPrefetchInvalidation(t *testing.T) {
 	result := func(pr github.PullRequest, body string) detailFetchedMsg {
 		return detailFetchedMsg{
 			key: github.MakePRKey(pr), reviewVersion: m.reviewVersion(pr),
-			fetchedAt: time.Now(), detail: PRDetail{Body: body},
+			fetchedAt: time.Now(), detail: action.PRDetail{Body: body},
 		}
 	}
 
@@ -514,7 +516,11 @@ func TestSubscribedReviewRevalidatesContentAfterQuietInterval(t *testing.T) {
 	m.eventStreams.Listeners[key] = func() {}
 	old := time.Now().Add(-search.QuietStatusInterval)
 	m.detailCache = map[github.PRKey]detailFetchedMsg{key: {
-		reviewVersion: m.reviewVersion(pr), fetchedAt: old, detail: PRDetail{Body: "Earlier body"},
+		reviewVersion: m.reviewVersion(
+			pr,
+		),
+		fetchedAt: old,
+		detail:    action.PRDetail{Body: "Earlier body"},
 	}}
 	m.openDetail(0, 0)
 	require.Equal(t, "Earlier body", m.detail.Body)
@@ -557,7 +563,7 @@ func TestFailedDetailNavigationResumesStaleRefresh(t *testing.T) {
 	detail := func(body string) detailFetchedMsg {
 		return detailFetchedMsg{
 			key: active, reviewVersion: m.reviewVersion(first),
-			fetchedAt: time.Now(), detail: PRDetail{Body: body},
+			fetchedAt: time.Now(), detail: action.PRDetail{Body: body},
 		}
 	}
 	m.openDetail(0, 0)
