@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -35,22 +34,12 @@ import (
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui"
 	"github.com/gechr/prl/internal/vcs"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 	"github.com/gechr/x/terminal"
 )
-
-var spinnerStyles = map[string]spinnerStyle{
-	config.SpinnerDots: {
-		glyphs:   []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
-		interval: 80 * time.Millisecond, //nolint:mnd // spinner tick rate
-	},
-	config.SpinnerStars: {
-		glyphs:   []string{"·", "✢", "✳", "✶", "✻", "✽"},
-		interval: 150 * time.Millisecond, //nolint:mnd // spinner tick rate
-	},
-}
 
 var noResults = "\n  " + render.StyleDraft.Bold(true).Render("[no results]")
 
@@ -76,17 +65,6 @@ func (r *command) Run(rt *conductor.Runtime) error {
 		return app.ErrCanceled
 	}
 	return err
-}
-
-type spinner struct {
-	frames   []string
-	interval time.Duration
-}
-
-// spinnerStyle defines the raw glyphs and tick rate for a spinner style.
-type spinnerStyle struct {
-	glyphs   []string
-	interval time.Duration
 }
 
 func main() {
@@ -259,8 +237,8 @@ func run(c *cli.CLI, rt *conductor.Runtime, prl *render.Renderer) error {
 		return nil
 	}
 
-	s := buildSpinner(cfg.Spinner)
-	clog.SetSpinnerDefaults(cspinner.WithFrames(s.frames...), cspinner.WithInterval(s.interval))
+	s := render.NewSpinner(cfg.Spinner)
+	clog.SetSpinnerDefaults(cspinner.WithFrames(s.Frames...), cspinner.WithInterval(s.Interval))
 
 	// Watch mode: loop search+render with screen clear
 	if cli.Watch {
@@ -271,7 +249,7 @@ func run(c *cli.CLI, rt *conductor.Runtime, prl *render.Renderer) error {
 	if mode != "" {
 		cli.SetOutput(constant.ValueTable)
 		clog.SetLevel(clog.LevelFatal) // TUI manages its own notifications
-		return runTui(prl, clients, cli, cfg, tty, terminalEnv, s)
+		return tui.Run(prl, clients, cli, cfg, tty, terminalEnv, s)
 	}
 
 	// Watch mode and the TUI handle interrupts themselves.
@@ -279,7 +257,7 @@ func run(c *cli.CLI, rt *conductor.Runtime, prl *render.Renderer) error {
 	defer stopInterrupt()
 
 	var output string
-	if err := withSpinner(tty && !cli.Debug, s, func(stopSpinner func()) error {
+	if err := render.WithSpinner(tty && !cli.Debug, s, func(stopSpinner func()) error {
 		var runErr error
 		output, runErr = runOnce(prl, clients, cli, cfg, tty, params, stopSpinner)
 		return runErr
@@ -292,96 +270,8 @@ func run(c *cli.CLI, rt *conductor.Runtime, prl *render.Renderer) error {
 	return nil
 }
 
-// withSpinner runs fn in a goroutine while displaying an inline spinner on a TTY.
-// Returns fn's result. On non-TTY it just runs fn directly.
-func withSpinner[T any](tty bool, s spinner, fn func(stop func()) T) T {
-	if !tty {
-		return fn(func() {})
-	}
-
-	stopReq := make(chan struct{})
-	stopAck := make(chan struct{})
-	done := make(chan T, 1)
-
-	// Clear the spinner line before any clog write so output doesn't interleave.
-	clog.AddHook(clog.HookBeforeWrite, func() { fmt.Print(ansiSpinnerClear) })
-	defer clog.ClearHooks(clog.HookBeforeWrite)
-
-	go func() {
-		var once sync.Once
-		stop := func() {
-			once.Do(func() {
-				stopReq <- struct{}{}
-				<-stopAck
-			})
-		}
-		done <- fn(stop)
-	}()
-
-	fmt.Print(xansi.HideCursor)
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
-
-	i := 0
-	for {
-		select {
-		case result := <-done:
-			fmt.Print(ansiSpinnerClear)
-			return result
-		case <-stopReq:
-			fmt.Print(ansiSpinnerClear)
-			stopAck <- struct{}{}
-			return <-done
-		case <-ticker.C:
-			fmt.Print("\r" + s.frames[i%len(s.frames)])
-			i++
-		}
-	}
-}
-
-// defaultSpinnerColors returns the default spinner colors for the active
-// background.
-func defaultSpinnerColors() []string {
-	if render.PaletteIsLight {
-		return config.DefaultSpinnerColorsLight
-	}
-	return config.DefaultSpinnerColorsDark
-}
-
-func buildSpinner(cfg config.SpinnerConfig) spinner {
-	style, ok := spinnerStyles[cfg.Style]
-	if !ok {
-		clog.Warn().
-			Msgf("Invalid spinner '%s' defined in config - falling back to '%s'", cfg.Style, config.DefaultSpinner)
-		style = spinnerStyles[config.DefaultSpinner]
-	}
-
-	colors := cfg.Colors
-	if len(colors) == 0 {
-		colors = defaultSpinnerColors()
-	}
-
-	frames := make([]string, len(style.glyphs))
-	for i, glyph := range style.glyphs {
-		c := colors[i%len(colors)]
-		frames[i] = lipgloss.NewStyle().Foreground(lipgloss.Color(c)).Render(glyph)
-	}
-
-	return spinner{frames: frames, interval: style.interval}
-}
-
-// watchInterval returns a refresh duration scaled by result count:
-// fewer results refresh faster, more results refresh slower to conserve API calls.
-func watchInterval(n int) time.Duration {
-	d := constant.WatchMinInterval + time.Duration(n)*watchScalePer
-	if d > watchMaxInterval {
-		return watchMaxInterval
-	}
-	return github.RefreshCooldownDelay(d)
-}
-
 func watchRefreshBaseDelay(n int, override *time.Duration) time.Duration {
-	d := watchInterval(n)
+	d := cli.WatchInterval(n)
 	if override != nil && *override > d {
 		return github.RefreshCooldownDelay(*override)
 	}
@@ -396,7 +286,7 @@ func runWatch(
 	cfg *config.Config,
 	tty bool,
 	params *search.Params,
-	s spinner,
+	s render.Spinner,
 ) error {
 	// First fetch with spinner before entering the alternate screen.
 	type fetchResult struct {
@@ -429,7 +319,7 @@ func runWatch(
 	initialCLI := opts
 	initialFetchDeferred := shouldDeferInitialWatchEnrichment(opts, tty)
 	if initialFetchDeferred {
-		initialCLI = cloneCLI(opts)
+		initialCLI = cli.Clone(opts)
 		initialCLI.Quick = true
 	}
 	// Watch mode keeps its previous startup behaviour and can render any saved
@@ -445,7 +335,7 @@ func runWatch(
 		out, renderErr := renderOutput(p, opts, cfg, tty, cachedPRs)
 		r = fetchResult{output: out, prs: cachedPRs, err: renderErr}
 	} else {
-		r = withSpinner(tty && !opts.Debug, s, func(func()) fetchResult {
+		r = render.WithSpinner(tty && !opts.Debug, s, func(func()) fetchResult {
 			return read(initialCLI, nil, nil)
 		})
 		if r.err == nil && !initialFetchDeferred {
@@ -531,7 +421,7 @@ func runWatch(
 
 	lastStatus := app.WatchStatus(fetching, validating, refreshFailed)
 	app.ReportStatus(lastStatus, "")
-	ticker := time.NewTicker(s.interval)
+	ticker := time.NewTicker(s.Interval)
 	defer ticker.Stop()
 
 	for {
@@ -619,7 +509,7 @@ func runWatch(
 			fmt.Println(lastOutput)
 		}
 		if fetching && lastOutput != "" {
-			frame := s.frames[spinnerTick%len(s.frames)]
+			frame := s.Frames[spinnerTick%len(s.Frames)]
 			fmt.Print(xansi.CursorHomePosition + frame)
 			spinnerTick++
 		}

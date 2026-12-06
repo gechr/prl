@@ -15,6 +15,10 @@ import (
 	xslices "github.com/gechr/x/slices"
 )
 
+const (
+	maxSelectHeight = 50
+)
+
 // prlHuhTheme implements huh.Theme with prl's custom styling.
 type prlHuhTheme struct{}
 
