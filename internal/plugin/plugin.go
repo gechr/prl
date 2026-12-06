@@ -24,171 +24,25 @@ import (
 
 const pluginTimeout = 5 * time.Second
 
+const (
+	valueChannel = "channel"
+	valueUser    = "user"
+)
+
 var (
 	ErrNoPluginAvailable = errors.New("no plugin available")
 	ErrNotImplemented    = errors.New("plugin not implemented")
 )
-
-// Plugin wraps an external plugin binary for completions and resolution.
-// A nil Plugin is safe to use - all methods return fallback values.
-type Plugin struct {
-	path string
-}
-
-type slackSendMessage struct {
-	Channel   string   `json:"channel"`
-	Reactions []string `json:"reactions,omitempty"`
-	Skipped   []string `json:"skipped,omitempty"`
-}
-
-type slackSendResult struct {
-	Messages []slackSendMessage
-	RawLines []string
-}
 
 var (
 	pluginMu    sync.Mutex
 	pluginCache = make(map[pluginCacheKey]pluginDiscoveryResult)
 )
 
-type pluginCacheKey struct {
-	configured string
-	pathEnv    string
-}
-
-type pluginCandidate struct {
-	name string
+// Plugin wraps an external plugin binary for completions and resolution.
+// A nil Plugin is safe to use - all methods return fallback values.
+type Plugin struct {
 	path string
-}
-
-type pluginDiscoveryResult struct {
-	plugin *Plugin
-	err    error
-}
-
-// Discover finds the plugin binary. It checks the config first,
-// then looks for any prl-plugin-* binary on PATH. Results are cached per config+PATH.
-func Discover(cfg *config.Config) (*Plugin, error) {
-	key := pluginCacheKey{pathEnv: os.Getenv("PATH")}
-	if cfg != nil {
-		key.configured = cfg.Plugin
-	}
-
-	pluginMu.Lock()
-	if cached, ok := pluginCache[key]; ok {
-		pluginMu.Unlock()
-		return normalizeDiscoveredPlugin(cached.plugin, cached.err)
-	}
-	pluginMu.Unlock()
-
-	plug, err := discoverPluginUncached(cfg)
-
-	pluginMu.Lock()
-	pluginCache[key] = pluginDiscoveryResult{plugin: plug, err: err}
-	pluginMu.Unlock()
-
-	return normalizeDiscoveredPlugin(plug, err)
-}
-
-func normalizeDiscoveredPlugin(plug *Plugin, err error) (*Plugin, error) {
-	if errors.Is(err, ErrNoPluginAvailable) {
-		return &Plugin{}, nil
-	}
-	return plug, err
-}
-
-func discoverPluginUncached(cfg *config.Config) (*Plugin, error) {
-	// 1. Explicit config
-	if cfg != nil && cfg.Plugin != "" {
-		path, err := resolveConfiguredPluginPath(cfg.Plugin)
-		if err != nil {
-			return nil, err
-		}
-		clog.Debug().Str("path", path).Msg("Using configured plugin")
-		return &Plugin{path: path}, nil
-	}
-
-	// 2. Convention: look for prl-plugin-* on PATH
-	candidates := discoverPluginsOnPATH()
-	switch len(candidates) {
-	case 0:
-		return nil, ErrNoPluginAvailable
-	case 1:
-		clog.Debug().Str("path", candidates[0].path).Msg("Discovered plugin on PATH")
-		return &Plugin{path: candidates[0].path}, nil
-	default:
-		paths := xslices.Map(candidates, func(c pluginCandidate) string { return c.path })
-		return nil, fmt.Errorf(
-			"multiple prl-plugin-* plugins found on PATH (%s); set plugin in config",
-			strings.Join(paths, ", "),
-		)
-	}
-}
-
-func resolveConfiguredPluginPath(configured string) (string, error) {
-	if filepath.IsAbs(configured) {
-		info, err := os.Stat(configured)
-		if err != nil {
-			return "", fmt.Errorf("configured plugin %q not found: %w", configured, err)
-		}
-		if info.IsDir() || info.Mode()&0o111 == 0 {
-			return "", fmt.Errorf("configured plugin %q is not executable", configured)
-		}
-		return configured, nil
-	}
-
-	for _, candidate := range configuredPluginCandidates(configured) {
-		if path, err := exec.LookPath(candidate); err == nil {
-			return path, nil
-		}
-	}
-
-	return "", fmt.Errorf("configured plugin %q not found", configured)
-}
-
-func configuredPluginCandidates(configured string) []string {
-	if strings.ContainsRune(configured, os.PathSeparator) ||
-		strings.HasPrefix(configured, "prl-plugin-") {
-		return []string{configured}
-	}
-	return []string{"prl-plugin-" + configured, configured}
-}
-
-func discoverPluginsOnPATH() []pluginCandidate {
-	pathDirs := filepath.SplitList(os.Getenv("PATH"))
-	seen := make(map[string]pluginCandidate)
-
-	for _, dir := range pathDirs {
-		if dir == "" {
-			continue
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			name := entry.Name()
-			if !strings.HasPrefix(name, "prl-plugin-") || entry.IsDir() {
-				continue
-			}
-			info, err := entry.Info()
-			if err != nil || info.Mode()&0o111 == 0 {
-				continue
-			}
-
-			// Deduplicate by name - first on PATH wins.
-			if _, ok := seen[name]; !ok {
-				seen[name] = pluginCandidate{name: name, path: filepath.Join(dir, name)}
-			}
-		}
-	}
-
-	candidates := make([]pluginCandidate, 0, len(seen))
-	for _, candidate := range xmaps.Sorted(seen) {
-		candidates = append(candidates, candidate)
-	}
-
-	return candidates
 }
 
 // Complete calls the plugin for tab completions.
@@ -396,6 +250,196 @@ func (p *Plugin) slack(prsJSON []byte, sendTo string) (slackSendResult, error) {
 	return result, nil
 }
 
+type slackSendMessage struct {
+	Channel   string   `json:"channel"`
+	Reactions []string `json:"reactions,omitempty"`
+	Skipped   []string `json:"skipped,omitempty"`
+}
+
+type slackSendResult struct {
+	Messages []slackSendMessage
+	RawLines []string
+}
+
+type pluginCacheKey struct {
+	configured string
+	pathEnv    string
+}
+
+type pluginCandidate struct {
+	name string
+	path string
+}
+
+type pluginDiscoveryResult struct {
+	plugin *Plugin
+	err    error
+}
+
+// Discover finds the plugin binary. It checks the config first,
+// then looks for any prl-plugin-* binary on PATH. Results are cached per config+PATH.
+func Discover(cfg *config.Config) (*Plugin, error) {
+	key := pluginCacheKey{pathEnv: os.Getenv("PATH")}
+	if cfg != nil {
+		key.configured = cfg.Plugin
+	}
+
+	pluginMu.Lock()
+	if cached, ok := pluginCache[key]; ok {
+		pluginMu.Unlock()
+		return normalizeDiscoveredPlugin(cached.plugin, cached.err)
+	}
+	pluginMu.Unlock()
+
+	plug, err := discoverPluginUncached(cfg)
+
+	pluginMu.Lock()
+	pluginCache[key] = pluginDiscoveryResult{plugin: plug, err: err}
+	pluginMu.Unlock()
+
+	return normalizeDiscoveredPlugin(plug, err)
+}
+
+// SlackSend marshals PRs as JSON and sends them to Slack via the plugin.
+func SlackSend(cfg *config.Config, sendTo string, prs []github.PullRequest) error {
+	prsJSON, err := json.Marshal(prs)
+	if err != nil {
+		return fmt.Errorf("marshalling PRs: %w", err)
+	}
+
+	plug, err := Discover(cfg)
+	if err != nil {
+		return err
+	}
+
+	result, err := plug.slack(prsJSON, sendTo)
+	if err != nil {
+		return err
+	}
+
+	logSlackSend(prs, sendTo, result)
+	return nil
+}
+
+func NormalizeSendToRecipient(recipient string) string {
+	if recipient == "" ||
+		strings.HasPrefix(recipient, "#") ||
+		xstrings.ContainsAny(recipient, ",", "@") ||
+		looksLikeSlackRecipientID(recipient) {
+		return recipient
+	}
+	return "#" + recipient
+}
+
+// ResetCache forgets every discovered plugin, so the next lookup searches
+// again.
+func ResetCache() {
+	pluginMu.Lock()
+	pluginCache = make(map[pluginCacheKey]pluginDiscoveryResult)
+	pluginMu.Unlock()
+}
+
+func normalizeDiscoveredPlugin(plug *Plugin, err error) (*Plugin, error) {
+	if errors.Is(err, ErrNoPluginAvailable) {
+		return &Plugin{}, nil
+	}
+	return plug, err
+}
+
+func discoverPluginUncached(cfg *config.Config) (*Plugin, error) {
+	// 1. Explicit config
+	if cfg != nil && cfg.Plugin != "" {
+		path, err := resolveConfiguredPluginPath(cfg.Plugin)
+		if err != nil {
+			return nil, err
+		}
+		clog.Debug().Str("path", path).Msg("Using configured plugin")
+		return &Plugin{path: path}, nil
+	}
+
+	// 2. Convention: look for prl-plugin-* on PATH
+	candidates := discoverPluginsOnPATH()
+	switch len(candidates) {
+	case 0:
+		return nil, ErrNoPluginAvailable
+	case 1:
+		clog.Debug().Str("path", candidates[0].path).Msg("Discovered plugin on PATH")
+		return &Plugin{path: candidates[0].path}, nil
+	default:
+		paths := xslices.Map(candidates, func(c pluginCandidate) string { return c.path })
+		return nil, fmt.Errorf(
+			"multiple prl-plugin-* plugins found on PATH (%s); set plugin in config",
+			strings.Join(paths, ", "),
+		)
+	}
+}
+
+func resolveConfiguredPluginPath(configured string) (string, error) {
+	if filepath.IsAbs(configured) {
+		info, err := os.Stat(configured)
+		if err != nil {
+			return "", fmt.Errorf("configured plugin %q not found: %w", configured, err)
+		}
+		if info.IsDir() || info.Mode()&0o111 == 0 {
+			return "", fmt.Errorf("configured plugin %q is not executable", configured)
+		}
+		return configured, nil
+	}
+
+	for _, candidate := range configuredPluginCandidates(configured) {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return path, nil
+		}
+	}
+
+	return "", fmt.Errorf("configured plugin %q not found", configured)
+}
+
+func configuredPluginCandidates(configured string) []string {
+	if strings.ContainsRune(configured, os.PathSeparator) ||
+		strings.HasPrefix(configured, "prl-plugin-") {
+		return []string{configured}
+	}
+	return []string{"prl-plugin-" + configured, configured}
+}
+
+func discoverPluginsOnPATH() []pluginCandidate {
+	pathDirs := filepath.SplitList(os.Getenv("PATH"))
+	seen := make(map[string]pluginCandidate)
+
+	for _, dir := range pathDirs {
+		if dir == "" {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			name := entry.Name()
+			if !strings.HasPrefix(name, "prl-plugin-") || entry.IsDir() {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil || info.Mode()&0o111 == 0 {
+				continue
+			}
+
+			// Deduplicate by name - first on PATH wins.
+			if _, ok := seen[name]; !ok {
+				seen[name] = pluginCandidate{name: name, path: filepath.Join(dir, name)}
+			}
+		}
+	}
+
+	candidates := make([]pluginCandidate, 0, len(seen))
+	for _, candidate := range xmaps.Sorted(seen) {
+		candidates = append(candidates, candidate)
+	}
+
+	return candidates
+}
+
 func parseSlackSendMessages(stdout []byte, rawLines []string) []slackSendMessage {
 	var messages []slackSendMessage
 	if err := json.Unmarshal(stdout, &messages); err == nil {
@@ -419,27 +463,6 @@ func parseSlackSendMessages(stdout []byte, rawLines []string) []slackSendMessage
 	}
 
 	return messages
-}
-
-// SlackSend marshals PRs as JSON and sends them to Slack via the plugin.
-func SlackSend(cfg *config.Config, sendTo string, prs []github.PullRequest) error {
-	prsJSON, err := json.Marshal(prs)
-	if err != nil {
-		return fmt.Errorf("marshalling PRs: %w", err)
-	}
-
-	plug, err := Discover(cfg)
-	if err != nil {
-		return err
-	}
-
-	result, err := plug.slack(prsJSON, sendTo)
-	if err != nil {
-		return err
-	}
-
-	logSlackSend(prs, sendTo, result)
-	return nil
 }
 
 // parsePluginLines splits plugin output into non-empty lines.
@@ -568,16 +591,6 @@ func classifySlackRecipient(recipient string) (string, []string) {
 	return valueChannel, []string{recipient}
 }
 
-func NormalizeSendToRecipient(recipient string) string {
-	if recipient == "" ||
-		strings.HasPrefix(recipient, "#") ||
-		xstrings.ContainsAny(recipient, ",", "@") ||
-		looksLikeSlackRecipientID(recipient) {
-		return recipient
-	}
-	return "#" + recipient
-}
-
 func looksLikeSlackRecipientID(recipient string) bool {
 	if len(recipient) <= 1 {
 		return false
@@ -589,17 +602,4 @@ func looksLikeSlackRecipientID(recipient string) bool {
 	default:
 		return false
 	}
-}
-
-const (
-	valueChannel = "channel"
-	valueUser    = "user"
-)
-
-// ResetCache forgets every discovered plugin, so the next lookup searches
-// again.
-func ResetCache() {
-	pluginMu.Lock()
-	pluginCache = make(map[pluginCacheKey]pluginDiscoveryResult)
-	pluginMu.Unlock()
 }

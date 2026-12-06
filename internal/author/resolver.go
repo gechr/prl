@@ -44,6 +44,30 @@ func NewResolver(cfg *config.Config) *Resolver {
 	return r
 }
 
+// Resolve returns the display name for a GitHub username.
+func (r *Resolver) Resolve(username string) string {
+	if name, ok := r.Names[strings.ToLower(username)]; ok && name != "" {
+		return name
+	}
+	return username
+}
+
+// IsActive returns true if the name came from the helper (active user).
+// When no helper is available, all known authors are considered active.
+func (r *Resolver) IsActive(username string) bool {
+	if len(r.activeNames) == 0 {
+		// No helper - can't distinguish active from departed
+		return true
+	}
+	return r.activeNames[strings.ToLower(username)]
+}
+
+// IsKnown returns true if the username has a display name mapping.
+func (r *Resolver) IsKnown(username string) bool {
+	_, ok := r.Names[strings.ToLower(username)]
+	return ok
+}
+
 // loadPluginNames loads author names from the plugin binary.
 func (r *Resolver) loadPluginNames(cfg *config.Config) {
 	plug, err := plugin.Discover(cfg)
@@ -71,30 +95,6 @@ func (r *Resolver) loadPluginNames(cfg *config.Config) {
 		}
 		r.activeNames[lower] = true
 	}
-}
-
-// Resolve returns the display name for a GitHub username.
-func (r *Resolver) Resolve(username string) string {
-	if name, ok := r.Names[strings.ToLower(username)]; ok && name != "" {
-		return name
-	}
-	return username
-}
-
-// IsActive returns true if the name came from the helper (active user).
-// When no helper is available, all known authors are considered active.
-func (r *Resolver) IsActive(username string) bool {
-	if len(r.activeNames) == 0 {
-		// No helper - can't distinguish active from departed
-		return true
-	}
-	return r.activeNames[strings.ToLower(username)]
-}
-
-// IsKnown returns true if the username has a display name mapping.
-func (r *Resolver) IsKnown(username string) bool {
-	_, ok := r.Names[strings.ToLower(username)]
-	return ok
 }
 
 // IsBot returns true if the username is a known bot reviewer.
