@@ -276,7 +276,7 @@ const (
 	tuiActionUnassign      = "unassign"
 	tuiActionUpdateBranch  = "update-branch"
 
-	tuiAIReviewUnsupported = "AI review requires Herdr, Ghostty/iTerm2/Kitty on macOS, or Windows Terminal in WSL."
+	tuiAIReviewUnsupported = "AI review requires Herdr, Rex, Ghostty/iTerm2/Kitty on macOS, or Windows Terminal in WSL."
 	tuiCommentPlaceholder  = "Leave blank to close without comment"
 
 	tuiConfirmInputWidth       = 70

@@ -24,9 +24,10 @@ type aiReviewLauncher string
 const (
 	aiReviewLauncherNone            aiReviewLauncher = ""
 	aiReviewLauncherGhostty         aiReviewLauncher = emulator.Ghostty
-	aiReviewLauncherHerdr           aiReviewLauncher = "herdr"
+	aiReviewLauncherHerdr           aiReviewLauncher = emulator.Herdr
 	aiReviewLauncherITerm2          aiReviewLauncher = emulator.ITerm2
 	aiReviewLauncherKitty           aiReviewLauncher = emulator.Kitty
+	aiReviewLauncherRex             aiReviewLauncher = emulator.Rex
 	aiReviewLauncherWindowsTerminal aiReviewLauncher = emulator.WindowsTerminal
 )
 
@@ -42,13 +43,19 @@ func currentAIReviewLauncher() aiReviewLauncher {
 			return aiReviewLauncherHerdr
 		}
 	}
+	detected := emulator.Detect()
+	if detected == emulator.Rex {
+		if _, err := exec.LookPath("rex"); err == nil {
+			return aiReviewLauncherRex
+		}
+	}
 	if xos.IsLinux() && os.Getenv("WSL_DISTRO_NAME") != "" && os.Getenv("WT_SESSION") != "" {
 		return aiReviewLauncherWindowsTerminal
 	}
 	if !xos.IsDarwin() {
 		return aiReviewLauncherNone
 	}
-	switch emulator.Detect() {
+	switch detected {
 	case emulator.Kitty:
 		if _, err := exec.LookPath("kitty"); err == nil {
 			return aiReviewLauncherKitty
@@ -694,6 +701,17 @@ func launchAIReview(pr PullRequest, prompt string, cfg *Config, launch reviewLau
 		}
 		dispatched = true
 		return nil
+	case aiReviewLauncherRex:
+		// Rex reads the title as a positional argument, where a leading hyphen
+		// parses as a flag. GitHub owner names cannot start with one.
+		if strings.HasPrefix(tabTitle, "-") {
+			tabTitle = fmt.Sprintf("%s#%d", pr.Repository.NameWithOwner, pr.Number)
+		}
+		if rexErr := launchAIReviewRex(ctx, launchFile, tabTitle); rexErr != nil {
+			return rexErr
+		}
+		dispatched = true
+		return nil
 	case aiReviewLauncherNone, aiReviewLauncherGhostty, aiReviewLauncherITerm2:
 	}
 
@@ -899,6 +917,25 @@ func launchAIReviewHerdr(ctx context.Context, shellCmd, tabTitle string) error {
 	return nil
 }
 
+// rexReviewShellScript runs the launch file, then replaces itself with the
+// login shell so the tab stays usable and any clone error stays visible.
+const rexReviewShellScript = `/bin/sh "$1"; exec "${SHELL:-/bin/sh}" -l`
+
+// launchAIReviewRex runs the review in a new Rex tab in the session that holds
+// this terminal. The command is passed to the tab rather than typed into its
+// shell, because Rex drops input sent before the shell is ready. --interactive
+// gives the review the shell's full startup environment (API keys, etc.).
+func launchAIReviewRex(ctx context.Context, launchFile, tabTitle string) error {
+	cmd := exec.CommandContext(
+		ctx, "rex", "window", "new", tabTitle, "--interactive", "--",
+		"/bin/sh", "-c", rexReviewShellScript, "sh", launchFile,
+	)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("rex window new: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
 func buildAIReviewCommand(
 	pr PullRequest,
 	promptFile string,
@@ -1079,6 +1116,9 @@ end run`, nil
 	case aiReviewLauncherHerdr:
 		// unreachable: Herdr is dispatched before AppleScript in launchAIReview.
 		return "", fmt.Errorf("herdr does not use AppleScript")
+	case aiReviewLauncherRex:
+		// unreachable: Rex is dispatched before AppleScript in launchAIReview.
+		return "", fmt.Errorf("rex does not use AppleScript")
 	case aiReviewLauncherWindowsTerminal:
 		return "", fmt.Errorf("windows terminal does not use AppleScript")
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/gechr/primer/table"
 	"github.com/gechr/x/ansi"
+	"github.com/gechr/x/terminal/emulator"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,6 +28,11 @@ func TestMain(m *testing.M) {
 		"XDG_DATA_HOME",
 		"XDG_STATE_HOME",
 	} {
+		_ = os.Unsetenv(name)
+	}
+	// Launcher detection reads the terminal running the tests, so start every
+	// test with no terminal at all. Tests that need one set it themselves.
+	for _, name := range emulator.EnvVars() {
 		_ = os.Unsetenv(name)
 	}
 	// Default every test to a throwaway HOME, so one that forgets to isolate

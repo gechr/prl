@@ -224,7 +224,7 @@ With `--approve --update`, prl approves the selected head before requesting a br
 - Cached startup results retain their original age, and successful review actions update only the affected PRs on return to the list.
 - View preferences are saved between sessions. In terminals that support OSC 7577, restarting the terminal restores each browser from its own disk cache, including the PR list, selections, open detail or diff, and scroll position. A restored diff or detail refreshes immediately, even with polling and event streams disabled. Approval and merge wait for that live read to succeed. Quitting the browser clears its resume record.
 - `tui.presets` and `tui.review`: configure presets and AI reviews.
-- Reviews open in Herdr, Ghostty, iTerm2, Kitty, or Windows Terminal (WSL).
+- Reviews open in Herdr, Rex, Ghostty, iTerm2, Kitty, or Windows Terminal (WSL).
 - Reviews use read-only/plan mode. **YOLO** allows unrestricted commands and resets each time. `Alt+R` always uses restricted mode.
 
 ## Date Syntax

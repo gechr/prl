@@ -12,24 +12,24 @@ require (
 	charm.land/glamour/v2 v2.1.0
 	charm.land/huh/v2 v2.0.3
 	charm.land/lipgloss/v2 v2.1.1
-	getsteep.dev/steep v0.0.0-alpha.18
-	getsteep.dev/steep/reel v0.0.0-alpha.18
+	getsteep.dev/steep v0.0.0-alpha.20
+	getsteep.dev/steep/reel v0.0.0-alpha.20
 	github.com/alecthomas/chroma/v3 v3.1.0
 	github.com/alecthomas/kong v1.17.0
 	github.com/atotto/clipboard v0.1.4
 	github.com/aymanbagabas/go-udiff v0.4.2
 	github.com/charmbracelet/colorprofile v0.4.3
 	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/cli/cli/v2 v2.106.0
-	github.com/cli/go-gh/v2 v2.17.0
-	github.com/gechr/clib v0.9.1
+	github.com/cli/cli/v2 v2.106.1
+	github.com/cli/go-gh/v2 v2.17.1
+	github.com/gechr/clib v0.9.2
 	github.com/gechr/clive v0.4.17
 	github.com/gechr/clog v0.19.1
 	github.com/gechr/conductor v0.2.0
 	github.com/gechr/forge v0.0.10
 	github.com/gechr/gorules v0.0.5
 	github.com/gechr/primer v0.3.1
-	github.com/gechr/x v0.8.0
+	github.com/gechr/x v0.8.1
 	github.com/goccy/go-yaml v1.19.2
 	github.com/gofrs/flock v0.13.2
 	github.com/knadh/koanf/parsers/yaml v1.1.1

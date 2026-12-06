@@ -14,6 +14,7 @@ import (
 	"github.com/gechr/primer/key"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
+	"github.com/gechr/x/terminal/emulator"
 	"github.com/stretchr/testify/require"
 )
 
@@ -113,6 +114,117 @@ func TestCurrentAIReviewLauncherWSL(t *testing.T) {
 		t.Setenv(herdrEnvVar, "1")
 		require.Equal(t, aiReviewLauncherHerdr, currentAIReviewLauncher())
 	})
+}
+
+func TestCurrentAIReviewLauncherRex(t *testing.T) {
+	binDir := t.TempDir()
+	t.Setenv("PATH", binDir)
+	t.Setenv(herdrEnvVar, "")
+	t.Setenv("KITTY_WINDOW_ID", "")
+	t.Setenv("WSL_DISTRO_NAME", "")
+	t.Setenv("WT_SESSION", "")
+	t.Setenv("TERM_PROGRAM", emulator.Rex)
+
+	t.Run("rex missing from PATH falls through", func(t *testing.T) {
+		require.NotEqual(t, aiReviewLauncherRex, currentAIReviewLauncher())
+	})
+
+	for _, name := range []string{"rex", "herdr"} {
+		require.NoError(
+			t,
+			os.WriteFile(filepath.Join(binDir, name), []byte("#!/bin/sh\nexit 0\n"), 0o700),
+		)
+	}
+	t.Run("rex terminal", func(t *testing.T) {
+		require.Equal(t, aiReviewLauncherRex, currentAIReviewLauncher())
+	})
+	t.Run("rex takes precedence over Windows Terminal", func(t *testing.T) {
+		t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
+		t.Setenv("WT_SESSION", "test-session")
+		require.Equal(t, aiReviewLauncherRex, currentAIReviewLauncher())
+	})
+	t.Run("Herdr takes precedence", func(t *testing.T) {
+		t.Setenv(herdrEnvVar, "1")
+		require.Equal(t, aiReviewLauncherHerdr, currentAIReviewLauncher())
+	})
+}
+
+func TestLaunchAIReviewRex(t *testing.T) {
+	binDir := t.TempDir()
+	argsFile := filepath.Join(t.TempDir(), "args")
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "rex"), []byte(`#!/bin/sh
+printf '%s\000' "$@" > "$PRL_TEST_ARGS"
+if [ "$PRL_TEST_FAIL" = 1 ]; then
+  echo 'session not found' >&2
+  exit 3
+fi
+`), 0o700))
+	t.Setenv("PATH", binDir)
+	t.Setenv("PRL_TEST_ARGS", argsFile)
+	t.Setenv("PRL_TEST_FAIL", "")
+	t.Setenv(herdrEnvVar, "")
+	t.Setenv("TERM_PROGRAM", emulator.Rex)
+
+	t.Run("passes the launch file to a new tab", func(t *testing.T) {
+		tempDir := t.TempDir()
+		t.Setenv("TMPDIR", tempDir)
+		require.NoError(t, launchAIReview(
+			testReviewPullRequest(),
+			"test prompt",
+			nil,
+			reviewLaunch{provider: reviewProviderCodex},
+		))
+		data, err := os.ReadFile(argsFile)
+		require.NoError(t, err)
+		args := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
+		require.Len(t, args, 10)
+		require.Equal(t, []string{
+			"window", "new", "repo#42", "--interactive", "--",
+			"/bin/sh", "-c", rexReviewShellScript, "sh",
+		}, args[:9])
+		require.Equal(t, tempDir, filepath.Dir(args[9]))
+		require.FileExists(t, args[9])
+	})
+	t.Run("leading hyphen title falls back to the owner", func(t *testing.T) {
+		t.Setenv("TMPDIR", t.TempDir())
+		pr := testReviewPullRequest()
+		pr.Repository.Name, pr.Repository.NameWithOwner = "-repo", "owner/-repo"
+		require.NoError(t, launchAIReview(
+			pr, "test prompt", nil, reviewLaunch{provider: reviewProviderCodex},
+		))
+		data, err := os.ReadFile(argsFile)
+		require.NoError(t, err)
+		require.Equal(t, "owner/-repo#42", strings.Split(string(data), "\x00")[2])
+	})
+	t.Run("failure reports output and removes temp files", func(t *testing.T) {
+		tempDir := t.TempDir()
+		t.Setenv("TMPDIR", tempDir)
+		t.Setenv("PRL_TEST_FAIL", "1")
+		err := launchAIReview(
+			testReviewPullRequest(),
+			"test prompt",
+			nil,
+			reviewLaunch{provider: reviewProviderCodex},
+		)
+		require.EqualError(t, err, "rex window new: exit status 3: session not found")
+		files, err := os.ReadDir(tempDir)
+		require.NoError(t, err)
+		require.Empty(t, files)
+	})
+}
+
+func TestRexReviewShellScriptStartsLoginShellAfterReview(t *testing.T) {
+	launchFile := filepath.Join(t.TempDir(), "review launch.sh")
+	require.NoError(
+		t,
+		os.WriteFile(launchFile, []byte("echo review ran\nexit 3\n"), 0o600),
+	)
+	t.Setenv("SHELL", "/bin/echo")
+	output, err := exec.CommandContext(
+		t.Context(), "/bin/sh", "-c", rexReviewShellScript, "sh", launchFile,
+	).Output()
+	require.NoError(t, err)
+	require.Equal(t, "review ran\n-l\n", string(output))
 }
 
 func TestLaunchAIReviewWindowsTerminal(t *testing.T) {
