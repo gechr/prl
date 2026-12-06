@@ -29,6 +29,7 @@ import (
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
@@ -611,7 +612,7 @@ type tuiModel struct {
 	cli           *CLI
 	cfg           *config.Config
 	tty           bool
-	resolver      *AuthorResolver
+	resolver      *author.Resolver
 	gql           *api.GraphQLClient
 	rest          *api.RESTClient
 	params        *SearchParams
@@ -691,7 +692,7 @@ type refreshSnapshot struct {
 	p        *prl
 	tty      bool
 	gql      *api.GraphQLClient
-	resolver *AuthorResolver
+	resolver *author.Resolver
 	rest     *api.RESTClient
 	params   *SearchParams
 	width    int
@@ -2620,14 +2621,14 @@ func (m tuiModel) renderDetailContent() []string {
 	labelStyle := styleOK.Bold(true)
 	styleText := styleText
 
-	author := m.resolver.Resolve(pr.Author.Login)
+	authorName := m.resolver.Resolve(pr.Author.Login)
 	var lines []string
 	lines = append(lines, headerStyle.Render("Overview"))
 	lines = append(lines, "")
 	authorLink := "https://github.com/" + pr.Author.Login
 	authorDisplay := "@" + pr.Author.Login
-	if author != pr.Author.Login {
-		authorDisplay += " (" + author + ")"
+	if authorName != pr.Author.Login {
+		authorDisplay += " (" + authorName + ")"
 	}
 	styledAuthor := xansi.Force().Hyperlink(authorLink, styleText.Render(authorDisplay))
 	lines = append(
@@ -2649,7 +2650,7 @@ func (m tuiModel) renderDetailContent() []string {
 		for _, r := range m.detail.Reviews {
 			name := m.resolver.Resolve(r.User)
 			var link string
-			if isAuthorBot(r.User) {
+			if author.IsBot(r.User) {
 				link = "https://github.com/apps/" + strings.TrimSuffix(r.User, "[bot]")
 			} else {
 				link = "https://github.com/" + r.User
@@ -2783,7 +2784,7 @@ func renderReviewIcon(review PRReview) string {
 	case constant.ReviewDismissed:
 		icon = activeIcons.Dismissed
 	}
-	if isAuthorBot(review.User) && icon == activeIcons.Commented {
+	if author.IsBot(review.User) && icon == activeIcons.Commented {
 		return activeIcons.Copilot
 	}
 	return icon
@@ -3590,7 +3591,7 @@ func runTui(
 		}
 	}
 
-	resolver := NewAuthorResolver(cfg)
+	resolver := author.NewResolver(cfg)
 	gql, err := clients.GraphQL()
 	if err != nil {
 		return err

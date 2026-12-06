@@ -19,7 +19,6 @@ const valueEllipsis = "…"
 // Filter/state string values.
 const (
 	valueAdded   = "added"
-	valueChannel = "channel"
 	valueCopilot = "copilot"
 	valueDeleted = "deleted"
 	valueDesc    = "desc"
@@ -28,8 +27,6 @@ const (
 	valueLabel   = "label"
 	valueRemoved = "removed"
 	valueRenamed = "renamed"
-	valueUser    = "user"
-	valueUsers   = "users"
 
 	// Time-unit tokens parsed in query relative-date expressions.
 	unitYear    = "year"
@@ -52,8 +49,6 @@ const (
 	keyIDs   = "ids"
 
 	mediaTypeGitHubDiff = "application/vnd.github.diff"
-
-	copilotReviewer = "copilot-pull-request-reviewer[bot]"
 )
 
 // GitHub API status values.

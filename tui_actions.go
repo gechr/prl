@@ -16,6 +16,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/plugin"
 	"github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 )
@@ -835,7 +836,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			m.confirmPrompt = fmt.Sprintf("Send %d PRs to Slack?", count)
 		}
 		m.confirmCmd = func() tea.Msg {
-			err := pluginSlackSend(cfg, cli.SendTo, prs)
+			err := plugin.SlackSend(cfg, cli.SendTo, prs)
 			return slackSentMsg{count: count, err: err}
 		}
 		return m, nil, true
@@ -854,7 +855,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		cfg := m.cfg
 		cli := m.cli
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
-			err := pluginSlackSend(cfg, cli.SendTo, prs)
+			err := plugin.SlackSend(cfg, cli.SendTo, prs)
 			return slackSentMsg{count: count, err: err}
 		}, toast)
 		return m, actionCmd, true
@@ -1035,7 +1036,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					owner,
 					repo,
 					t.pr.Number,
-					copilotReviewer,
+					constant.CopilotReviewer,
 				)
 				return actionMsg{
 					index:  t.index,
@@ -1058,7 +1059,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					owner,
 					repo,
 					pr.Number,
-					copilotReviewer,
+					constant.CopilotReviewer,
 				)
 			},
 		)
@@ -1130,7 +1131,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		cfg := m.cfg
 		cli := m.cli
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
-			err := pluginSlackSend(cfg, cli.SendTo, []github.PullRequest{pr})
+			err := plugin.SlackSend(cfg, cli.SendTo, []github.PullRequest{pr})
 			return slackSentMsg{count: 1, err: err}
 		}, toast)
 		return m, actionCmd, true
@@ -1233,7 +1234,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		actions := m.actions
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			owner, repo := github.OwnerRepo(pr)
-			err := actions.requestReview(owner, repo, pr.Number, copilotReviewer)
+			err := actions.requestReview(owner, repo, pr.Number, constant.CopilotReviewer)
 			return actionMsg{
 				index:  ctx.idx,
 				key:    ctx.key,
@@ -1258,7 +1259,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		m.confirmURL = pr.URL
 		m.confirmPrompt = "Send " + styledRef(&pr) + " to Slack?"
 		m.confirmCmd = func() tea.Msg {
-			err := pluginSlackSend(cfg, cli.SendTo, []github.PullRequest{pr})
+			err := plugin.SlackSend(cfg, cli.SendTo, []github.PullRequest{pr})
 			return slackSentMsg{count: 1, err: err}
 		}
 		return m, exitCmd, true

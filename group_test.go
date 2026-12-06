@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xansi "github.com/gechr/x/ansi"
@@ -401,8 +402,8 @@ func TestRenderGroup_Text(t *testing.T) {
 }
 
 func TestRenderGroup_ResolvesAuthorNames(t *testing.T) {
-	resolver := &AuthorResolver{
-		names: map[string]string{
+	resolver := &author.Resolver{
+		Names: map[string]string{
 			"alice": "Alice Example",
 			"bob":   "Bob Person",
 		},
@@ -432,8 +433,8 @@ func TestRenderGroup_ResolvesAuthorNames(t *testing.T) {
 }
 
 func TestRenderGroup_JSONResolvesAuthorNames(t *testing.T) {
-	resolver := &AuthorResolver{
-		names: map[string]string{"alice": "Alice Example"},
+	resolver := &author.Resolver{
+		Names: map[string]string{"alice": "Alice Example"},
 	}
 	out, err := renderGroup(
 		groupTestPRs(),

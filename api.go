@@ -329,7 +329,7 @@ func (a *ActionRunner) executeForPR(
 	}
 
 	if cli.Copilot {
-		if err := a.requestReview(owner, repo, pr.Number, copilotReviewer); err != nil {
+		if err := a.requestReview(owner, repo, pr.Number, constant.CopilotReviewer); err != nil {
 			errs = append(errs, fmt.Sprintf("copilot-review %s: %v", pr.URL, err))
 		} else {
 			clog.Success().

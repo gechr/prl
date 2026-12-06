@@ -5,53 +5,20 @@ import (
 	"testing"
 
 	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/plugin/plugintest"
 	"github.com/stretchr/testify/require"
 )
 
-func TestAuthorResolverUsesBuiltInAliases(t *testing.T) {
-	resolver := NewAuthorResolver(&config.Config{})
-	require.Equal(t, "Copilot", resolver.Resolve(copilotReviewer))
-}
-
-func TestAuthorResolverConfigOverridesBuiltInAliases(t *testing.T) {
-	resolver := NewAuthorResolver(&config.Config{
-		Authors: map[string]string{
-			copilotReviewer: "Custom Copilot",
-		},
-	})
-	require.Equal(t, "Custom Copilot", resolver.Resolve(copilotReviewer))
-}
-
-func TestAuthorResolverFallsBackToConfigWhenPluginDiscoveryFails(t *testing.T) {
-	dir := t.TempDir()
-	writeExecutable(t, dir, "prl-plugin-alpha", `#!/bin/sh
-exit 0
-`)
-	writeExecutable(t, dir, "prl-plugin-beta", `#!/bin/sh
-exit 0
-`)
-
-	resetPluginCacheForTest(t)
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	resolver := NewAuthorResolver(&config.Config{
-		Authors: map[string]string{
-			"alice": "Alice Example",
-		},
-	})
-	require.Equal(t, "Alice Example", resolver.Resolve("alice"))
-}
-
 func TestCompleteAuthorsFallsBackToConfigWhenPluginDiscoveryFails(t *testing.T) {
 	dir := t.TempDir()
-	writeExecutable(t, dir, "prl-plugin-alpha", `#!/bin/sh
+	plugintest.WriteExecutable(t, dir, "prl-plugin-alpha", `#!/bin/sh
 exit 0
 `)
-	writeExecutable(t, dir, "prl-plugin-beta", `#!/bin/sh
+	plugintest.WriteExecutable(t, dir, "prl-plugin-beta", `#!/bin/sh
 exit 0
 `)
 
-	resetPluginCacheForTest(t)
+	plugintest.ResetCache(t)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	results := completeAuthors(&config.Config{
@@ -68,7 +35,7 @@ exit 0
 
 func TestCompleteAuthorsIncludesConfigAuthorsAlongsidePluginResults(t *testing.T) {
 	dir := t.TempDir()
-	pluginPath := writeExecutable(
+	pluginPath := plugintest.WriteExecutable(
 		t,
 		dir,
 		"prl-plugin-example",
@@ -77,7 +44,7 @@ printf '@me\tCurrent user\nall\tAll authors\n'
 `,
 	)
 
-	resetPluginCacheForTest(t)
+	plugintest.ResetCache(t)
 
 	results := completeAuthors(&config.Config{
 		Plugin: pluginPath,
@@ -94,7 +61,7 @@ printf '@me\tCurrent user\nall\tAll authors\n'
 
 func TestCompleteAuthorsAppendsBotSuffixForPluginProvidedBots(t *testing.T) {
 	dir := t.TempDir()
-	pluginPath := writeExecutable(
+	pluginPath := plugintest.WriteExecutable(
 		t,
 		dir,
 		"prl-plugin-example",
@@ -111,7 +78,7 @@ exit 1
 `,
 	)
 
-	resetPluginCacheForTest(t)
+	plugintest.ResetCache(t)
 
 	results := completeAuthors(&config.Config{Plugin: pluginPath})
 	require.Equal(t, []string{

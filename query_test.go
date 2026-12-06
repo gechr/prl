@@ -6,6 +6,7 @@ import (
 
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/plugin/plugintest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -345,8 +346,8 @@ func TestBuildExcludedOwnerQualifiers(t *testing.T) {
 
 func TestBuildSearchQuery_MergesAuthorAndTeamWithoutDuplicates(t *testing.T) {
 	dir := t.TempDir()
-	pluginPath := writeExecutable(t, dir, "prl-plugin-example", "#!/bin/sh\nexit 1\n")
-	resetPluginCacheForTest(t)
+	pluginPath := plugintest.WriteExecutable(t, dir, "prl-plugin-example", "#!/bin/sh\nexit 1\n")
+	plugintest.ResetCache(t)
 
 	author := CSVFlag{Values: []string{"user-1", "user-2"}}
 	params, err := buildSearchQuery(&CLI{
@@ -392,7 +393,7 @@ func TestBuildSearchQuery_SelfRequiredUsesGitHubRequiredQualifier(t *testing.T) 
 
 func TestBuildSearchQuery_AppendsBotSuffixForPluginProvidedBots(t *testing.T) {
 	dir := t.TempDir()
-	pluginPath := writeExecutable(
+	pluginPath := plugintest.WriteExecutable(
 		t,
 		dir,
 		"prl-plugin-example",
@@ -405,7 +406,7 @@ exit 1
 `,
 	)
 
-	resetPluginCacheForTest(t)
+	plugintest.ResetCache(t)
 
 	author := CSVFlag{Values: []string{"dependabot", "dependabot[bot]", "alice"}}
 	params, err := buildSearchQuery(&CLI{
@@ -455,8 +456,8 @@ func TestBuildSearchQuery_NegatedAuthor(t *testing.T) {
 
 func TestBuildSearchQuery_NegatedTeamExcludesMembers(t *testing.T) {
 	dir := t.TempDir()
-	pluginPath := writeExecutable(t, dir, "prl-plugin-example", "#!/bin/sh\nexit 1\n")
-	resetPluginCacheForTest(t)
+	pluginPath := plugintest.WriteExecutable(t, dir, "prl-plugin-example", "#!/bin/sh\nexit 1\n")
+	plugintest.ResetCache(t)
 
 	params, err := buildSearchQuery(&CLI{
 		Team: CSVFlag{Values: []string{"!ops"}},
@@ -476,8 +477,8 @@ func TestBuildSearchQuery_NegatedTeamExcludesMembers(t *testing.T) {
 
 func TestBuildSearchQuery_NegatedTeamCancelsOverlappingPositiveAuthor(t *testing.T) {
 	dir := t.TempDir()
-	pluginPath := writeExecutable(t, dir, "prl-plugin-example", "#!/bin/sh\nexit 1\n")
-	resetPluginCacheForTest(t)
+	pluginPath := plugintest.WriteExecutable(t, dir, "prl-plugin-example", "#!/bin/sh\nexit 1\n")
+	plugintest.ResetCache(t)
 
 	author := CSVFlag{Values: []string{"user-1"}}
 	params, err := buildSearchQuery(&CLI{
@@ -499,8 +500,8 @@ func TestBuildSearchQuery_NegatedTeamCancelsOverlappingPositiveAuthor(t *testing
 
 func TestBuildSearchQuery_MixedTeamsOverrideDefaultAuthorScope(t *testing.T) {
 	dir := t.TempDir()
-	pluginPath := writeExecutable(t, dir, "prl-plugin-example", "#!/bin/sh\nexit 1\n")
-	resetPluginCacheForTest(t)
+	pluginPath := plugintest.WriteExecutable(t, dir, "prl-plugin-example", "#!/bin/sh\nexit 1\n")
+	plugintest.ResetCache(t)
 
 	cli := &CLI{Team: CSVFlag{Values: []string{"ops", "!frontend"}}}
 	cfg := &config.Config{
@@ -625,14 +626,14 @@ func TestBuildSearchQuery_MultipleOwnersQualifyShorthandRepoWithFirst(t *testing
 
 func TestBuildSearchQuery_MultipleOwnersQualifyTopicReposWithFirst(t *testing.T) {
 	dir := t.TempDir()
-	pluginPath := writeExecutable(t, dir, "prl-plugin-example", `#!/bin/sh
+	pluginPath := plugintest.WriteExecutable(t, dir, "prl-plugin-example", `#!/bin/sh
 if [ "$1" = "resolve" ] && [ "$2" = "topic" ]; then
   printf 'foo\nbar\n'
   exit 0
 fi
 exit 1
 `)
-	resetPluginCacheForTest(t)
+	plugintest.ResetCache(t)
 
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"acme", "other"}},
@@ -649,14 +650,14 @@ exit 1
 
 func TestBuildSearchQuery_NegatedOwnerDoesNotQualifyTopicRepos(t *testing.T) {
 	dir := t.TempDir()
-	pluginPath := writeExecutable(t, dir, "prl-plugin-example", `#!/bin/sh
+	pluginPath := plugintest.WriteExecutable(t, dir, "prl-plugin-example", `#!/bin/sh
 if [ "$1" = "resolve" ] && [ "$2" = "topic" ]; then
   printf 'foo\n'
   exit 0
 fi
 exit 1
 `)
-	resetPluginCacheForTest(t)
+	plugintest.ResetCache(t)
 
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"!acme"}},
@@ -671,7 +672,7 @@ exit 1
 }
 
 func TestBuildSearchQuery_TopicRequiresPlugin(t *testing.T) {
-	resetPluginCacheForTest(t)
+	plugintest.ResetCache(t)
 	t.Setenv("PATH", "")
 
 	_, err := buildSearchQuery(&CLI{

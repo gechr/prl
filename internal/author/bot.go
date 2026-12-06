@@ -1,4 +1,4 @@
-package main
+package author
 
 import (
 	"strings"
@@ -6,12 +6,13 @@ import (
 	"github.com/gechr/clog"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/plugin"
 )
 
-func discoverBotAuthors(cfg *config.Config) map[string]bool {
+func DiscoverBots(cfg *config.Config) map[string]bool {
 	bots := make(map[string]bool)
 
-	plug, err := discoverPlugin(cfg)
+	plug, err := plugin.Discover(cfg)
 	if err != nil {
 		clog.Debug().Err(err).Msg("Skipping plugin bot resolution")
 		return bots
@@ -30,7 +31,7 @@ func discoverBotAuthors(cfg *config.Config) map[string]bool {
 	return bots
 }
 
-func normalizeBotAuthorValue(username string, bots map[string]bool) string {
+func NormalizeBot(username string, bots map[string]bool) string {
 	if strings.HasSuffix(strings.ToLower(username), github.BotSuffix) {
 		return username
 	}

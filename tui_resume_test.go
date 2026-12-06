@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	cansi "github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -21,7 +22,7 @@ import (
 func resumeTestModel(prs []github.PullRequest) tuiModel {
 	m := approvalTestModel("", prs...)
 	m.cfg = &config.Config{}
-	m.resolver = &AuthorResolver{}
+	m.resolver = &author.Resolver{}
 	m.filterInput = textinput.New()
 	m.replaceListItems(buildPRRowModels(prs, "", m.resolver))
 	m.applyWindowSize(90, 15)

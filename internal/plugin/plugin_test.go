@@ -1,4 +1,4 @@
-package main
+package plugin //nolint:testpackage // exercises unexported internals
 
 import (
 	"os"
@@ -16,7 +16,7 @@ func TestResolveConfiguredPluginPathSupportsShortName(t *testing.T) {
 exit 0
 `)
 
-	resetPluginCacheForTest(t)
+	resetCacheForTest(t)
 	t.Setenv("PATH", dir)
 
 	got, err := resolveConfiguredPluginPath("example")
@@ -33,10 +33,10 @@ exit 0
 exit 0
 `)
 
-	resetPluginCacheForTest(t)
+	resetCacheForTest(t)
 	t.Setenv("PATH", dir)
 
-	plug, err := discoverPlugin(&config.Config{})
+	plug, err := Discover(&config.Config{})
 	require.Nil(t, plug)
 	require.EqualError(
 		t,
@@ -75,7 +75,7 @@ cat >/dev/null
 printf '{"channel":"#pull-requests"}\n'
 `)
 
-	result, err := (&Plugin{path: path}).Slack([]byte(`[]`), "")
+	result, err := (&Plugin{path: path}).slack([]byte(`[]`), "")
 	require.NoError(t, err)
 	require.Len(t, result.Messages, 1)
 	require.Equal(t, "#pull-requests", result.Messages[0].Channel)
@@ -89,7 +89,7 @@ printf 'INFO posted\n'
 printf '{"channel":"#pull-requests","reactions":[":one:",":automerged:"]}\n'
 `)
 
-	result, err := (&Plugin{path: path}).Slack([]byte(`[]`), "")
+	result, err := (&Plugin{path: path}).slack([]byte(`[]`), "")
 	require.NoError(t, err)
 	require.Len(t, result.Messages, 1)
 	require.Equal(t, "#pull-requests", result.Messages[0].Channel)
@@ -190,7 +190,7 @@ echo 'ERR failed to authenticate with slack: token missing' >&2
 exit 1
 `)
 
-	_, err := (&Plugin{path: path}).Slack([]byte(`[]`), "")
+	_, err := (&Plugin{path: path}).slack([]byte(`[]`), "")
 	require.EqualError(t, err, "plugin slack: ERR failed to authenticate with slack: token missing")
 }
 
@@ -202,7 +202,7 @@ echo 'plain failure output'
 exit 1
 `)
 
-	_, err := (&Plugin{path: path}).Slack([]byte(`[]`), "")
+	_, err := (&Plugin{path: path}).slack([]byte(`[]`), "")
 	require.EqualError(t, err, "plugin slack: plain failure output")
 }
 
@@ -252,18 +252,11 @@ func TestFilterSkippedPRs(t *testing.T) {
 	})
 }
 
-func resetPluginCacheForTest(t *testing.T) {
+func resetCacheForTest(t *testing.T) {
 	t.Helper()
 
-	pluginMu.Lock()
-	pluginCache = make(map[pluginCacheKey]pluginDiscoveryResult)
-	pluginMu.Unlock()
-
-	t.Cleanup(func() {
-		pluginMu.Lock()
-		pluginCache = make(map[pluginCacheKey]pluginDiscoveryResult)
-		pluginMu.Unlock()
-	})
+	ResetCache()
+	t.Cleanup(ResetCache)
 }
 
 func writeExecutable(t *testing.T, dir, name, contents string) string {

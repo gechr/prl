@@ -11,6 +11,7 @@ import (
 	clib "github.com/gechr/clib/cli/kong"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/plugin"
 	"github.com/stretchr/testify/require"
 )
 
@@ -120,16 +121,16 @@ func TestNormalize_CopilotUserAlias(t *testing.T) {
 
 	c.Normalize(&config.Config{})
 
-	require.Equal(t, []string{copilotReviewer}, c.Author.Values)
-	require.Equal(t, []string{copilotReviewer}, c.Commenter.Values)
-	require.Equal(t, []string{"!" + copilotReviewer}, c.Involves.Values)
+	require.Equal(t, []string{constant.CopilotReviewer}, c.Author.Values)
+	require.Equal(t, []string{constant.CopilotReviewer}, c.Commenter.Values)
+	require.Equal(t, []string{"!" + constant.CopilotReviewer}, c.Involves.Values)
 	require.Equal(
 		t,
-		[]string{copilotReviewer, "team:copilot"},
+		[]string{constant.CopilotReviewer, "team:copilot"},
 		c.ReviewRequested.Values,
 	)
-	require.Equal(t, []string{"-" + copilotReviewer}, c.ReviewedBy.Values)
-	require.Equal(t, []string{copilotReviewer}, c.ClosedBy.Values)
+	require.Equal(t, []string{"-" + constant.CopilotReviewer}, c.ReviewedBy.Values)
+	require.Equal(t, []string{constant.CopilotReviewer}, c.ClosedBy.Values)
 	require.Equal(t, []string{"alice"}, c.MergedBy.Values)
 }
 
@@ -447,7 +448,7 @@ func TestNormalizeSendToRecipient(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.want, normalizeSendToRecipient(tt.recipient))
+			require.Equal(t, tt.want, plugin.NormalizeSendToRecipient(tt.recipient))
 		})
 	}
 }

@@ -24,10 +24,12 @@ import (
 	cli "github.com/gechr/conductor/cli/kong"
 	"github.com/gechr/primer/pick"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/plugin"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 	"github.com/gechr/x/terminal"
@@ -707,7 +709,7 @@ func renderOutput(
 	p = p.forTerminal(tty)
 	switch cli.OutputFormat() {
 	case config.OutputTable:
-		resolver := NewAuthorResolver(cfg)
+		resolver := author.NewResolver(cfg)
 		ownerFilter := singleOwner(cli.Owner.Values)
 		models := buildPRRowModels(prs, ownerFilter, resolver)
 		renderer := p.NewTableRenderer(cli, tty)
@@ -793,7 +795,7 @@ func runOnce(
 
 	switch cli.OutputFormat() {
 	case config.OutputTable:
-		resolver := NewAuthorResolver(cfg)
+		resolver := author.NewResolver(cfg)
 		ownerFilter := singleOwner(cli.Owner.Values)
 		models := buildPRRowModels(prs, ownerFilter, resolver)
 		renderer := prl.NewTableRenderer(cli, tty)
@@ -866,7 +868,7 @@ func runOnce(
 
 	// Send to Slack via plugin
 	if cli.Send {
-		if err := pluginSlackSend(cfg, cli.SendTo, prs); err != nil {
+		if err := plugin.SlackSend(cfg, cli.SendTo, prs); err != nil {
 			return "", err
 		}
 	}
@@ -942,7 +944,7 @@ func runActions(cli *CLI, clients *github.Clients, prs []github.PullRequest) err
 
 // runInteractiveSend sends selected PRs to Slack via the plugin.
 func runInteractiveSend(cli *CLI, cfg *config.Config, prs []github.PullRequest) error {
-	return pluginSlackSend(cfg, cli.SendTo, prs)
+	return plugin.SlackSend(cfg, cli.SendTo, prs)
 }
 
 // buildActionHeader creates the interactive selection header from active action flags.

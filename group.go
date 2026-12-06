@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -75,9 +76,9 @@ func (k groupKey) String() string {
 
 // groupAuthorResolver lazily creates an author resolver only when an author
 // appears in the requested grouping keys.
-func groupAuthorResolver(keys []groupKey, cfg *config.Config) *AuthorResolver {
+func groupAuthorResolver(keys []groupKey, cfg *config.Config) *author.Resolver {
 	if slices.Contains(keys, groupAuthor) {
-		return NewAuthorResolver(cfg)
+		return author.NewResolver(cfg)
 	}
 	return nil
 }
@@ -339,7 +340,7 @@ func groupSearchRepo(value string, prs []github.PullRequest) string {
 func resolveGroupAuthorNames(
 	nodes []groupNode,
 	keys []groupKey,
-	resolver *AuthorResolver,
+	resolver *author.Resolver,
 ) {
 	if len(keys) == 0 || resolver == nil {
 		return
@@ -426,7 +427,7 @@ func renderGroup(
 	asJSON, tty bool,
 	entityColor func(string) color.Color,
 	termWidth, termHeight int,
-	authorResolver *AuthorResolver,
+	authorResolver *author.Resolver,
 	params *SearchParams,
 	stripRepoOwner bool,
 	method xansi.Method,

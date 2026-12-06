@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
@@ -45,7 +46,7 @@ type AuthorModel struct {
 func buildPRRowModels(
 	prs []github.PullRequest,
 	ownerFilter string,
-	resolver *AuthorResolver,
+	resolver *author.Resolver,
 ) []PRRowModel {
 	models := make([]PRRowModel, len(prs))
 	for i, pr := range prs {
@@ -88,7 +89,7 @@ func (item *PRRowModel) setPR(pr github.PullRequest) {
 }
 
 // buildAuthorModel resolves the display name and account status for a GitHub login.
-func buildAuthorModel(login string, resolver *AuthorResolver) AuthorModel {
+func buildAuthorModel(login string, resolver *author.Resolver) AuthorModel {
 	isBot := strings.HasSuffix(strings.ToLower(login), github.BotSuffix)
 
 	am := AuthorModel{Login: login, URL: authorURL(login, isBot), IsBot: isBot}
@@ -118,7 +119,7 @@ func authorURL(login string, isBot bool) string {
 }
 
 // resolveBotDisplay strips [bot] suffix from a resolved display name.
-func resolveBotDisplay(display string, resolver *AuthorResolver) string {
+func resolveBotDisplay(display string, resolver *author.Resolver) string {
 	before, ok := strings.CutSuffix(display, github.BotSuffix)
 	if !ok {
 		return display

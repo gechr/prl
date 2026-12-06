@@ -15,10 +15,12 @@ import (
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/plugin/plugintest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -697,14 +699,14 @@ func TestInlineConversationMarkdownReflows(t *testing.T) {
 }
 
 func TestInlineThreadPresentation(t *testing.T) {
-	resetPluginCacheForTest(t)
-	plugin := writeExecutable(
+	plugintest.ResetCache(t)
+	pluginPath := plugintest.WriteExecutable(
 		t,
 		t.TempDir(),
 		"prl-plugin-people",
 		"#!/bin/sh\nprintf 'reader\\tRiver Finch\\n'\n",
 	)
-	resolver := NewAuthorResolver(&config.Config{Plugin: plugin})
+	resolver := author.NewResolver(&config.Config{Plugin: pluginPath})
 	for _, tc := range []struct {
 		theme string
 		width int

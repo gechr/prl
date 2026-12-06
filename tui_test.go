@@ -26,6 +26,7 @@ import (
 	"github.com/gechr/primer/layout"
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
@@ -829,8 +830,8 @@ func TestDetailViewReviewAndStatusIcons(t *testing.T) {
 			pr.Title, pr.Author.Login, pr.State = "Update list", "reviewer", tc.state
 			m := actionViewTestModel(tuiViewDetail, pr)
 			m.width = 80
-			m.resolver = NewAuthorResolver(m.cfg)
-			m.detail.Reviews = []PRReview{{User: copilotReviewer, State: "COMMENTED"}}
+			m.resolver = author.NewResolver(m.cfg)
+			m.detail.Reviews = []PRReview{{User: constant.CopilotReviewer, State: "COMMENTED"}}
 			h := newTUIHarness(t, m)
 			top := h.Locate(reel.Contains("Overview"))
 			lines := strings.Split(
@@ -881,7 +882,7 @@ func TestDetailFetchReplacesUnknownListStatus(t *testing.T) {
 		rows:      []TableRow{{Item: PRRowModel{PR: pr, MergeStatus: github.MergeStatusUnknown}}},
 		detailKey: github.MakePRKey(pr),
 		p:         testPRL,
-		resolver:  NewAuthorResolver(&config.Config{}),
+		resolver:  author.NewResolver(&config.Config{}),
 		width:     80,
 	}
 
@@ -1060,7 +1061,7 @@ func TestRenderDetailContentStylesCheckIcons(t *testing.T) {
 		rows:      []TableRow{{Item: PRRowModel{PR: pr}}},
 		detailKey: github.MakePRKey(pr),
 		detail:    PRDetail{Checks: checks},
-		resolver:  NewAuthorResolver(&config.Config{}),
+		resolver:  author.NewResolver(&config.Config{}),
 		width:     80,
 	}
 
@@ -1290,7 +1291,7 @@ func TestDetailScrollbar(t *testing.T) {
 	m := approvalTestModel("", pr)
 	m.view = tuiViewDetail
 	m.detailKey = github.MakePRKey(pr)
-	m.resolver = &AuthorResolver{}
+	m.resolver = &author.Resolver{}
 	const last = "End of description."
 	m.detail.Body = strings.Repeat("A paragraph.\n\n", 30) + last
 	m.detailLines = m.renderDetailContent()

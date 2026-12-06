@@ -14,9 +14,9 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/plugin"
 	xfilepath "github.com/gechr/x/filepath"
 	xslices "github.com/gechr/x/slices"
-	xstrings "github.com/gechr/x/strings"
 )
 
 // CSVFlag is a comma-separated value flag backed by clib.
@@ -28,7 +28,7 @@ func formatCSV(values []string) string {
 }
 
 var userAliases = map[string]string{
-	valueCopilot: copilotReviewer,
+	valueCopilot: constant.CopilotReviewer,
 	"me":         constant.ValueAtMe,
 }
 
@@ -621,29 +621,6 @@ func (c *CLI) setOutput(s string) {
 	c.Output = &s
 }
 
-func normalizeSendToRecipient(recipient string) string {
-	if recipient == "" ||
-		strings.HasPrefix(recipient, "#") ||
-		xstrings.ContainsAny(recipient, ",", "@") ||
-		looksLikeSlackRecipientID(recipient) {
-		return recipient
-	}
-	return "#" + recipient
-}
-
-func looksLikeSlackRecipientID(recipient string) bool {
-	if len(recipient) <= 1 {
-		return false
-	}
-
-	switch recipient[0] {
-	case 'C', 'D', 'G', 'U', 'W':
-		return true
-	default:
-		return false
-	}
-}
-
 // OutputFormat returns the parsed output format.
 func (c *CLI) OutputFormat() config.OutputFormat {
 	if c.Output == nil {
@@ -771,7 +748,7 @@ func (c *CLI) ApplyOutputOverrides() {
 
 	// --send-to implies --send
 	if c.SendTo != "" {
-		c.SendTo = normalizeSendToRecipient(c.SendTo)
+		c.SendTo = plugin.NormalizeSendToRecipient(c.SendTo)
 		c.Send = true
 		clog.Debug().Msg("--send-to implied --send")
 	}

@@ -1,4 +1,4 @@
-package main
+package author
 
 import (
 	"maps"
@@ -6,34 +6,36 @@ import (
 
 	"github.com/gechr/clog"
 	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/plugin"
 )
 
 var defaultAuthorAliases = map[string]string{
-	strings.ToLower(copilotReviewer): "Copilot",
+	strings.ToLower(constant.CopilotReviewer): "Copilot",
 }
 
-// AuthorResolver resolves GitHub usernames to display names.
-type AuthorResolver struct {
-	names       map[string]string // lowercased username -> display name
+// Resolver resolves GitHub usernames to display names.
+type Resolver struct {
+	Names       map[string]string `json:"-"` // lowercased username -> display name
 	activeNames map[string]bool   // tracks which names came from helper (active users)
 }
 
-// NewAuthorResolver creates an AuthorResolver from config authors and optional plugin.
-func NewAuthorResolver(cfg *config.Config) *AuthorResolver {
+// NewResolver creates an Resolver from config authors and optional plugin.
+func NewResolver(cfg *config.Config) *Resolver {
 	if cfg == nil {
 		cfg = &config.Config{}
 	}
 
-	r := &AuthorResolver{
-		names:       make(map[string]string),
+	r := &Resolver{
+		Names:       make(map[string]string),
 		activeNames: make(map[string]bool),
 	}
 
-	maps.Copy(r.names, defaultAuthorAliases)
+	maps.Copy(r.Names, defaultAuthorAliases)
 
 	// Load config authors (lower priority)
 	for username, displayName := range cfg.Authors {
-		r.names[strings.ToLower(username)] = displayName
+		r.Names[strings.ToLower(username)] = displayName
 	}
 
 	// Load plugin names (higher priority, marks as active)
@@ -43,8 +45,8 @@ func NewAuthorResolver(cfg *config.Config) *AuthorResolver {
 }
 
 // loadPluginNames loads author names from the plugin binary.
-func (r *AuthorResolver) loadPluginNames(cfg *config.Config) {
-	plug, err := discoverPlugin(cfg)
+func (r *Resolver) loadPluginNames(cfg *config.Config) {
+	plug, err := plugin.Discover(cfg)
 	if err != nil {
 		clog.Debug().Err(err).Msg("Skipping plugin author names")
 		return
@@ -65,15 +67,15 @@ func (r *AuthorResolver) loadPluginNames(cfg *config.Config) {
 		}
 		lower := strings.ToLower(val)
 		if hasSep && name != "" {
-			r.names[lower] = name
+			r.Names[lower] = name
 		}
 		r.activeNames[lower] = true
 	}
 }
 
 // Resolve returns the display name for a GitHub username.
-func (r *AuthorResolver) Resolve(username string) string {
-	if name, ok := r.names[strings.ToLower(username)]; ok && name != "" {
+func (r *Resolver) Resolve(username string) string {
+	if name, ok := r.Names[strings.ToLower(username)]; ok && name != "" {
 		return name
 	}
 	return username
@@ -81,7 +83,7 @@ func (r *AuthorResolver) Resolve(username string) string {
 
 // IsActive returns true if the name came from the helper (active user).
 // When no helper is available, all known authors are considered active.
-func (r *AuthorResolver) IsActive(username string) bool {
+func (r *Resolver) IsActive(username string) bool {
 	if len(r.activeNames) == 0 {
 		// No helper - can't distinguish active from departed
 		return true
@@ -90,12 +92,12 @@ func (r *AuthorResolver) IsActive(username string) bool {
 }
 
 // IsKnown returns true if the username has a display name mapping.
-func (r *AuthorResolver) IsKnown(username string) bool {
-	_, ok := r.names[strings.ToLower(username)]
+func (r *Resolver) IsKnown(username string) bool {
+	_, ok := r.Names[strings.ToLower(username)]
 	return ok
 }
 
-// isAuthorBot returns true if the username is a known bot reviewer.
-func isAuthorBot(username string) bool {
-	return strings.EqualFold(username, copilotReviewer)
+// IsBot returns true if the username is a known bot reviewer.
+func IsBot(username string) bool {
+	return strings.EqualFold(username, constant.CopilotReviewer)
 }

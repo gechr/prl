@@ -5,9 +5,11 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/plugin"
 	xmaps "github.com/gechr/x/maps"
 	xslices "github.com/gechr/x/slices"
 )
@@ -54,7 +56,7 @@ func (p *prl) handleComplete(shell, kind string, cfg *config.Config) error {
 // completeAuthors returns author completions as "username\tDisplay Name" lines.
 // Tries plugin first, falls back to config authors.
 func completeAuthors(cfg *config.Config) []string {
-	bots := discoverBotAuthors(cfg)
+	bots := author.DiscoverBots(cfg)
 
 	results := []string{
 		constant.ValueAtMe + tab + "Current user",
@@ -66,9 +68,9 @@ func completeAuthors(cfg *config.Config) []string {
 	}
 
 	// Try plugin
-	for _, r := range tryPluginComplete(cfg, valueUsers) {
+	for _, r := range tryPluginComplete(cfg, constant.ValueUsers) {
 		val, desc, _ := strings.Cut(r, tab)
-		results = append(results, normalizeBotAuthorValue(val, bots)+tab+desc)
+		results = append(results, author.NormalizeBot(val, bots)+tab+desc)
 	}
 
 	// Add config authors as a fallback and supplement to plugin results.
@@ -131,7 +133,7 @@ func completeSlackRecipients(cfg *config.Config) []string {
 }
 
 func tryPluginComplete(cfg *config.Config, kind string) []string {
-	plug, err := discoverPlugin(cfg)
+	plug, err := plugin.Discover(cfg)
 	if err != nil {
 		clog.Debug().Err(err).Str("kind", kind).Msg("Skipping plugin completions")
 		return nil

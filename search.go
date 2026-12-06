@@ -10,10 +10,12 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/plugin"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -236,7 +238,7 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 		authorValues = cli.Author.Values
 	}
 	authorPositive, authorNegative := splitNegated(xslices.UniqueFold(filterAllValue(authorValues)))
-	bots := discoverBotAuthors(cfg)
+	bots := author.DiscoverBots(cfg)
 
 	// Commenter filter
 	commenterVals := filterAllValue(cli.Commenter.Values)
@@ -279,7 +281,7 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	// Team filter: resolve members and merge with explicit authors. A negated team
 	// (e.g. "!foo") excludes its members instead of restricting authors to them.
 	if len(cli.Team.Values) > 0 {
-		plug, err := discoverPlugin(cfg)
+		plug, err := plugin.Discover(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -295,11 +297,11 @@ func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 		authorPositive = xslices.UniqueFold(append(authorPositive, posMembers...))
 		authorNegative = xslices.UniqueFold(append(authorNegative, negMembers...))
 	}
-	for i, author := range authorPositive {
-		authorPositive[i] = normalizeBotAuthorValue(author, bots)
+	for i, login := range authorPositive {
+		authorPositive[i] = author.NormalizeBot(login, bots)
 	}
-	for i, author := range authorNegative {
-		authorNegative[i] = normalizeBotAuthorValue(author, bots)
+	for i, login := range authorNegative {
+		authorNegative[i] = author.NormalizeBot(login, bots)
 	}
 	authorPositive, authorNegative = removeOpposingValues(authorPositive, authorNegative)
 	if q := buildORQualifier("author", authorPositive); q != "" {
@@ -426,7 +428,7 @@ func resolveTopicReposForSearch(
 	ownerVals []string,
 	cfg *config.Config,
 ) ([]string, error) {
-	plug, err := discoverPlugin(cfg)
+	plug, err := plugin.Discover(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -434,9 +436,9 @@ func resolveTopicReposForSearch(
 	repos, err := plug.ResolveTopic(topic)
 	if err != nil {
 		switch {
-		case errors.Is(err, errNoPluginAvailable):
+		case errors.Is(err, plugin.ErrNoPluginAvailable):
 			return nil, fmt.Errorf("--topic requires a plugin (no prl-plugin-* binary found)")
-		case errors.Is(err, errPluginNotImplemented):
+		case errors.Is(err, plugin.ErrNotImplemented):
 			return nil, fmt.Errorf("--topic requires a plugin that implements topic resolution")
 		}
 		return nil, err
