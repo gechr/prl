@@ -20,6 +20,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// herdrEnvVar marks a Herdr pane for emulator detection.
+const herdrEnvVar = "HERDR_ENV"
+
 func TestCurrentAIReviewLauncherHerdr(t *testing.T) {
 	t.Setenv("WSL_DISTRO_NAME", "")
 	t.Setenv("WT_SESSION", "")

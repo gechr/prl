@@ -32,19 +32,15 @@ const (
 	aiReviewLauncherWindowsTerminal aiReviewLauncher = emulator.WindowsTerminal
 )
 
-// herdrEnvVar is set in every pane Herdr owns. Herdr runs on top of a host
-// emulator, so it wins: in a Herdr session the review belongs in a Herdr tab.
-const herdrEnvVar = "HERDR_ENV"
-
-func inHerdrSession() bool { return os.Getenv(herdrEnvVar) == "1" }
-
 func currentAIReviewLauncher() aiReviewLauncher {
-	if inHerdrSession() {
+	// Herdr runs on top of a host emulator, so it wins: in a Herdr session the
+	// review belongs in a Herdr tab.
+	detected := emulator.Detect()
+	if detected == emulator.Herdr {
 		if _, err := exec.LookPath("herdr"); err == nil {
 			return aiReviewLauncherHerdr
 		}
 	}
-	detected := emulator.Detect()
 	if detected == emulator.Rex {
 		if _, err := exec.LookPath("rex"); err == nil {
 			return aiReviewLauncherRex

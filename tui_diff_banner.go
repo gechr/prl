@@ -13,6 +13,7 @@ import (
 	"bloomfx.dev/bloom/canvas"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/x/terminal/emulator"
 )
 
 const (
@@ -29,8 +30,11 @@ const (
 
 func supportsDECDiffBanner() bool {
 	term := os.Getenv("TERM")
-	if term == "dumb" || inHerdrSession() || os.Getenv("TMUX") != "" || os.Getenv("STY") != "" ||
-		strings.HasPrefix(term, "tmux") || strings.HasPrefix(term, "screen") {
+	switch emulator.Detect() {
+	case emulator.Herdr, emulator.Screen, emulator.Tmux:
+		return false
+	}
+	if term == "dumb" || strings.HasPrefix(term, "tmux") || strings.HasPrefix(term, "screen") {
 		return false
 	}
 	switch os.Getenv("TERM_PROGRAM") {
