@@ -29,6 +29,7 @@ import (
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
@@ -608,7 +609,7 @@ type tuiModel struct {
 	// Retained for re-rendering the table on resize and background refresh.
 	p             *prl
 	cli           *CLI
-	cfg           *Config
+	cfg           *config.Config
 	tty           bool
 	resolver      *AuthorResolver
 	gql           *api.GraphQLClient
@@ -686,7 +687,7 @@ func cloneCLI(src *CLI) *CLI {
 
 type refreshSnapshot struct {
 	cli      *CLI
-	cfg      *Config
+	cfg      *config.Config
 	p        *prl
 	tty      bool
 	gql      *api.GraphQLClient
@@ -753,7 +754,7 @@ func (r refreshSnapshot) run() refreshResultMsg {
 
 func choiceIndex(choices []filterChoice, value string) int {
 	for i, c := range choices {
-		if c.value == value {
+		if c.Value == value {
 			return i
 		}
 	}
@@ -772,7 +773,7 @@ func (m tuiModel) selectedConfirmOptionValue(row int) string {
 	if row < len(m.confirmOptionValues) {
 		idx = min(max(m.confirmOptionValues[row], 0), len(choices)-1)
 	}
-	return choices[idx].value
+	return choices[idx].Value
 }
 
 func (m tuiModel) Init() tea.Cmd {
@@ -1991,8 +1992,8 @@ func (m tuiModel) updateListView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.autoRefresh = !m.autoRefresh
 		// Mirror into config and persist the snapshot to the state file.
 		m.cfg.TUI.AutoRefresh.Enabled = m.autoRefresh
-		if err := saveTUIState(m.cfg); err != nil {
-			warnStateSaveErr(err, "auto-refresh setting")
+		if err := config.SaveTUIState(m.cfg); err != nil {
+			config.WarnStateSaveErr(err, "auto-refresh setting")
 		}
 		if m.autoRefresh {
 			return m, m.rescheduleRefresh()
@@ -2183,7 +2184,7 @@ func (m tuiModel) viewList() tea.View {
 			size := m.colWidths[i]
 			cell := bloom.Fixed(size, bloom.Space())
 			switch m.sortColumns[i] {
-			case colTitle:
+			case constant.ColTitle:
 				if i < len(row.Cells) {
 					title := row.Cells[i]
 					visible := min(size, rowWidth-start)
@@ -2425,8 +2426,8 @@ func (m tuiModel) listSeparator(junction int, presets presetControls, hover bool
 		return bloom.Text(separator.Render(layout.Separator(ctx.Width(), junction))).NoWrap()
 	})
 	parts := []bloom.Child{bloom.Fill(rule), bloom.Text(separator.Render(presetIndicatorPrefix))}
-	gap := bloom.Text(separator.Render(timePresetSeparator))
-	gapWidth := method.StringWidth(timePresetSeparator)
+	gap := bloom.Text(separator.Render(config.TimePresetSeparator))
+	gapWidth := method.StringWidth(config.TimePresetSeparator)
 	room -= method.StringWidth(presets.pr + presets.time)
 	if presets.time != "" && presets.pr != "" {
 		room -= gapWidth
@@ -3171,7 +3172,7 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 		)
 	}
 	wrapAction := "hard wrap"
-	if m.diffConfig().wrapMode() == bloom.WrapNone {
+	if m.diffConfig().WrapMode() == bloom.WrapNone {
 		wrapAction = "soft wrap"
 	}
 	pairs := []key.Hint{
@@ -3510,13 +3511,13 @@ func (m tuiModel) toggleSort(col string) (tea.Model, tea.Cmd) {
 	if m.sortColumn != "" {
 		order = valueDesc
 		if m.sortAsc {
-			order = valueAsc
+			order = constant.ValueAsc
 		}
 	}
 	m.cfg.TUI.Sort.Key = m.sortColumn
 	m.cfg.TUI.Sort.Order = order
-	if err := saveTUIState(m.cfg); err != nil {
-		warnStateSaveErr(err, "sort settings")
+	if err := config.SaveTUIState(m.cfg); err != nil {
+		config.WarnStateSaveErr(err, "sort settings")
 	}
 
 	return m, nil
@@ -3558,17 +3559,17 @@ func runTui(
 	p *prl,
 	clients *github.Clients,
 	cli *CLI,
-	cfg *Config,
+	cfg *config.Config,
 	tty bool,
 	terminalEnv []string,
 	s spinner,
 ) error {
 	// Overlay persisted TUI state (sort, filters, auto-refresh) onto config so
 	// the user's last interactive choices take precedence over config defaults.
-	if st, err := loadTUIState(); err != nil {
+	if st, err := config.LoadTUIState(); err != nil {
 		clog.Warn().Err(err).Msg("Failed to load TUI state")
 	} else {
-		applyTUIState(cfg, st)
+		config.ApplyTUIState(cfg, st)
 	}
 
 	// Apply persisted TUI filter defaults before the initial fetch.
@@ -3705,14 +3706,14 @@ func runTui(
 	model.replaceListItems(r.items)
 	model.eventStreams = newEventStreams(
 		cfg.Features.EventStreams,
-		cfg.TUI.Diff.eventTypes(),
+		diffEventTypes(cfg.TUI.Diff),
 		clients.Events,
 	)
 	defer model.eventStreams.close()
 
 	// Apply persisted sort and stack settings before showing the first frame.
 	model.sortColumn = cfg.TUI.Sort.Key
-	model.sortAsc = cfg.TUI.Sort.Order == valueAsc
+	model.sortAsc = cfg.TUI.Sort.Order == constant.ValueAsc
 	model.header, model.rows, model.colWidths = model.rerender()
 	if visible := model.visibleIndices(); len(visible) > 0 {
 		model.cursor = visible[0]

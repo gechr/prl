@@ -28,15 +28,15 @@ func (m *tuiModel) fetchDiffCmd(key github.PRKey) tea.Cmd {
 	actions := m.actions
 	headGen := m.diffHeadGen[key]
 	cfg := m.diffConfig()
-	palette, _ := cfg.palette()
+	palette, _ := diffPalette(cfg)
 	cached := m.diffCache[key]
 	return m.trackRead(func() tea.Msg {
-		owner, repo := prOwnerRepo(pr)
+		owner, repo := github.OwnerRepo(pr)
 		raw, comparison, err := actions.fetchDiff(
 			owner,
 			repo,
 			pr.Number,
-			cfg.reviewCommentsEnabled(),
+			cfg.ReviewCommentsEnabled(),
 		)
 		msg := diffFetchedMsg{
 			headGen:          headGen,
@@ -55,7 +55,7 @@ func (m *tuiModel) fetchDiffCmd(key github.PRKey) tea.Cmd {
 			if raw == cached.diff && cached.patch != nil {
 				msg.patch = cached.patch
 			} else {
-				msg.patch = palette.parse(raw, pr.URL)
+				msg.patch = parsePaletteDiff(palette, raw, pr.URL)
 			}
 			if msg.patch == nil {
 				msg.diff = ansi.Strip(raw)

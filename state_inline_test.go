@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -17,9 +18,14 @@ import (
 func TestInlineDraftSurvivesRestartAndConcurrentEdits(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	setup := func() tuiModel {
-		return inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
-			return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
-		})
+		return inlineDiffModel(
+			t,
+			100,
+			config.ThemeDark,
+			func(req *http.Request) (*http.Response, error) {
+				return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
+			},
+		)
 	}
 	m := setup()
 	require.NoError(t, m.loadInlineState("writer"))
@@ -59,9 +65,14 @@ func TestThreadFoldsSurviveRestart(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	open := func(login string, ids ...string) tuiModel {
 		t.Helper()
-		m := inlineDiffModel(t, 120, themeDark, func(req *http.Request) (*http.Response, error) {
-			return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
-		})
+		m := inlineDiffModel(
+			t,
+			120,
+			config.ThemeDark,
+			func(req *http.Request) (*http.Response, error) {
+				return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
+			},
+		)
 		require.NoError(t, m.loadInlineState(login))
 		key := m.diffKey
 		m.threadCache = map[github.PRKey]*threadCacheEntry{key: {}}
@@ -133,7 +144,7 @@ func TestThreadFoldsSurviveRestart(t *testing.T) {
 
 func TestInlineDraftReanchorsOnNewRevision(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	m := inlineDiffModel(t, 100, themeDark, func(r *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 100, config.ThemeDark, func(r *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(r, http.StatusNotFound, "{}"), nil
 	})
 	require.NoError(t, m.loadInlineState("reader"))
@@ -154,7 +165,7 @@ func TestInlineDraftReanchorsOnNewRevision(t *testing.T) {
 
 func TestInlineDraftConflictCanDismiss(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 100, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	require.NoError(t, m.loadInlineState("reader"))
@@ -178,7 +189,7 @@ func TestInlineDraftConflictCanDismiss(t *testing.T) {
 }
 
 func TestInlineReplyStaysVisibleAsThreadsArrive(t *testing.T) {
-	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 170, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	first := diff.Anchor{Path: "sample.txt", Line: 1}
@@ -217,7 +228,7 @@ func TestInlineReplyStaysVisibleAsThreadsArrive(t *testing.T) {
 }
 
 func TestInlineThreadRefreshWhileReadingPastComposer(t *testing.T) {
-	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 170, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	line := diff.Anchor{Path: "sample.txt", Line: 1}

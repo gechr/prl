@@ -13,6 +13,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
@@ -304,7 +305,7 @@ func applyFilters(cli *CLI, prs []github.PullRequest) ([]github.PullRequest, err
 	// Table mode defaults to updated sort (name sort is not supported server-side).
 	// Only override when --sort was not explicitly provided.
 	sf := cli.SortField()
-	if cli.OutputFormat() == OutputTable && sf == github.SortName && !cli.SortExplicit() {
+	if cli.OutputFormat() == config.OutputTable && sf == github.SortName && !cli.SortExplicit() {
 		sf = github.SortUpdated
 	}
 	sortPRs(prs, sf)
@@ -569,12 +570,12 @@ func resolveTimelineLogins(rest *api.RESTClient, logins []string) (map[string]bo
 	var haveCurrentLogin bool
 
 	for _, login := range logins {
-		if strings.EqualFold(login, valueAtMe) {
+		if strings.EqualFold(login, constant.ValueAtMe) {
 			if !haveCurrentLogin {
 				var err error
 				currentLogin, err = github.CurrentLogin(rest)
 				if err != nil {
-					return nil, fmt.Errorf("resolving %s: %w", valueAtMe, err)
+					return nil, fmt.Errorf("resolving %s: %w", constant.ValueAtMe, err)
 				}
 				haveCurrentLogin = true
 			}
@@ -1597,7 +1598,7 @@ func renderURLs(prs []github.PullRequest) string {
 	for _, pr := range prs {
 		lines = append(lines, pr.URL)
 	}
-	return strings.Join(lines, nl)
+	return strings.Join(lines, constant.Newline)
 }
 
 // renderBullets outputs "* <url>" per line.
@@ -1606,7 +1607,7 @@ func renderBullets(prs []github.PullRequest) string {
 	for _, pr := range prs {
 		lines = append(lines, "* "+pr.URL)
 	}
-	return strings.Join(lines, nl)
+	return strings.Join(lines, constant.Newline)
 }
 
 // renderRepos outputs unique repo names in alphabetical order.
@@ -1617,7 +1618,7 @@ func renderRepos(prs []github.PullRequest) string {
 	}
 	names = xslices.Unique(names)
 	xslices.SortNatural(names)
-	return strings.Join(names, nl)
+	return strings.Join(names, constant.Newline)
 }
 
 // renderJSON outputs pretty-printed sorted JSON.

@@ -75,7 +75,7 @@ func (t inlineTarget) fileName() string {
 }
 
 func (m *tuiModel) loadInlineState(login string) error {
-	if !m.diffConfig().reviewCommentsEnabled() {
+	if !m.diffConfig().ReviewCommentsEnabled() {
 		return nil
 	}
 	dir, err := shell.StateDir()

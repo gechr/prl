@@ -13,6 +13,8 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
@@ -38,7 +40,7 @@ func TestStatusToastSlidesFromRight(t *testing.T) {
 		require.Len(t, frames, 2)
 		// The batch contains a border frame followed by an entrance frame.
 		m, next := updateModel(t, m, frames[1]())
-		lines := strings.Split(render(), nl)
+		lines := strings.Split(render(), constant.Newline)
 		moving, ok := root.Frame().Rect(layerID)
 		require.True(t, ok)
 		require.Greater(t, moving.Min.X, target.Min.X)
@@ -232,7 +234,7 @@ func TestSingleDiffDismissesLoadingToast(t *testing.T) {
 
 func toastLabels(screen string) []string {
 	var labels []string
-	for line := range strings.SplitSeq(ansi.Strip(screen), nl) {
+	for line := range strings.SplitSeq(ansi.Strip(screen), constant.Newline) {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "│ ") {
 			labels = append(labels, line)
@@ -244,7 +246,7 @@ func toastLabels(screen string) []string {
 func TestStatusToastUsesFormBackground(t *testing.T) {
 	for name, background := range map[string]string{"dark": "#17212b", "light": "#f1f4f7"} {
 		t.Run(name, func(t *testing.T) {
-			m := nativeDiffModel(t, 90, TUIDiffConfig{})
+			m := nativeDiffModel(t, 90, config.TUIDiffConfig{})
 			bg := lg.Color(background)
 			m, _ = updateModel(t, m, tea.BackgroundColorMsg{Color: bg})
 			m.toasts.push("Saved draft", false, false)
@@ -297,7 +299,10 @@ func TestStatusToastEllipsisMarksTruncation(t *testing.T) {
 			m.width = 24
 			m.toasts.push(tc.msg, false, false)
 			toast := m.withStatusToast(bloom.Space(), tc.height)
-			got := strings.Split(ansi.Strip(bloom.Render(m.width, tc.height, toast)), nl)
+			got := strings.Split(
+				ansi.Strip(bloom.Render(m.width, tc.height, toast)),
+				constant.Newline,
+			)
 			require.Equal(t, tc.want, got)
 		})
 	}

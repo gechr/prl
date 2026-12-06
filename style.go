@@ -7,6 +7,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/clib/theme"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xpalette "github.com/gechr/x/palette"
@@ -254,9 +255,9 @@ func newPRL(mode string) *prl {
 	detected := theme.Auto()
 	th := detected
 	switch mode {
-	case themeLight:
+	case config.ThemeLight:
 		th = theme.Light()
-	case themeDark:
+	case config.ThemeDark:
 		th = theme.Dark()
 	}
 	initPalette(th.Background == theme.BackgroundLight)

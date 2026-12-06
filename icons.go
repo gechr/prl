@@ -2,57 +2,21 @@ package main
 
 import (
 	"os"
-	"strings"
 
-	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/config"
 )
 
-// IconMode determines which icon set is used.
-type IconMode int
-
-const (
-	IconAuto IconMode = iota
-	IconUnicode
-	IconNerd
-)
-
-func parseIconMode(s string) (IconMode, bool) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case valueAuto:
-		return IconAuto, true
-	case valueUnicode:
-		return IconUnicode, true
-	case valueNerd:
-		return IconNerd, true
-	default:
-		return 0, false
-	}
-}
-
-func (m IconMode) String() string {
+func resolveIconMode(m config.IconMode) config.IconMode {
 	switch m {
-	case IconAuto:
-		return valueAuto
-	case IconUnicode:
-		return valueUnicode
-	case IconNerd:
-		return valueNerd
-	default:
-		return constant.ValueUnknown
-	}
-}
-
-func resolveIconMode(m IconMode) IconMode {
-	switch m {
-	case IconAuto:
+	case config.IconAuto:
 		if os.Getenv("NERD_FONTS") != "" {
-			return IconNerd
+			return config.IconNerd
 		}
-		return IconUnicode
-	case IconUnicode, IconNerd:
+		return config.IconUnicode
+	case config.IconUnicode, config.IconNerd:
 		return m
 	default:
-		return IconUnicode
+		return config.IconUnicode
 	}
 }
 
@@ -161,13 +125,13 @@ func useIcons(icons iconSet) {
 	activeIcons = icons
 }
 
-func iconsFor(mode IconMode) iconSet {
+func iconsFor(mode config.IconMode) iconSet {
 	switch mode {
-	case IconAuto:
+	case config.IconAuto:
 		return iconsFor(resolveIconMode(mode))
-	case IconUnicode:
+	case config.IconUnicode:
 		return iconsUnicode
-	case IconNerd:
+	case config.IconNerd:
 		return iconsNerd
 	default:
 		return iconsUnicode

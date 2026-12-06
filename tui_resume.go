@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
@@ -41,35 +42,35 @@ type sessionContent struct {
 }
 
 type sessionPosition struct {
-	Width          int                    `json:"width"`
-	Height         int                    `json:"height"`
-	TimeCutoff     *time.Time             `json:"timeCutoff,omitempty"`
-	ContentSlot    bool                   `json:"contentSlot"`
-	Login          string                 `json:"login"`
-	LastRefresh    time.Time              `json:"lastRefresh"`
-	View           tuiView                `json:"view"`
-	Cursor         github.PRKey           `json:"cursor"`
-	Active         github.PRKey           `json:"active"`
-	ListOffset     int                    `json:"listOffset"`
-	ViewOffset     int                    `json:"viewOffset"`
-	Selected       github.PRKeys          `json:"selected"`
-	Filter         string                 `json:"filter"`
-	FilterFocused  bool                   `json:"filterFocused"`
-	FilterCursor   int                    `json:"filterCursor"`
-	DismissedEmpty bool                   `json:"dismissedEmpty"`
-	ShowHelp       bool                   `json:"showHelp"`
-	Filters        TUIFiltersConfig       `json:"filters"`
-	FilterDefaults TUIFiltersConfig       `json:"filterDefaults"`
-	Explicit       sessionExplicitFilters `json:"explicit"`
-	Options        *sessionOptions        `json:"options"`
-	PresetMenu     *sessionPresetMenu     `json:"presetMenu"`
-	Sort           TUISortConfig          `json:"sort"`
-	AutoRefresh    bool                   `json:"autoRefresh"`
-	Stacks         bool                   `json:"stacks"`
-	FoldedStacks   []string               `json:"foldedStacks"`
-	DiffQueue      []github.PRKey         `json:"diffQueue"`
-	DiffHistory    []github.PRKey         `json:"diffHistory"`
-	DiffQueueTotal int                    `json:"diffQueueTotal"`
+	Width          int                     `json:"width"`
+	Height         int                     `json:"height"`
+	TimeCutoff     *time.Time              `json:"timeCutoff,omitempty"`
+	ContentSlot    bool                    `json:"contentSlot"`
+	Login          string                  `json:"login"`
+	LastRefresh    time.Time               `json:"lastRefresh"`
+	View           tuiView                 `json:"view"`
+	Cursor         github.PRKey            `json:"cursor"`
+	Active         github.PRKey            `json:"active"`
+	ListOffset     int                     `json:"listOffset"`
+	ViewOffset     int                     `json:"viewOffset"`
+	Selected       github.PRKeys           `json:"selected"`
+	Filter         string                  `json:"filter"`
+	FilterFocused  bool                    `json:"filterFocused"`
+	FilterCursor   int                     `json:"filterCursor"`
+	DismissedEmpty bool                    `json:"dismissedEmpty"`
+	ShowHelp       bool                    `json:"showHelp"`
+	Filters        config.TUIFiltersConfig `json:"filters"`
+	FilterDefaults config.TUIFiltersConfig `json:"filterDefaults"`
+	Explicit       sessionExplicitFilters  `json:"explicit"`
+	Options        *sessionOptions         `json:"options"`
+	PresetMenu     *sessionPresetMenu      `json:"presetMenu"`
+	Sort           config.TUISortConfig    `json:"sort"`
+	AutoRefresh    bool                    `json:"autoRefresh"`
+	Stacks         bool                    `json:"stacks"`
+	FoldedStacks   []string                `json:"foldedStacks"`
+	DiffQueue      []github.PRKey          `json:"diffQueue"`
+	DiffHistory    []github.PRKey          `json:"diffHistory"`
+	DiffQueueTotal int                     `json:"diffQueueTotal"`
 }
 
 type sessionExplicitFilters struct {
@@ -215,7 +216,7 @@ func (m *tuiModel) saveSession() {
 		DiffQueue:      m.diffQueue,
 		DiffHistory:    m.diffHistory,
 		DiffQueueTotal: m.diffQueueTotal,
-		Filters: TUIFiltersConfig{
+		Filters: config.TUIFiltersConfig{
 			State: m.cli.State, Draft: m.cli.Draft, Bots: new(m.cli.NoBot),
 			Archived: new(m.cli.Archived), CI: m.cli.CI, Review: m.cli.Review,
 			Preset: m.cli.preset, Time: m.cli.timePreset,
@@ -299,7 +300,7 @@ func (m tuiModel) sessionTimeCutoff() *time.Time {
 	return &boundary
 }
 
-func (s sessionPosition) applySettings(cli *CLI, cfg *Config) {
+func (s sessionPosition) applySettings(cli *CLI, cfg *config.Config) {
 	// Resume replays the original arguments. Named sessions ignore these CLI-only filters.
 	if refs, _ := github.ParseRefs(cli.Query); len(refs) > 0 {
 		clearNamedPRPostFilters(cli)
@@ -361,7 +362,7 @@ func (s *savedSession) restore(m *tuiModel) {
 	case tuiViewDiff:
 		m.view, m.diffKey, m.diff = tuiViewDiff, s.Active, s.Diff
 		if s.RawDiff {
-			m.patch = m.diffConfig().parse(s.Diff, m.prForKey(s.Active).URL)
+			m.patch = parseDiff(m.diffConfig(), s.Diff, m.prForKey(s.Active).URL)
 		}
 		m.diffQueue, m.diffHistory, m.diffQueueTotal = s.DiffQueue, s.DiffHistory, s.DiffQueueTotal
 		m.diffQueuePos = m.diffQueueTotal - len(m.diffQueue)

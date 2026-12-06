@@ -13,6 +13,7 @@ import (
 	"bloomfx.dev/bloom/canvas"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/x/terminal/emulator"
 )
 
@@ -189,7 +190,7 @@ func decodeDiffBanner(payload []byte) (diffBannerPosition, [diffBannerHeight]str
 	if rowErr != nil || columnErr != nil || panelErr != nil || row < 1 || column < 1 {
 		return diffBannerPosition{}, lines
 	}
-	rows := strings.Split(canvas.Sanitize(panel), nl)
+	rows := strings.Split(canvas.Sanitize(panel), constant.Newline)
 	if len(rows) != diffBannerHeight-1 {
 		return diffBannerPosition{}, lines
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/gechr/primer/layout"
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -285,7 +286,7 @@ func TestRerenderShowsEstimatedHeaderWithoutRows(t *testing.T) {
 
 	titleIdx := -1
 	for i, col := range renderer.Columns() {
-		if col.Name == colTitle {
+		if col.Name == constant.ColTitle {
 			titleIdx = i
 			break
 		}
@@ -299,7 +300,7 @@ func TestRerenderShowsEstimatedHeaderWithoutRows(t *testing.T) {
 		"TITLE                           PR                    STATUS    REASON        CREATED  UPDATED",
 		ansi.Strip(header),
 	)
-	require.GreaterOrEqual(t, colWidths[titleIdx], columnWidthEstimate[colTitle])
+	require.GreaterOrEqual(t, colWidths[titleIdx], columnWidthEstimate[constant.ColTitle])
 }
 
 func hitID(root *bloom.Root, x, y int) bloom.ID {
@@ -310,7 +311,7 @@ func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := numberedListTestModel(48)
 	m.tty = true
-	m.cli.Columns.Values = []string{colTitle, colRef, colNumber}
+	m.cli.Columns.Values = []string{constant.ColTitle, constant.ColRef, constant.ColNumber}
 	for i := range m.items {
 		m.items[i].Title = strings.Repeat("x", 80)
 	}
@@ -321,7 +322,9 @@ func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 	body, ok := frame.Rect(prListID)
 	require.True(t, ok)
 	require.Less(t, body.Max.X, m.width)
-	ref, ok := frame.Rect(sortHeaderID(slices.Index(m.sortColumns, colRef), colRef))
+	ref, ok := frame.Rect(
+		sortHeaderID(slices.Index(m.sortColumns, constant.ColRef), constant.ColRef),
+	)
 	require.True(t, ok)
 	click := tea.MouseClickMsg{X: body.Max.X, Y: 0, Button: tea.MouseLeft}
 	m, _ = updateModel(t, m, click)
@@ -333,25 +336,25 @@ func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 	click.X = ref.Min.X
 	painted.OnMouse(click)
 	m, _ = updateModel(t, m, click)
-	require.Equal(t, colRef, m.sortColumn)
+	require.Equal(t, constant.ColRef, m.sortColumn)
 	m.View()
 	require.Equal(
 		t,
-		sortHeaderID(slices.Index(m.sortColumns, colTitle), colTitle),
+		sortHeaderID(slices.Index(m.sortColumns, constant.ColTitle), constant.ColTitle),
 		hitID(m.screen.root, click.X, click.Y),
 	)
 	m, _ = updateModel(t, m, click)
-	require.Equal(t, colTitle, m.sortColumn)
+	require.Equal(t, constant.ColTitle, m.sortColumn)
 
 	m.applyWindowSize(180, 20)
 	m.View()
 	last, ok := m.screen.root.Frame().
-		Rect(sortHeaderID(slices.Index(m.sortColumns, colNumber), colNumber))
+		Rect(sortHeaderID(slices.Index(m.sortColumns, constant.ColNumber), constant.ColNumber))
 	require.True(t, ok)
 	click.X = last.Min.X + m.colWidths[len(m.colWidths)-1]
 	require.Less(t, click.X, m.width)
 	m, _ = updateModel(t, m, click)
-	require.Equal(t, colTitle, m.sortColumn)
+	require.Equal(t, constant.ColTitle, m.sortColumn)
 }
 
 func TestRowClickUsesDisplayedPR(t *testing.T) {
@@ -497,19 +500,19 @@ func TestHeaderSortWithRepeatedColumn(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := numberedListTestModel(5)
 	m.tty = true
-	m.cli.Columns.Values = []string{colTitle, colTitle}
+	m.cli.Columns.Values = []string{constant.ColTitle, constant.ColTitle}
 	m.applyWindowSize(100, 20)
 	m.ensureScreen()
 	for i := range 2 {
 		m.View()
-		rect, ok := m.screen.root.Frame().Rect(sortHeaderID(i, colTitle))
+		rect, ok := m.screen.root.Frame().Rect(sortHeaderID(i, constant.ColTitle))
 		require.True(t, ok)
 		m, _ = updateModel(
 			t,
 			m,
 			tea.MouseClickMsg{X: rect.Min.X, Y: rect.Min.Y, Button: tea.MouseLeft},
 		)
-		require.Equal(t, colTitle, m.sortColumn)
+		require.Equal(t, constant.ColTitle, m.sortColumn)
 		require.Equal(t, i == 0, m.sortAsc)
 	}
 }
@@ -561,7 +564,7 @@ func TestViewListNumbersVisibleRows(t *testing.T) {
 	first, second, third := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
 	first.Title, second.Title, third.Title = "alpha", "beta", "gamma"
 	m := listTUIModel(first, second, third)
-	m.sortColumn, m.sortAsc = colTitle, true
+	m.sortColumn, m.sortAsc = constant.ColTitle, true
 	h := newTUIHarness(t, m)
 	h.Wait("❯ 1  alpha").Assert("  2  beta")
 	h.Key("/").Paste("eta").Key("enter").Wait("❯ 1  beta").
@@ -812,11 +815,11 @@ func TestExitDiffViewStartsImmediateRefreshWhenDue(t *testing.T) {
 
 func TestDetailViewReviewAndStatusIcons(t *testing.T) {
 	for _, tc := range []struct {
-		mode                  IconMode
+		mode                  config.IconMode
 		state, review, status string
 	}{
-		{IconUnicode, "", "🤖 Copilot", "Unknown"},
-		{IconNerd, constant.ValueMerged, " Copilot", " Merged"},
+		{config.IconUnicode, "", "🤖 Copilot", "Unknown"},
+		{config.IconNerd, constant.ValueMerged, " Copilot", " Merged"},
 	} {
 		t.Run(tc.mode.String(), func(t *testing.T) {
 			previous := activeIcons
@@ -830,7 +833,10 @@ func TestDetailViewReviewAndStatusIcons(t *testing.T) {
 			m.detail.Reviews = []PRReview{{User: copilotReviewer, State: "COMMENTED"}}
 			h := newTUIHarness(t, m)
 			top := h.Locate(reel.Contains("Overview"))
-			lines := strings.Split(h.Wait(tc.review).Assert("No description provided.").View(), nl)
+			lines := strings.Split(
+				h.Wait(tc.review).Assert("No description provided.").View(),
+				constant.Newline,
+			)
 			for i, want := range []string{
 				"Overview", "", "    Title: Update list", "   Author: @reviewer", "      URL: " + pr.URL,
 				"  Reviews: " + tc.review, "   Status: " + tc.status, "", "No description provided.",
@@ -843,7 +849,7 @@ func TestDetailViewReviewAndStatusIcons(t *testing.T) {
 
 func TestRenderReviewIconStylesApprovalGreen(t *testing.T) {
 	previous := activeIcons
-	useIcons(iconsFor(IconNerd))
+	useIcons(iconsFor(config.IconNerd))
 	t.Cleanup(func() { useIcons(previous) })
 
 	require.Equal(
@@ -855,7 +861,7 @@ func TestRenderReviewIconStylesApprovalGreen(t *testing.T) {
 
 func TestRenderReviewIconKeepsUnicodeApproval(t *testing.T) {
 	previous := activeIcons
-	useIcons(iconsFor(IconUnicode))
+	useIcons(iconsFor(config.IconUnicode))
 	t.Cleanup(func() { useIcons(previous) })
 
 	require.Equal(
@@ -875,7 +881,7 @@ func TestDetailFetchReplacesUnknownListStatus(t *testing.T) {
 		rows:      []TableRow{{Item: PRRowModel{PR: pr, MergeStatus: github.MergeStatusUnknown}}},
 		detailKey: github.MakePRKey(pr),
 		p:         testPRL,
-		resolver:  NewAuthorResolver(&Config{}),
+		resolver:  NewAuthorResolver(&config.Config{}),
 		width:     80,
 	}
 
@@ -884,7 +890,7 @@ func TestDetailFetchReplacesUnknownListStatus(t *testing.T) {
 
 	require.Equal(t, github.MergeStatusReady, m.rows[0].Item.PR.MergeStatus)
 	require.Equal(t, github.MergeStatusReady, m.items[0].PR.MergeStatus)
-	rendered := ansi.Strip(strings.Join(m.renderDetailContent(), nl))
+	rendered := ansi.Strip(strings.Join(m.renderDetailContent(), constant.Newline))
 	require.Equal(
 		t,
 		"Overview\n\n    Title: \n   Author: @\n      URL: https://github.com/owner/repo/pull/42\n"+
@@ -895,7 +901,7 @@ func TestDetailFetchReplacesUnknownListStatus(t *testing.T) {
 
 func TestRenderDetailStatusUsesGitHubPillsInNerdMode(t *testing.T) {
 	previous := activeIcons
-	useIcons(iconsFor(IconNerd))
+	useIcons(iconsFor(config.IconNerd))
 	t.Cleanup(func() { useIcons(previous) })
 
 	tests := []struct {
@@ -995,7 +1001,7 @@ func TestRenderDetailStatusUsesGitHubPillsInNerdMode(t *testing.T) {
 
 func TestRenderDetailStatusKeepsUnicodeLabelsPlain(t *testing.T) {
 	previous := activeIcons
-	useIcons(iconsFor(IconUnicode))
+	useIcons(iconsFor(config.IconUnicode))
 	t.Cleanup(func() { useIcons(previous) })
 
 	require.Equal(
@@ -1007,7 +1013,7 @@ func TestRenderDetailStatusKeepsUnicodeLabelsPlain(t *testing.T) {
 
 func TestRenderDetailContentStylesCheckIcons(t *testing.T) {
 	previous := activeIcons
-	useIcons(iconsFor(IconNerd))
+	useIcons(iconsFor(config.IconNerd))
 	t.Cleanup(func() { useIcons(previous) })
 
 	pr := testReviewPullRequest()
@@ -1054,7 +1060,7 @@ func TestRenderDetailContentStylesCheckIcons(t *testing.T) {
 		rows:      []TableRow{{Item: PRRowModel{PR: pr}}},
 		detailKey: github.MakePRKey(pr),
 		detail:    PRDetail{Checks: checks},
-		resolver:  NewAuthorResolver(&Config{}),
+		resolver:  NewAuthorResolver(&config.Config{}),
 		width:     80,
 	}
 
@@ -1093,7 +1099,7 @@ func TestUpdateDiffViewBottomUsesContentViewport(t *testing.T) {
 	for i := range lines {
 		lines[i] = fmt.Sprintf("line %02d", i+1)
 	}
-	m.diff = strings.Join(lines, nl)
+	m.diff = strings.Join(lines, constant.Newline)
 	h := newTUIHarness(t, m)
 	h.Wait("1-8/20 (0%)").Assert([]string{"line 01", "line 08"}).AssertNot("line 09")
 	slash := h.Locate(reel.Contains("1-8/20")).Offset(3, 0)
@@ -1143,11 +1149,11 @@ func TestViewDiffShowsWrappedContinuationRows(t *testing.T) {
 	m.width, m.height, m.diffQueueTotal = 80, 8, 0
 	m.diff = styleDanger.Render("+" + strings.Repeat("a", 85))
 	h := newTUIHarness(t, m)
-	lines := strings.Split(h.Wait("+aaaa").View(), nl)
+	lines := strings.Split(h.Wait("+aaaa").View(), constant.Newline)
 	for i := range lines {
 		lines[i] = strings.TrimRight(lines[i], " ")
 	}
-	out := strings.Join(lines, nl)
+	out := strings.Join(lines, constant.Newline)
 
 	// The "review" shortcut only renders where an AI-review launcher
 	// exists (darwin).
@@ -1217,8 +1223,8 @@ func TestViewListDiffingStatusDoesNotAddFooterLines(t *testing.T) {
 			withStatus := base
 			flashPending(&withStatus, statusDiffing, &withStatus.rows[0].Item.PR)
 
-			baseLines := strings.Split(ansi.Strip(base.viewList().Content), nl)
-			lines := strings.Split(ansi.Strip(withStatus.viewList().Content), nl)
+			baseLines := strings.Split(ansi.Strip(base.viewList().Content), constant.Newline)
+			lines := strings.Split(ansi.Strip(withStatus.viewList().Content), constant.Newline)
 			require.Len(t, lines, len(baseLines))
 			for _, line := range lines {
 				require.LessOrEqual(t, lg.Width(line), withStatus.width)
@@ -1273,7 +1279,7 @@ func TestTUIWheelFilterPassesNonWheelMessages(t *testing.T) {
 func TestDiffScrollbar(t *testing.T) {
 	m := diffTestModel(testReviewPullRequest())
 	const first, last = "+first line", "+last line"
-	m.diff = first + nl + strings.Repeat(" context\n", 60) + last
+	m.diff = first + constant.Newline + strings.Repeat(" context\n", 60) + last
 	m.applyWindowSize(m.width, m.height)
 
 	testViewportScrollbar(t, m, first, last)
@@ -1350,7 +1356,7 @@ func TestFillViewToTerminalExpandsTabs(t *testing.T) {
 
 	got := layout.Fill("left\tright", m.width, m.height)
 
-	lines := strings.Split(got, nl)
+	lines := strings.Split(got, constant.Newline)
 	require.Len(t, lines, 2)
 	require.Equal(t, "left    right", lines[0])
 	require.Equal(t, 12, lg.Width(lines[1]))
@@ -1359,7 +1365,7 @@ func TestFillViewToTerminalExpandsTabs(t *testing.T) {
 func assertRenderedFullScreen(t *testing.T, content string, width, height int) {
 	t.Helper()
 
-	lines := strings.Split(ansi.Strip(content), nl)
+	lines := strings.Split(ansi.Strip(content), constant.Newline)
 	require.Len(t, lines, height)
 	for _, line := range lines {
 		require.LessOrEqual(t, lg.Width(line), width)
@@ -1373,7 +1379,7 @@ func TestClosingLastVisibleRowKeepsCursorOnScreen(t *testing.T) {
 		prs[i].Title = fmt.Sprintf("Change %d", i+1)
 	}
 	m := listTUIModel(prs...)
-	m.height, m.sortColumn, m.sortAsc = 5, colTitle, true
+	m.height, m.sortColumn, m.sortAsc = 5, constant.ColTitle, true
 	h := newTUIHarness(t, m)
 	h.Key("G").Wait("❯ 5  Change 5").AssertNot("Change 4")
 	h.SendProgram(actionMsg{key: github.MakePRKey(prs[4]), action: tuiActionClosed}).
@@ -1648,7 +1654,7 @@ func TestApplyFilterOptionsSavesOnlyChangedCLIRows(t *testing.T) {
 	m := tuiModel{
 		showOptions: true,
 		cli:         cli,
-		cfg:         &Config{},
+		cfg:         &config.Config{},
 		styles:      newTuiStyles(),
 	}
 	m.optionsPicker = m.newFilterPicker()
@@ -1936,12 +1942,12 @@ func TestBrowseNamedPRsAcrossStates(t *testing.T) {
 	cli.Query = []string{"https://github.com/org/repo/pull/1", "org/repo#2", "org/repo#3"}
 	cli.Drift = "7d"
 	cli.ClosedBy.Values = []string{"someone"}
-	saved := TUIFiltersConfig{
+	saved := config.TUIFiltersConfig{
 		State: constant.ValueOpen, Draft: new(false), Bots: new(true), Archived: new(false),
 		CI: github.CIStatusSuccess, Review: constant.ReviewFilterRequired,
 		Preset: "Mergeable", Time: "1 day",
 	}
-	cfg := &Config{TUI: TUIConfig{Filters: saved}}
+	cfg := &config.Config{TUI: config.TUIConfig{Filters: saved}}
 	params, err := initialTUISearchQuery(cli, cfg)
 	require.NoError(t, err)
 	require.Len(t, params.PRRefs, 3)
@@ -1965,19 +1971,19 @@ func TestBrowseNamedPRsAcrossStates(t *testing.T) {
 
 func TestApplyTUIFilterDefaultsSetsNonExplicitFields(t *testing.T) {
 	cli := &CLI{}
-	cli.Normalize(&Config{
-		Default: Defaults{
-			Limit:  defaultLimit,
+	cli.Normalize(&config.Config{
+		Default: config.Defaults{
+			Limit:  constant.DefaultLimit,
 			State:  constant.ValueOpen,
-			Output: valueTable,
+			Output: constant.ValueTable,
 			Sort:   constant.ValueName,
 			Match:  "title",
 		},
 	})
 
-	cfg := &Config{
-		TUI: TUIConfig{
-			Filters: TUIFiltersConfig{
+	cfg := &config.Config{
+		TUI: config.TUIConfig{
+			Filters: config.TUIFiltersConfig{
 				State: "merged",
 				CI:    "success",
 			},
@@ -1996,19 +2002,19 @@ func TestApplyTUIFilterDefaultsSkipsExplicitFields(t *testing.T) {
 		State: "closed",
 	}
 	cli.stateExplicit = true
-	cli.Normalize(&Config{
-		Default: Defaults{
-			Limit:  defaultLimit,
+	cli.Normalize(&config.Config{
+		Default: config.Defaults{
+			Limit:  constant.DefaultLimit,
 			State:  constant.ValueOpen,
-			Output: valueTable,
+			Output: constant.ValueTable,
 			Sort:   constant.ValueName,
 			Match:  "title",
 		},
 	})
 
-	cfg := &Config{
-		TUI: TUIConfig{
-			Filters: TUIFiltersConfig{
+	cfg := &config.Config{
+		TUI: config.TUIConfig{
+			Filters: config.TUIFiltersConfig{
 				State: "merged",
 			},
 		},
@@ -2022,19 +2028,19 @@ func TestApplyTUIFilterDefaultsSkipsExplicitFields(t *testing.T) {
 
 func TestApplyTUIFilterDefaultsIgnoresLegacyDraftTrue(t *testing.T) {
 	cli := &CLI{}
-	cli.Normalize(&Config{
-		Default: Defaults{
-			Limit:  defaultLimit,
+	cli.Normalize(&config.Config{
+		Default: config.Defaults{
+			Limit:  constant.DefaultLimit,
 			State:  constant.ValueOpen,
-			Output: valueTable,
+			Output: constant.ValueTable,
 			Sort:   constant.ValueName,
 			Match:  "title",
 		},
 	})
 
-	cfg := &Config{
-		TUI: TUIConfig{
-			Filters: TUIFiltersConfig{
+	cfg := &config.Config{
+		TUI: config.TUIConfig{
+			Filters: config.TUIFiltersConfig{
 				Draft: new(true),
 			},
 		},
@@ -2073,7 +2079,7 @@ func TestApplyFilterOptionsHidesNonMatchingRowsImmediately(t *testing.T) {
 
 	m := tuiModel{
 		cli:         testCLI(),
-		cfg:         &Config{},
+		cfg:         &config.Config{},
 		styles:      newTuiStyles(),
 		rows:        []TableRow{human, bot, draft},
 		items:       []PRRowModel{human.Item, bot.Item, draft.Item},
@@ -2104,7 +2110,7 @@ func TestRefreshResultClearsLocalFilterHiding(t *testing.T) {
 
 	m := tuiModel{
 		cli:         testCLI(),
-		cfg:         &Config{},
+		cfg:         &config.Config{},
 		styles:      newTuiStyles(),
 		rows:        []TableRow{row},
 		items:       []PRRowModel{row.Item},
@@ -2154,16 +2160,16 @@ func TestMatchesLocalFiltersKeepsUnknownReviewDecision(t *testing.T) {
 func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
-	cp, err := configPath()
+	cp, err := config.Path()
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(cp), 0o755))
-	require.NoError(t, os.WriteFile(cp, []byte(defaultConfigYAML), 0o600))
+	require.NoError(t, os.WriteFile(cp, []byte(config.DefaultYAML), 0o600))
 
-	cfg := &Config{
-		Default: Defaults{
-			Limit:  defaultLimit,
+	cfg := &config.Config{
+		Default: config.Defaults{
+			Limit:  constant.DefaultLimit,
 			State:  constant.ValueMerged,
-			Output: valueTable,
+			Output: constant.ValueTable,
 			Sort:   constant.ValueName,
 			Match:  "title",
 			Bots:   false,
@@ -2198,7 +2204,7 @@ func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T)
 
 	// Reset filters are persisted to the state file (not config): state cleared
 	// to empty, and the boolean filters cleared to nil (rendered as null).
-	st, err := loadTUIState()
+	st, err := config.LoadTUIState()
 	require.NoError(t, err)
 	require.NotNil(t, st)
 	require.Empty(t, st.Filters.State)
@@ -2206,14 +2212,14 @@ func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T)
 	require.Nil(t, st.Filters.Archived)
 
 	// Config is left untouched - the user manages config; the TUI writes state.
-	loaded, err := loadConfig()
+	loaded, err := config.Load()
 	require.NoError(t, err)
 	require.Empty(t, loaded.TUI.Filters.State)
 	require.Nil(t, loaded.TUI.Filters.Bots)
 	require.Nil(t, loaded.TUI.Filters.Archived)
 
 	// State takes precedence: overlaying it clears the merged-state config default.
-	applyTUIState(loaded, st)
+	config.ApplyTUIState(loaded, st)
 	require.Empty(t, loaded.TUI.Filters.State)
 	require.Nil(t, loaded.TUI.Filters.Bots)
 	require.Nil(t, loaded.TUI.Filters.Archived)
@@ -2248,7 +2254,7 @@ func TestCurrentFilterValuesMapsCINotFailing(t *testing.T) {
 	require.Equal(
 		t,
 		github.CIFilterNotFailing,
-		m.filterChoices(filterRowCI)[vals[filterRowCI]].value,
+		m.filterChoices(filterRowCI)[vals[filterRowCI]].Value,
 	)
 }
 
@@ -2256,10 +2262,10 @@ func TestApplyFilterOptionsKeepsUnrepresentedCIExpression(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", "")
 
-	cfg := &Config{Default: Defaults{
-		Limit:  defaultLimit,
+	cfg := &config.Config{Default: config.Defaults{
+		Limit:  constant.DefaultLimit,
 		State:  constant.ValueOpen,
-		Output: valueTable,
+		Output: constant.ValueTable,
 		Sort:   constant.ValueName,
 		Match:  "title",
 	}}
@@ -2270,7 +2276,7 @@ func TestApplyFilterOptionsKeepsUnrepresentedCIExpression(t *testing.T) {
 	m.optionsPicker = m.newFilterPicker()
 
 	choices := m.filterChoices(filterRowCI)
-	require.Equal(t, "pending,!success", choices[m.optionsPicker.Values[filterRowCI]].label)
+	require.Equal(t, "pending,!success", choices[m.optionsPicker.Values[filterRowCI]].Label)
 	require.Len(t, choices, len(filterOptionDefs[filterRowCI].choices)+1)
 
 	// Change an unrelated row, then apply: the CI expression must survive.

@@ -24,6 +24,8 @@ import (
 	cli "github.com/gechr/conductor/cli/kong"
 	"github.com/gechr/primer/pick"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
 	xansi "github.com/gechr/x/ansi"
@@ -47,11 +49,11 @@ func main() {
 		ConfigureLog:  configureClog,
 	})
 
-	cfg, err := loadConfig()
+	cfg, err := config.Load()
 	if err != nil {
 		clog.Fatal().Err(err).Msg("Failed to load config")
 	}
-	mode, _ := parseIconMode(cfg.Icons)
+	mode, _ := config.ParseIconMode(cfg.Icons)
 	useIcons(iconsFor(resolveIconMode(mode)))
 
 	root := CLI{cfg: cfg}
@@ -134,7 +136,7 @@ func (c *CLI) run(rt *conductor.Runtime) error {
 
 	// Init mode: write default config and exit
 	if cli.Init {
-		return initConfig()
+		return config.Init()
 	}
 
 	mode := cli.tuiFlag()
@@ -229,7 +231,7 @@ func (c *CLI) run(rt *conductor.Runtime) error {
 
 	// Interactive TUI browser
 	if mode != "" {
-		cli.setOutput(valueTable)
+		cli.setOutput(constant.ValueTable)
 		clog.SetLevel(clog.LevelFatal) // TUI manages its own notifications
 		return runTui(prl, clients, cli, cfg, tty, terminalEnv, s)
 	}
@@ -299,27 +301,13 @@ func withSpinner[T any](tty bool, s spinner, fn func(stop func()) T) T {
 	}
 }
 
-// Spinner style names.
-const (
-	spinnerDots  = "dots"
-	spinnerStars = "stars"
-
-	defaultSpinner = spinnerDots
-)
-
-// Default spinner colors (256-color palette), per background.
-var (
-	defaultSpinnerColorsDark  = []string{"218"}
-	defaultSpinnerColorsLight = []string{"168"}
-)
-
 // defaultSpinnerColors returns the default spinner colors for the active
 // background.
 func defaultSpinnerColors() []string {
 	if paletteIsLight {
-		return defaultSpinnerColorsLight
+		return config.DefaultSpinnerColorsLight
 	}
-	return defaultSpinnerColorsDark
+	return config.DefaultSpinnerColorsDark
 }
 
 type spinner struct {
@@ -334,22 +322,22 @@ type spinnerStyle struct {
 }
 
 var spinnerStyles = map[string]spinnerStyle{
-	spinnerDots: {
+	config.SpinnerDots: {
 		glyphs:   []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
 		interval: 80 * time.Millisecond, //nolint:mnd // spinner tick rate
 	},
-	spinnerStars: {
+	config.SpinnerStars: {
 		glyphs:   []string{"·", "✢", "✳", "✶", "✻", "✽"},
 		interval: 150 * time.Millisecond, //nolint:mnd // spinner tick rate
 	},
 }
 
-func buildSpinner(cfg SpinnerConfig) spinner {
+func buildSpinner(cfg config.SpinnerConfig) spinner {
 	style, ok := spinnerStyles[cfg.Style]
 	if !ok {
 		clog.Warn().
-			Msgf("Invalid spinner '%s' defined in config - falling back to '%s'", cfg.Style, defaultSpinner)
-		style = spinnerStyles[defaultSpinner]
+			Msgf("Invalid spinner '%s' defined in config - falling back to '%s'", cfg.Style, config.DefaultSpinner)
+		style = spinnerStyles[config.DefaultSpinner]
 	}
 
 	colors := cfg.Colors
@@ -391,7 +379,7 @@ func runWatch(
 	p *prl,
 	clients *github.Clients,
 	cli *CLI,
-	cfg *Config,
+	cfg *config.Config,
 	tty bool,
 	params *SearchParams,
 	s spinner,
@@ -645,7 +633,7 @@ func shouldDeferInitialWatchEnrichment(cli *CLI, tty bool) bool {
 	if cli == nil || !tty {
 		return false
 	}
-	if cli.Quick || cli.OutputFormat() != OutputTable {
+	if cli.Quick || cli.OutputFormat() != config.OutputTable {
 		return false
 	}
 	if cli.PRState() == github.StateReady || cli.CIFilter().Active() {
@@ -660,7 +648,8 @@ func shouldDeferInitialWatchEnrichment(cli *CLI, tty bool) bool {
 // Grouped output uses search fields unless a readiness or CI filter needs enrichment.
 func needsListMergeStatus(cli *CLI) bool {
 	needsEnrich := cli.PRState() == github.StateReady || cli.CIFilter().Active()
-	return needsEnrich || !cli.Quick && cli.OutputFormat() == OutputTable && !cli.GroupActive()
+	return needsEnrich ||
+		!cli.Quick && cli.OutputFormat() == config.OutputTable && !cli.GroupActive()
 }
 
 // buildOutput runs the search+filter+enrich+render pipeline and returns the
@@ -669,7 +658,7 @@ func buildOutput(
 	p *prl,
 	clients *github.Clients,
 	cli *CLI,
-	cfg *Config,
+	cfg *config.Config,
 	tty bool,
 	params *SearchParams,
 	cache *listMetadataCache,
@@ -704,33 +693,33 @@ func groupCapSuffix(
 	if err != nil || total <= rawFetched {
 		return ""
 	}
-	return nl + nl + groupCapNotice(rawFetched, total, tty)
+	return constant.Newline + constant.Newline + groupCapNotice(rawFetched, total, tty)
 }
 
 // renderOutput renders PRs in the requested output format.
 func renderOutput(
 	p *prl,
 	cli *CLI,
-	cfg *Config,
+	cfg *config.Config,
 	tty bool,
 	prs []github.PullRequest,
 ) (string, error) {
 	p = p.forTerminal(tty)
 	switch cli.OutputFormat() {
-	case OutputTable:
+	case config.OutputTable:
 		resolver := NewAuthorResolver(cfg)
 		ownerFilter := singleOwner(cli.Owner.Values)
 		models := buildPRRowModels(prs, ownerFilter, resolver)
 		renderer := p.NewTableRenderer(cli, tty)
 		output := renderer.Render(models).String()
 		return output, nil
-	case OutputURL:
+	case config.OutputURL:
 		return renderURLs(prs), nil
-	case OutputBullet:
+	case config.OutputBullet:
 		return renderBullets(prs), nil
-	case OutputJSON:
+	case config.OutputJSON:
 		return renderJSON(prs)
-	case OutputRepo:
+	case config.OutputRepo:
 		return renderRepos(prs), nil
 	default:
 		return renderURLs(prs), nil
@@ -744,7 +733,7 @@ func runOnce(
 	prl *prl,
 	clients *github.Clients,
 	cli *CLI,
-	cfg *Config,
+	cfg *config.Config,
 	tty bool,
 	params *SearchParams,
 	stopSpinner func(),
@@ -771,7 +760,7 @@ func runOnce(
 		if keyErr != nil {
 			return "", keyErr
 		}
-		asJSON := cli.OutputFormat() == OutputJSON
+		asJSON := cli.OutputFormat() == config.OutputJSON
 		groupWidth, groupHeight := 0, 0
 		if tty {
 			groupWidth, groupHeight = terminal.Size(os.Stdout)
@@ -803,7 +792,7 @@ func runOnce(
 	var rows []TableRow
 
 	switch cli.OutputFormat() {
-	case OutputTable:
+	case config.OutputTable:
 		resolver := NewAuthorResolver(cfg)
 		ownerFilter := singleOwner(cli.Owner.Values)
 		models := buildPRRowModels(prs, ownerFilter, resolver)
@@ -811,16 +800,16 @@ func runOnce(
 		rt := renderer.Render(models)
 		output = rt.String()
 		rows = rt.Rows
-	case OutputURL:
+	case config.OutputURL:
 		output = renderURLs(prs)
-	case OutputBullet:
+	case config.OutputBullet:
 		output = renderBullets(prs)
-	case OutputJSON:
+	case config.OutputJSON:
 		output, err = renderJSON(prs)
 		if err != nil {
 			return "", err
 		}
-	case OutputRepo:
+	case config.OutputRepo:
 		output = renderRepos(prs)
 	default:
 		output = renderURLs(prs)
@@ -837,7 +826,7 @@ func runOnce(
 			urls[i] = pr.URL
 		}
 		xslices.SortNatural(urls)
-		if err := desktop.Copy(strings.Join(urls, nl)); err != nil {
+		if err := desktop.Copy(strings.Join(urls, constant.Newline)); err != nil {
 			clog.Warn().Err(err).Msg("Clipboard copy failed")
 		}
 	}
@@ -889,7 +878,7 @@ func runOnce(
 }
 
 // runInteractive shows the multi-select prompt and dispatches to send or action runner.
-func runInteractive(cli *CLI, clients *github.Clients, cfg *Config, rows []TableRow) error {
+func runInteractive(cli *CLI, clients *github.Clients, cfg *config.Config, rows []TableRow) error {
 	selected, err := interactiveSelect(rows, buildActionHeader(cli))
 	if errors.Is(err, pick.ErrCanceled) {
 		return app.ErrCanceled
@@ -952,7 +941,7 @@ func runActions(cli *CLI, clients *github.Clients, prs []github.PullRequest) err
 }
 
 // runInteractiveSend sends selected PRs to Slack via the plugin.
-func runInteractiveSend(cli *CLI, cfg *Config, prs []github.PullRequest) error {
+func runInteractiveSend(cli *CLI, cfg *config.Config, prs []github.PullRequest) error {
 	return pluginSlackSend(cfg, cli.SendTo, prs)
 }
 

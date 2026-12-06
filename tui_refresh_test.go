@@ -13,6 +13,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -89,7 +90,11 @@ func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 			}
 			prs[1].RequestedRef = "archive/project#2"
 			m := approvalTestModel("", prs...)
-			m.cli.Columns.Values = []string{colTitle, colStatus, colReview}
+			m.cli.Columns.Values = []string{
+				constant.ColTitle,
+				constant.ColStatus,
+				constant.ColReview,
+			}
 			m.items = buildPRRowModels(prs, "", nil)
 			m.rerenderList()
 			unchanged := m.items[0]
@@ -191,7 +196,7 @@ func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := approvalTestModel("", first, second)
-			m.cfg = &Config{}
+			m.cfg = &config.Config{}
 			m.autoRefresh = false
 			actions, calls := changedPRTestClient(t, []int{1})
 			m.gql = actions.gql
@@ -216,7 +221,7 @@ func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 
 func TestLateActionRefreshesAfterExit(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1))
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	key := m.rowKeyAt(0)
 	m.view, m.diffKey = tuiViewDiff, key
 	m.actionsInFlight = 1
@@ -394,8 +399,8 @@ func TestListUpdatesRefreshSearchableCells(t *testing.T) {
 		msg     tea.Msg
 		query   string
 	}{
-		{"merge action", []string{colStatus, colState, colTitle}, actionMsg{key: key, action: tuiActionMerged}, "closed merged"},
-		{"status refresh", []string{colStatus, colReview, colTitle}, prStatusMsg{key: key, pr: fresh}, "ready approved"},
+		{"merge action", []string{constant.ColStatus, constant.ColState, constant.ColTitle}, actionMsg{key: key, action: tuiActionMerged}, "closed merged"},
+		{"status refresh", []string{constant.ColStatus, constant.ColReview, constant.ColTitle}, prStatusMsg{key: key, pr: fresh}, "ready approved"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := listTUIModel(pr, other)
@@ -404,7 +409,7 @@ func TestListUpdatesRefreshSearchableCells(t *testing.T) {
 			h.Wait([]string{pr.Title, other.Title}).SendProgram(tc.msg)
 			h.Key("/").Paste(tc.query).Key("enter").Wait("/> " + tc.query).AssertNot(other.Title)
 			row := h.Locate(reel.Contains(pr.Title))
-			fields := strings.Fields(strings.Split(h.View(), nl)[row.Y])
+			fields := strings.Fields(strings.Split(h.View(), constant.Newline)[row.Y])
 			require.Equal(t, "❯ 1 "+tc.query+" "+pr.Title, strings.Join(fields, " "))
 		})
 	}

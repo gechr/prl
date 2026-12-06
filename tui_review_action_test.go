@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -149,7 +150,7 @@ func TestReviewWaitsForMissingComparisonMetadata(t *testing.T) {
 				legacy.BaseRefName = ""
 			}
 			m := diffTestModel(legacy)
-			m.cfg = &Config{}
+			m.cfg = &config.Config{}
 			m.cfg.TUI.Diff.ReviewComments = new(false)
 			m.gql = eventTestClient(t, "", eventStatusAndReviews)
 			key := m.diffKey

@@ -13,6 +13,7 @@ import (
 	"getsteep.dev/steep"
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +27,7 @@ func TestDiffSelectionScrollsBeyondViewportAndCopies(t *testing.T) {
 	}
 	// Selection spans a soft wrap as well as rows outside the first frame.
 	lines[1] += "\t" + strings.Repeat("x", m.width)
-	m.diff = strings.Join(lines, nl)
+	m.diff = strings.Join(lines, constant.Newline)
 	m.applyWindowSize(m.width, m.height)
 	// Exercise the terminal clipboard without writing the host clipboard.
 	m.diffView.root = bloom.New(bloom.WithWidthMethod(m.reviewWidthMethod()))
@@ -75,7 +76,7 @@ func TestSelectionScrollStopsOnReleaseOrPointerReturn(t *testing.T) {
 			for i := range lines {
 				lines[i] = fmt.Sprintf("+row %03d", i)
 			}
-			m.diff = strings.Join(lines, nl)
+			m.diff = strings.Join(lines, constant.Newline)
 			h := newTUIHarness(t, m)
 			start := h.Locate(reel.Contains(lines[0]))
 			end := h.Locate(reel.Contains("╵")).Offset(-2, 1)
@@ -107,7 +108,7 @@ func TestListScrollbarTracksVisiblePRs(t *testing.T) {
 		prs[i].Title = fmt.Sprintf("Change %02d", i+1)
 	}
 	m := listTUIModel(prs...)
-	m.sortColumn, m.sortAsc = colTitle, true
+	m.sortColumn, m.sortAsc = constant.ColTitle, true
 	m.height = 14
 	h := newTUIHarness(t, m)
 	top := h.Locate(reel.Contains("╻"))
@@ -139,7 +140,7 @@ func TestListScrollbarAccountsForStackHeaders(t *testing.T) {
 
 func TestReviewResizePreservesLogicalScrollPosition(t *testing.T) {
 	m := diffTestModel(testReviewPullRequest())
-	m.diff = strings.Repeat(strings.Repeat("x", 120)+nl, 40)
+	m.diff = strings.Repeat(strings.Repeat("x", 120)+constant.Newline, 40)
 	m.applyWindowSize(80, 15)
 	m.diffView.setOffset(20)
 	prev, pos := m.diffView, m.diffView.pos

@@ -1,10 +1,11 @@
-package main
+package config_test
 
 import (
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
@@ -13,7 +14,7 @@ func TestStatePathHonoursXDGStateHome(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", dir)
 
-	sp, err := statePath()
+	sp, err := config.StatePath()
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(dir, "prl", "state.yaml"), sp)
 }
@@ -23,7 +24,7 @@ func TestStatePathFallsBackToLocalState(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", "")
 
-	sp, err := statePath()
+	sp, err := config.StatePath()
 	require.NoError(t, err)
 	require.Equal(t, filepath.Join(home, ".local", "state", "prl", "state.yaml"), sp)
 }
@@ -31,7 +32,7 @@ func TestStatePathFallsBackToLocalState(t *testing.T) {
 func TestLoadTUIStateMissingFileReturnsNil(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	st, err := loadTUIState()
+	st, err := config.LoadTUIState()
 	require.NoError(t, err)
 	require.Nil(t, st)
 }
@@ -42,10 +43,10 @@ func TestLoadTUIStateMissingFileReturnsNil(t *testing.T) {
 func TestSaveTUIStateMirrorsConfigSubtree(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	cfg := &Config{TUI: TUIConfig{
-		AutoRefresh: TUIAutoRefreshConfig{Enabled: true},
-		Sort:        TUISortConfig{Key: "updated", Order: "desc"},
-		Filters: TUIFiltersConfig{
+	cfg := &config.Config{TUI: config.TUIConfig{
+		AutoRefresh: config.TUIAutoRefreshConfig{Enabled: true},
+		Sort:        config.TUISortConfig{Key: "updated", Order: "desc"},
+		Filters: config.TUIFiltersConfig{
 			State:    constant.ValueOpen,
 			Bots:     new(false),
 			Archived: new(false),
@@ -53,9 +54,9 @@ func TestSaveTUIStateMirrorsConfigSubtree(t *testing.T) {
 		},
 	}}
 
-	require.NoError(t, saveTUIState(cfg))
+	require.NoError(t, config.SaveTUIState(cfg))
 
-	sp, err := statePath()
+	sp, err := config.StatePath()
 	require.NoError(t, err)
 	data, err := os.ReadFile(sp)
 	require.NoError(t, err)
@@ -83,45 +84,14 @@ func TestSaveTUIStateMirrorsConfigSubtree(t *testing.T) {
 `, string(data))
 }
 
-func TestDiffWordWrapSurvivesRestart(t *testing.T) {
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	open := func(defaultWrap bool) tuiModel {
-		t.Helper()
-		m := nativeDiffModel(t, 100, TUIDiffConfig{WordWrap: new(defaultWrap)})
-		state, err := loadTUIState()
-		require.NoError(t, err)
-		applyTUIState(m.cfg, state)
-		m.syncDiffView()
-		return m
-	}
-	other := open(true)
-	m := open(false)
-	require.True(t, m.diffConfig().options().NoWrap)
-	m, _ = pressKey(t, m, "w")
-	require.False(t, m.diffConfig().options().NoWrap)
-	state, err := loadTUIState()
-	require.NoError(t, err)
-	other.cfg.TUI.Sort.Key = "updated"
-	applyTUIState(other.cfg, state)
-	require.Equal(t, "updated", other.cfg.TUI.Sort.Key)
-	other.cfg.TUI.Sort.Key = "title"
-	require.NoError(t, saveTUIState(other.cfg))
-	require.False(t, open(false).diffConfig().options().NoWrap)
-	m, _ = pressKey(t, m, "w")
-	require.True(t, m.diffConfig().options().NoWrap)
-	m = open(true)
-	require.True(t, m.diffConfig().options().NoWrap)
-	require.Equal(t, "title", m.cfg.TUI.Sort.Key)
-}
-
 // TestSaveLoadTUIStateRoundTrip verifies a snapshot survives a save/load cycle.
 func TestSaveLoadTUIStateRoundTrip(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 
-	cfg := &Config{TUI: TUIConfig{
-		AutoRefresh: TUIAutoRefreshConfig{Enabled: false},
-		Sort:        TUISortConfig{Key: "repo", Order: valueAsc},
-		Filters: TUIFiltersConfig{
+	cfg := &config.Config{TUI: config.TUIConfig{
+		AutoRefresh: config.TUIAutoRefreshConfig{Enabled: false},
+		Sort:        config.TUISortConfig{Key: "repo", Order: constant.ValueAsc},
+		Filters: config.TUIFiltersConfig{
 			State:    constant.ValueMerged,
 			Bots:     new(true),
 			Archived: nil,
@@ -129,14 +99,14 @@ func TestSaveLoadTUIStateRoundTrip(t *testing.T) {
 		},
 	}}
 
-	require.NoError(t, saveTUIState(cfg))
+	require.NoError(t, config.SaveTUIState(cfg))
 
-	st, err := loadTUIState()
+	st, err := config.LoadTUIState()
 	require.NoError(t, err)
 	require.NotNil(t, st)
 	require.False(t, st.Refresh.Enabled)
 	require.Equal(t, "repo", st.Sort.Key)
-	require.Equal(t, valueAsc, st.Sort.Order)
+	require.Equal(t, constant.ValueAsc, st.Sort.Order)
 	require.Equal(t, constant.ValueMerged, st.Filters.State)
 	require.NotNil(t, st.Filters.Bots)
 	require.True(t, *st.Filters.Bots)
@@ -147,10 +117,10 @@ func TestSaveLoadTUIStateRoundTrip(t *testing.T) {
 // TestApplyTUIStateOverridesConfig verifies the persisted snapshot takes
 // precedence over config defaults, including clearing a bool filter to null.
 func TestApplyTUIStateOverridesConfig(t *testing.T) {
-	cfg := &Config{TUI: TUIConfig{
-		AutoRefresh: TUIAutoRefreshConfig{Enabled: true},
-		Sort:        TUISortConfig{Key: "title", Order: valueAsc},
-		Filters: TUIFiltersConfig{
+	cfg := &config.Config{TUI: config.TUIConfig{
+		AutoRefresh: config.TUIAutoRefreshConfig{Enabled: true},
+		Sort:        config.TUISortConfig{Key: "title", Order: constant.ValueAsc},
+		Filters: config.TUIFiltersConfig{
 			State:    constant.ValueMerged,
 			Draft:    new(true),
 			Bots:     new(false),
@@ -158,10 +128,10 @@ func TestApplyTUIStateOverridesConfig(t *testing.T) {
 		},
 	}}
 
-	applyTUIState(cfg, &tuiState{
-		Refresh: &TUIAutoRefreshConfig{Enabled: false},
-		Sort:    &TUISortConfig{Key: "", Order: ""},
-		Filters: &TUIFiltersConfig{
+	config.ApplyTUIState(cfg, &config.TUIState{
+		Refresh: &config.TUIAutoRefreshConfig{Enabled: false},
+		Sort:    &config.TUISortConfig{Key: "", Order: ""},
+		Filters: &config.TUIFiltersConfig{
 			State:    "",
 			Draft:    nil,       // clears the config default
 			Bots:     new(true), // overrides config's false
@@ -180,14 +150,14 @@ func TestApplyTUIStateOverridesConfig(t *testing.T) {
 }
 
 func TestApplyTUIStateNilLeavesConfigUntouched(t *testing.T) {
-	cfg := &Config{TUI: TUIConfig{
-		AutoRefresh: TUIAutoRefreshConfig{Enabled: true},
-		Sort:        TUISortConfig{Key: "title", Order: valueAsc},
+	cfg := &config.Config{TUI: config.TUIConfig{
+		AutoRefresh: config.TUIAutoRefreshConfig{Enabled: true},
+		Sort:        config.TUISortConfig{Key: "title", Order: constant.ValueAsc},
 	}}
 
-	applyTUIState(cfg, nil)
+	config.ApplyTUIState(cfg, nil)
 
 	require.True(t, cfg.TUI.AutoRefresh.Enabled)
 	require.Equal(t, "title", cfg.TUI.Sort.Key)
-	require.Equal(t, valueAsc, cfg.TUI.Sort.Order)
+	require.Equal(t, constant.ValueAsc, cfg.TUI.Sort.Order)
 }

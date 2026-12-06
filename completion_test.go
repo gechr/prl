@@ -6,6 +6,7 @@ import (
 
 	clib "github.com/gechr/clib/cli/kong"
 	"github.com/gechr/clib/complete"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,7 +21,7 @@ func TestFishCompletionKeepsPluginOrderForAuthorFlag(t *testing.T) {
 	err = gen.Print(&buf, "fish")
 	require.NoError(t, err)
 
-	lines := strings.Split(buf.String(), nl)
+	lines := strings.Split(buf.String(), constant.Newline)
 	require.Contains(
 		t,
 		lines,

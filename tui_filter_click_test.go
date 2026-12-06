@@ -12,6 +12,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
@@ -19,7 +20,7 @@ import (
 
 func filterClickTestModel() tuiModel {
 	m := approvalTestModel("", approvalTestPR(1), approvalTestPR(2), approvalTestPR(3))
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	m.width, m.height = 120, 30
 	m.openOptions()
 	return m
@@ -57,19 +58,19 @@ func TestOptionsOverlayClickSelectsEveryChoice(t *testing.T) {
 	for row, def := range filterOptionDefs {
 		for _, lastCell := range []bool{false, true} {
 			for _, choice := range def.choices {
-				at := filterChoiceButton(t, h, filterRow(row), choice.label)
+				at := filterChoiceButton(t, h, filterRow(row), choice.Label)
 				if lastCell {
-					at = at.Offset(ansi.StringWidth(choice.label)-1, 0)
+					at = at.Offset(ansi.StringWidth(choice.Label)-1, 0)
 				}
 				at.LeftClick()
 				waitFilterRow(h, filterRow(row))
-				waitFilterChoice(t, h, filterRow(row), choice.label)
+				waitFilterChoice(t, h, filterRow(row), choice.Label)
 			}
 		}
 	}
 	h.KeyEsc().WaitNot("enter apply").Key("O").Wait("enter apply")
 	for row, index := range original {
-		waitFilterChoice(t, h, filterRow(row), filterOptionDefs[row].choices[index].label)
+		waitFilterChoice(t, h, filterRow(row), filterOptionDefs[row].choices[index].Label)
 	}
 }
 
@@ -169,7 +170,7 @@ func TestOptionsOverlayClickedChoiceAppliesOrCancels(t *testing.T) {
 	h := newTUIHarness(t, filterClickTestModel())
 	filterChoiceButton(t, h, filterRowCI, github.CIStatusFailure).LeftClick()
 	h.Locate(reel.Contains("enter apply")).LeftClick().WaitNot("enter apply").Assert("ci:fail")
-	st, err := loadTUIState()
+	st, err := config.LoadTUIState()
 	require.NoError(t, err)
 	require.Equal(t, github.CIStatusFailure, st.Filters.CI)
 

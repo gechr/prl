@@ -9,66 +9,13 @@ import (
 	"bloomfx.dev/bloom"
 	"bloomfx.dev/bloom/canvas"
 	lg "charm.land/lipgloss/v2"
-	"github.com/alecthomas/chroma/v3/styles"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 )
 
-const (
-	themeDark  = "dark"
-	themeLight = "light"
-)
-
-type TUIDiffConfig struct {
-	Layout         string         `koanf:"layout"`
-	Theme          string         `koanf:"theme"`
-	SplitMinWidth  int            `koanf:"split_min_width"`
-	LineNumbers    *bool          `koanf:"line_numbers"`
-	ReviewComments *bool          `koanf:"review_comments"`
-	WordWrap       *bool          `koanf:"word_wrap"`
-	Dark           TUIDiffPalette `koanf:"dark"`
-	Light          TUIDiffPalette `koanf:"light"`
-}
-
-type TUIDiffPalette struct {
-	SyntaxTheme string `koanf:"syntax_theme"`
-	AddedBG     string `koanf:"added_bg"`
-	RemovedBG   string `koanf:"removed_bg"`
-}
-
-func (c TUIDiffConfig) validate() error {
-	switch c.Layout {
-	case "", valueAuto, "split", "unified":
-	default:
-		return fmt.Errorf("invalid tui.diff.layout %q (expected auto, split or unified)", c.Layout)
-	}
-	switch c.Theme {
-	case "", valueAuto, themeDark, themeLight:
-	default:
-		return fmt.Errorf("invalid tui.diff.theme %q (expected auto, dark or light)", c.Theme)
-	}
-	if c.SplitMinWidth < 0 {
-		return fmt.Errorf("tui.diff.split_min_width must not be negative")
-	}
-	for _, p := range []struct {
-		name    string
-		palette TUIDiffPalette
-	}{{themeDark, c.Dark}, {themeLight, c.Light}} {
-		if s := p.palette.SyntaxTheme; s != "" {
-			if _, ok := styles.Lookup(s); !ok {
-				return fmt.Errorf("unknown tui.diff.%s.syntax_theme %q", p.name, s)
-			}
-		}
-		for _, entry := range []struct{ key, value string }{{"added_bg", p.palette.AddedBG}, {"removed_bg", p.palette.RemovedBG}} {
-			if _, err := parsePresetColor(entry.value); err != nil {
-				return fmt.Errorf("tui.diff.%s.%s: %w", p.name, entry.key, err)
-			}
-		}
-	}
-	return nil
-}
-
-func (m tuiModel) diffConfig() TUIDiffConfig {
-	var cfg TUIDiffConfig
+func (m tuiModel) diffConfig() config.TUIDiffConfig {
+	var cfg config.TUIDiffConfig
 	if m.cfg != nil {
 		cfg = m.cfg.TUI.Diff
 	}
@@ -78,19 +25,27 @@ func (m tuiModel) diffConfig() TUIDiffConfig {
 	switch {
 	case cfg.Theme == "" && m.cli != nil:
 		cfg.Theme = m.cli.Theme
-	case cfg.Theme == valueAuto && m.p != nil:
+	case cfg.Theme == constant.ValueAuto && m.p != nil:
 		cfg.Theme = m.p.terminalTheme
 	}
 	return cfg
 }
 
-func (c TUIDiffConfig) palette() (TUIDiffPalette, bool) {
-	light := c.Theme == themeLight || (c.Theme != themeDark && paletteIsLight)
+func diffPalette(c config.TUIDiffConfig) (config.TUIDiffPalette, bool) {
+	light := c.Theme == config.ThemeLight || (c.Theme != config.ThemeDark && paletteIsLight)
 	p := c.Dark
-	defaults := TUIDiffPalette{SyntaxTheme: "github-dark", AddedBG: "#173322", RemovedBG: "#3c1e21"}
+	defaults := config.TUIDiffPalette{
+		SyntaxTheme: "github-dark",
+		AddedBG:     "#173322",
+		RemovedBG:   "#3c1e21",
+	}
 	if light {
 		p = c.Light
-		defaults = TUIDiffPalette{SyntaxTheme: "github", AddedBG: "#e4f0e7", RemovedBG: "#f9e4e6"}
+		defaults = config.TUIDiffPalette{
+			SyntaxTheme: "github",
+			AddedBG:     "#e4f0e7",
+			RemovedBG:   "#f9e4e6",
+		}
 	}
 	if p.SyntaxTheme == "" {
 		p.SyntaxTheme = defaults.SyntaxTheme
@@ -104,21 +59,10 @@ func (c TUIDiffConfig) palette() (TUIDiffPalette, bool) {
 	return p, light
 }
 
-func (c TUIDiffConfig) reviewCommentsEnabled() bool {
-	return c.ReviewComments == nil || *c.ReviewComments
-}
-
-func (c TUIDiffConfig) wrapMode() bloom.WrapMode {
-	if c.WordWrap != nil && !*c.WordWrap {
-		return bloom.WrapNone
-	}
-	return bloom.WrapChars
-}
-
-func (c TUIDiffConfig) options() diff.Options {
-	p, light := c.palette()
-	added, _ := parsePresetColor(p.AddedBG)
-	removed, _ := parsePresetColor(p.RemovedBG)
+func diffOptions(c config.TUIDiffConfig) diff.Options {
+	p, light := diffPalette(c)
+	added, _ := config.ParsePresetColor(p.AddedBG)
+	removed, _ := config.ParsePresetColor(p.RemovedBG)
 	pick := lg.LightDark(!light)
 	base := lg.NewStyle().
 		Foreground(pick(lg.Color("#24292f"), lg.Color("#e6edf3"))).
@@ -170,7 +114,7 @@ func (c TUIDiffConfig) options() diff.Options {
 		Layout:        c.Layout,
 		SplitMinWidth: c.SplitMinWidth,
 		LineNumbers:   c.LineNumbers == nil || *c.LineNumbers,
-		NoWrap:        c.wrapMode() == bloom.WrapNone,
+		NoWrap:        c.WrapMode() == bloom.WrapNone,
 		Added:         makeChange(added, pick(lg.Color("#1a7f37"), lg.Color("#3fb950"))),
 		Removed:       makeChange(removed, pick(lg.Color("#cf222e"), lg.Color("#f85149"))),
 		Header:        header,
@@ -183,12 +127,12 @@ func (c TUIDiffConfig) options() diff.Options {
 	}
 }
 
-func (c TUIDiffConfig) parse(raw, prURL string) *diff.Document {
-	p, _ := c.palette()
-	return p.parse(raw, prURL)
+func parseDiff(c config.TUIDiffConfig, raw, prURL string) *diff.Document {
+	p, _ := diffPalette(c)
+	return parsePaletteDiff(p, raw, prURL)
 }
 
-func (p TUIDiffPalette) parse(raw, prURL string) *diff.Document {
+func parsePaletteDiff(p config.TUIDiffPalette, raw, prURL string) *diff.Document {
 	return diff.Parse(raw, p.SyntaxTheme, func(name string) string {
 		if prURL == "" {
 			return ""

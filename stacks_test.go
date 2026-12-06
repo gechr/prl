@@ -20,6 +20,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -76,23 +77,25 @@ func newStackTestModel(t *testing.T) tuiModel {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := tuiModel{
-		items:       buildPRRowModels(stackTestPRs(), "", nil),
-		p:           testPRL,
-		cli:         testCLI(),
-		cfg:         &Config{TUI: TUIConfig{Stacks: TUIStacksConfig{Enabled: true}}},
+		items: buildPRRowModels(stackTestPRs(), "", nil),
+		p:     testPRL,
+		cli:   testCLI(),
+		cfg: &config.Config{
+			TUI: config.TUIConfig{Stacks: config.TUIStacksConfig{Enabled: true}},
+		},
 		width:       160,
 		height:      16,
 		tty:         true,
 		styles:      newTuiStyles(),
 		filterInput: textinput.New(),
 		selected:    make(github.PRKeys),
-		sortColumn:  colNumber,
+		sortColumn:  constant.ColNumber,
 		sortAsc:     true,
 	}
 	m.cli.Columns.Values = []string{
-		colTitle,
-		colRef,
-		colNumber,
+		constant.ColTitle,
+		constant.ColRef,
+		constant.ColNumber,
 		constant.ValueCreated,
 		constant.ValueUpdated,
 	}
@@ -101,7 +104,7 @@ func newStackTestModel(t *testing.T) tuiModel {
 }
 
 func TestStackSortUsesOnlyTopPR(t *testing.T) {
-	for _, column := range []string{colTitle, colNumber, colAuthor, constant.ValueCreated, constant.ValueUpdated} {
+	for _, column := range []string{constant.ColTitle, constant.ColNumber, constant.ColAuthor, constant.ValueCreated, constant.ValueUpdated} {
 		for _, asc := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/ascending=%t", column, asc), func(t *testing.T) {
 				defs := testPRL.allColumnDefs(tableLayout{})
@@ -280,11 +283,11 @@ func TestStackFoldPersistsAndSurvivesNewTopPR(t *testing.T) {
 	m := newStackTestModel(t)
 	key := m.rows[0].Item.StackKey
 	m.toggleStack(key)
-	state, err := loadTUIState()
+	state, err := config.LoadTUIState()
 	require.NoError(t, err)
 	require.Equal(t, []string{string(key)}, state.FoldedStacks)
-	fresh := &Config{TUI: TUIConfig{Stacks: TUIStacksConfig{Enabled: true}}}
-	applyTUIState(fresh, state)
+	fresh := &config.Config{TUI: config.TUIConfig{Stacks: config.TUIStacksConfig{Enabled: true}}}
+	config.ApplyTUIState(fresh, state)
 	m.cfg = fresh
 	m.collapsedStacks = foldedStackKeys(fresh.TUI.FoldedStacks)
 	newTop := m.items[2]
@@ -294,7 +297,7 @@ func TestStackFoldPersistsAndSurvivesNewTopPR(t *testing.T) {
 	require.Len(t, m.listLines(), 2)
 	require.Equal(t, key, m.listLines()[1].stackKey)
 	m.toggleStack(key)
-	state, err = loadTUIState()
+	state, err = config.LoadTUIState()
 	require.NoError(t, err)
 	require.Empty(t, state.FoldedStacks)
 }
@@ -312,7 +315,7 @@ func TestStackTogglePersistsWithoutFetching(t *testing.T) {
 	require.False(t, flat.cfg.TUI.Stacks.Enabled)
 	require.Equal(t, wantKey, flat.rowKeyAt(flat.cursor))
 	require.Len(t, flat.listLines(), 4)
-	state, err := loadTUIState()
+	state, err := config.LoadTUIState()
 	require.NoError(t, err)
 	require.False(t, state.Stacks.Enabled)
 	flat.optionsPicker = flat.newFilterPicker()

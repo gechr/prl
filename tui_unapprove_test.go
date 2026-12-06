@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
@@ -102,7 +104,7 @@ func TestUnapproveHelpAndMixedSelection(t *testing.T) {
 	targets, _, remove := m.approvalToggleTargets(m.targetPRs())
 	require.False(t, remove)
 	require.Equal(t, []github.PRKey{github.MakePRKey(unapproved)}, targetKeys(targets))
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	newTUIHarness(t, m).Key("a").Wait("Approve " + unapproved.Ref() + "?")
 }
 
@@ -127,7 +129,7 @@ func TestUnapproveBatchSettlesFailuresIndividually(t *testing.T) {
 	first.Title, second.Title = "First change", "Second change"
 	first.ViewerApproved, second.ViewerApproved = true, true
 	m := listTUIModel(first, second)
-	m.sortColumn, m.sortAsc = colTitle, true
+	m.sortColumn, m.sortAsc = constant.ColTitle, true
 	m.width = 160
 	const reason = "Revisiting both reviews."
 	pending, release := holdTUIRequest()

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
@@ -46,7 +47,7 @@ func TestAuthorSearchFallback(t *testing.T) {
 					Created: tc.date,
 					Limit:   new(1),
 				},
-				&Config{},
+				&config.Config{},
 			)
 			require.NoError(t, err)
 			probes, pages := 0, 0

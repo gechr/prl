@@ -13,6 +13,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xhuman "github.com/gechr/x/human"
 	xos "github.com/gechr/x/os"
@@ -65,10 +66,10 @@ func cloneRepos(clients *github.Clients, prs []github.PullRequest, vcs string) e
 					t.Number,
 				)
 		}
-		return valueRepo, repoURL, name
+		return constant.ValueRepo, repoURL, name
 	}
 
-	useJJ := strings.EqualFold(vcs, vcsJJ)
+	useJJ := strings.EqualFold(vcs, constant.VCSJJ)
 
 	// First pass: determine which targets will actually be cloned (skip existing).
 	var toClone []cloneTarget

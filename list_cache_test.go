@@ -12,7 +12,7 @@ import (
 )
 
 func testCacheCLI() *CLI {
-	output := valueTable
+	output := constant.ValueTable
 	draft := false
 	return &CLI{
 		ClosedBy: CSVFlag{Values: []string{"alice"}},

@@ -4,16 +4,17 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gechr/prl/internal/config"
 	"github.com/stretchr/testify/require"
 )
 
 func TestAuthorResolverUsesBuiltInAliases(t *testing.T) {
-	resolver := NewAuthorResolver(&Config{})
+	resolver := NewAuthorResolver(&config.Config{})
 	require.Equal(t, "Copilot", resolver.Resolve(copilotReviewer))
 }
 
 func TestAuthorResolverConfigOverridesBuiltInAliases(t *testing.T) {
-	resolver := NewAuthorResolver(&Config{
+	resolver := NewAuthorResolver(&config.Config{
 		Authors: map[string]string{
 			copilotReviewer: "Custom Copilot",
 		},
@@ -33,7 +34,7 @@ exit 0
 	resetPluginCacheForTest(t)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	resolver := NewAuthorResolver(&Config{
+	resolver := NewAuthorResolver(&config.Config{
 		Authors: map[string]string{
 			"alice": "Alice Example",
 		},
@@ -53,7 +54,7 @@ exit 0
 	resetPluginCacheForTest(t)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	results := completeAuthors(&Config{
+	results := completeAuthors(&config.Config{
 		Authors: map[string]string{
 			"alice": "Alice Example",
 		},
@@ -78,7 +79,7 @@ printf '@me\tCurrent user\nall\tAll authors\n'
 
 	resetPluginCacheForTest(t)
 
-	results := completeAuthors(&Config{
+	results := completeAuthors(&config.Config{
 		Plugin: pluginPath,
 		Authors: map[string]string{
 			"alice": "Alice Example",
@@ -112,7 +113,7 @@ exit 1
 
 	resetPluginCacheForTest(t)
 
-	results := completeAuthors(&Config{Plugin: pluginPath})
+	results := completeAuthors(&config.Config{Plugin: pluginPath})
 	require.Equal(t, []string{
 		"@me\tCurrent user",
 		"all\tAll authors",

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/x/human"
 	xslices "github.com/gechr/x/slices"
 )
@@ -341,7 +342,7 @@ func removeOpposingValues(positive, negative []string) ([]string, []string) {
 
 // resolveTeamMembers resolves each team slug to GitHub usernames via the plugin
 // (falling back to config teams), returning an error if any team has no members.
-func resolveTeamMembers(plug *Plugin, cfg *Config, teams []string) ([]string, error) {
+func resolveTeamMembers(plug *Plugin, cfg *config.Config, teams []string) ([]string, error) {
 	var members []string
 	for _, team := range teams {
 		m, err := plug.ResolveTeam(team, cfg)

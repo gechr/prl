@@ -120,7 +120,7 @@ func (m *tuiModel) refreshChangedPRs() tea.Cmd {
 		if !m.changedPRs[key] {
 			continue
 		}
-		owner, repo := prOwnerRepo(item.PR)
+		owner, repo := github.OwnerRepo(item.PR)
 		refs = append(refs, github.Ref{Owner: owner, Repo: repo, Number: item.PR.Number})
 		gens[key] = m.prChangeGen[key]
 	}
@@ -353,7 +353,7 @@ func (m tuiModel) reviewOutdated() bool {
 		if !ok {
 			return m.resumeRefreshPending || m.diffHeadGen[m.diffKey] != 0
 		}
-		if !m.diffConfig().reviewCommentsEnabled() &&
+		if !m.diffConfig().ReviewCommentsEnabled() &&
 			(cached.requestedHeadSHA == "" || cached.baseRef == "") {
 			return true
 		}

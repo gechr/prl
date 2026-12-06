@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/x/ansi"
@@ -145,7 +146,7 @@ func simpleColumns() []Column {
 // extractVisibleColumn extracts the visible text of a given column index from aligned output.
 // Strips ANSI for field splitting only. Skips header (line 0). Returns values in display order.
 func extractVisibleColumn(output string, col int) []string {
-	lines := strings.Split(output, nl)
+	lines := strings.Split(output, constant.Newline)
 	var vals []string
 	for i, line := range lines {
 		if i == 0 { // skip header
@@ -260,7 +261,7 @@ func TestRender_IndexLeftPadding(t *testing.T) {
 	rt := r.Render(models)
 	out := rt.String()
 
-	lines := strings.Split(out, nl)
+	lines := strings.Split(out, constant.Newline)
 	// First data line = newest = #1. The dim style wraps " 1", so the visible
 	// text should be " 1" (left-padded to 2-digit width).
 	firstDataLine := ansi.Strip(lines[1]) // skip header
@@ -297,7 +298,7 @@ func TestTitleColumnPreservesEmojiVariationSelectorInTTY(t *testing.T) {
 	row := testModelsFrom([]github.PullRequest{pr}, "owner")[0]
 	ctx := table.NewRenderContext(testPRL, ansi.New(ansi.WithTerminal(true)))
 
-	cell := testPRL.allColumnDefs(tableLayout{})[colTitle].Render(row, ctx)
+	cell := testPRL.allColumnDefs(tableLayout{})[constant.ColTitle].Render(row, ctx)
 
 	require.Equal(t, pr.Title, cell.Plain)
 	require.Equal(t, "⬆️  Bump tar from 7.5.7 to 7.5.11", ansi.Strip(cell.Text))
@@ -310,7 +311,7 @@ func TestTitleColumnKeepsSingleSpaceUnderGraphemeWidth(t *testing.T) {
 	ctx := table.NewRenderContext(testPRL, ansi.New(ansi.WithTerminal(true)))
 	graphemePRL := testPRL.withGraphemeWidth()
 
-	cell := graphemePRL.allColumnDefs(tableLayout{})[colTitle].Render(row, ctx)
+	cell := graphemePRL.allColumnDefs(tableLayout{})[constant.ColTitle].Render(row, ctx)
 
 	require.Equal(t, pr.Title, ansi.Strip(cell.Text))
 }
@@ -477,7 +478,7 @@ func TestRender_HeaderPresent(t *testing.T) {
 	rt := r.Render(models)
 
 	out := rt.String()
-	lines := strings.Split(out, nl)
+	lines := strings.Split(out, constant.Newline)
 	require.Len(t, lines, 2, "expected header + 1 data line")
 
 	// Col widths: max(vw("REPO")=4, vw("alpha")=5)=5, max(vw("NUMBER")=6, vw("#1")=2)=6
@@ -495,7 +496,7 @@ func TestRender_SingleRow(t *testing.T) {
 	out := rt.String()
 
 	// Single row should still show index.
-	lines := strings.Split(out, nl)
+	lines := strings.Split(out, constant.Newline)
 	require.Len(t, lines, 2, "expected header + 1 data line")
 
 	// Data line should have 3 visible fields (index, repo, number)
@@ -602,7 +603,7 @@ func TestRender_ReviewColumn(t *testing.T) {
 	}}
 	models := testModelsFrom(prs, "")
 	defs := testPRL.allColumnDefs(tableLayout{})
-	r := newTestRenderer([]Column{defs[colReview]})
+	r := newTestRenderer([]Column{defs[constant.ColReview]})
 	rt := r.Render(models)
 
 	require.Equal(t, constant.ReviewFilterChanges, rt.Rows[0].Cells[0].Text)
@@ -755,7 +756,7 @@ func TestRender_ColumnAlignment(t *testing.T) {
 	rt := r.Render(models)
 	out := rt.String()
 
-	lines := strings.Split(out, nl)
+	lines := strings.Split(out, constant.Newline)
 	require.GreaterOrEqual(t, len(lines), 2, "expected header + data lines")
 
 	// All lines should have consistent column alignment (same number of visual columns).
@@ -774,7 +775,7 @@ func TestRender_IndexHeaderPadding(t *testing.T) {
 	rt := r.Render(models)
 	out := rt.String()
 
-	lines := strings.Split(out, nl)
+	lines := strings.Split(out, constant.Newline)
 	header := ansi.Strip(lines[0])
 	// Header should start with space(s) then the first real column header.
 	fields := strings.Fields(header)
@@ -806,7 +807,7 @@ func TestNormalizeColumns(t *testing.T) {
 		{[]string{"index", "ref"}, []string{"index", "ref"}},
 	}
 	for _, tt := range tests {
-		got := normalizeColumns(tt.input)
+		got := config.NormalizeColumns(tt.input)
 		require.Equal(t, tt.want, got, "normalizeColumns(%v)", tt.input)
 	}
 }
@@ -923,7 +924,7 @@ func TestSingleOwner_IgnoresNegatedOwners(t *testing.T) {
 
 func TestComputeLayout_CustomColumns_NoTime(t *testing.T) {
 	// Without time columns, compact is not needed.
-	cols := []string{"index", colTitle, "ref"}
+	cols := []string{"index", constant.ColTitle, "ref"}
 	layout := computeLayout(80, cols)
 	require.False(t, layout.compact)
 }
@@ -934,25 +935,33 @@ func TestColumnNames_MatchDefs(t *testing.T) {
 	for name := range defs {
 		names = append(names, name)
 	}
-	require.ElementsMatch(t, columnNames, names)
+	require.ElementsMatch(t, config.ColumnNames, names)
 }
 
 func TestResolveColumns_ConfigDefaultBeatsAuthorInjection(t *testing.T) {
 	// --team would otherwise add the author column; a configured list wins.
 	cli := &CLI{Team: CSVFlag{Values: []string{"ops"}}}
-	cli.Normalize(&Config{Default: Defaults{Columns: []string{colTitle, colRef}}})
-	require.Equal(t, []string{colTitle, colRef}, resolveColumns(cli))
+	cli.Normalize(
+		&config.Config{
+			Default: config.Defaults{Columns: []string{constant.ColTitle, constant.ColRef}},
+		},
+	)
+	require.Equal(t, []string{constant.ColTitle, constant.ColRef}, resolveColumns(cli))
 
 	flagged := &CLI{
 		Team:    CSVFlag{Values: []string{"ops"}},
-		Columns: CSVFlag{Values: []string{colNumber}},
+		Columns: CSVFlag{Values: []string{constant.ColNumber}},
 	}
-	flagged.Normalize(&Config{Default: Defaults{Columns: []string{colTitle, colRef}}})
-	require.Equal(t, []string{colNumber}, resolveColumns(flagged))
+	flagged.Normalize(
+		&config.Config{
+			Default: config.Defaults{Columns: []string{constant.ColTitle, constant.ColRef}},
+		},
+	)
+	require.Equal(t, []string{constant.ColNumber}, resolveColumns(flagged))
 }
 
 func TestCompactTimestampsKeepBothDatesAtExactFit(t *testing.T) {
-	cols := []string{constant.ValueUpdated, colRef, constant.ValueCreated}
+	cols := []string{constant.ValueUpdated, constant.ColRef, constant.ValueCreated}
 	const width = 7 + columnGap + 20 + columnGap + 7 // two compact dates around the PR ref
 	require.Empty(t, computeLayout(width, cols).hidden)
 	require.Equal(
@@ -964,11 +973,11 @@ func TestCompactTimestampsKeepBothDatesAtExactFit(t *testing.T) {
 
 func testCLI() *CLI {
 	cli := &CLI{}
-	cli.Normalize(&Config{
-		Default: Defaults{
-			Limit:  defaultLimit,
+	cli.Normalize(&config.Config{
+		Default: config.Defaults{
+			Limit:  constant.DefaultLimit,
 			State:  constant.ValueOpen,
-			Output: valueTable,
+			Output: constant.ValueTable,
 			Sort:   constant.ValueName,
 			Match:  "title",
 		},
@@ -1027,7 +1036,7 @@ func TestRender_FlexTruncation(t *testing.T) {
 	rt := r.Render(models)
 
 	// Every line should fit within 80 columns.
-	for i, line := range strings.Split(rt.String(), nl) {
+	for i, line := range strings.Split(rt.String(), constant.Newline) {
 		w := lipgloss.Width(line)
 		require.LessOrEqual(t, w, 80,
 			"line %d has visible width %d, exceeds terminal width 80", i, w)
@@ -1090,7 +1099,7 @@ func TestComputeLayout_HidesUpdatedBeforeTitle(t *testing.T) {
 	var foundWidth int
 	for w := 80; w > 20; w-- {
 		layout := computeLayout(w, cols)
-		if layout.hidden[constant.ValueUpdated] && !layout.hidden[colTitle] {
+		if layout.hidden[constant.ValueUpdated] && !layout.hidden[constant.ColTitle] {
 			foundWidth = w
 			break
 		}
@@ -1122,7 +1131,7 @@ func TestComputeLayout_HideOrder(t *testing.T) {
 		if layout.hidden[constant.ValueUpdated] && updatedHiddenAt == 0 {
 			updatedHiddenAt = w
 		}
-		if layout.hidden[colTitle] && titleHiddenAt == 0 {
+		if layout.hidden[constant.ColTitle] && titleHiddenAt == 0 {
 			titleHiddenAt = w
 		}
 		// Index should never be hidden.
@@ -1150,11 +1159,11 @@ func TestRender_VeryNarrow_HidesColumns(t *testing.T) {
 	// At a very narrow width, the rendered table should have fewer header columns.
 	models := testModels("owner")[:1]
 	cli := &CLI{}
-	cli.Normalize(&Config{
-		Default: Defaults{
-			Limit:  defaultLimit,
+	cli.Normalize(&config.Config{
+		Default: config.Defaults{
+			Limit:  constant.DefaultLimit,
 			State:  constant.ValueOpen,
-			Output: valueTable,
+			Output: constant.ValueTable,
 			Sort:   constant.ValueName,
 			Match:  "title",
 		},
@@ -1308,7 +1317,7 @@ func TestRenderedTable_String(t *testing.T) {
 	rt := r.Render(models)
 
 	s := rt.String()
-	lines := strings.Split(s, nl)
+	lines := strings.Split(s, constant.Newline)
 	// Header + 2 data lines
 	require.Len(t, lines, 3)
 	// First line is header

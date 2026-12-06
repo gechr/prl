@@ -12,6 +12,7 @@ import (
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/x/ansi"
 )
@@ -197,7 +198,7 @@ func (m *tuiModel) finishToast(id toastID, text string, isErr bool) tea.Cmd {
 	return scheduleTick(tuiStatusFlash, toastExpiredMsg(id))
 }
 
-var flashLineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", nl, " ")
+var flashLineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", constant.Newline, " ")
 
 func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 	if m.toasts.count == 0 || height <= 0 || m.width <= 0 {

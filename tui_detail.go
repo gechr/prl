@@ -98,7 +98,7 @@ func (m *tuiModel) fetchDetailCmd(idx int) tea.Cmd {
 	m.detailInFlight[key] = true
 	version, actions := m.reviewVersion(pr), m.actions
 	return m.trackRead(func() tea.Msg {
-		owner, repo := prOwnerRepo(pr)
+		owner, repo := github.OwnerRepo(pr)
 		detail, err := actions.fetchPRDetail(owner, repo, pr.Number, pr.NodeID)
 		stamp := reviewStamp{reviewVersion: version, fetchedAt: time.Now()}
 		return detailFetchedMsg{reviewStamp: stamp, key: key, detail: detail, err: err}

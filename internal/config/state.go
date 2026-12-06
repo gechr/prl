@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"errors"
@@ -27,9 +27,9 @@ const tuiStateFileMode = 0o644
 // State takes precedence over config: config provides first-run defaults,
 // state records the settings the user last chose in the TUI.
 
-// tuiState is the persisted subset of TUIConfig, reusing the config types so
+// TUIState is the persisted subset of TUIConfig, reusing the config types so
 // the state file is a structural mirror of the config's `tui:` subtree.
-type tuiState struct {
+type TUIState struct {
 	Diff         tuiDiffState          `yaml:"diff,omitempty"`
 	Filters      *TUIFiltersConfig     `yaml:"filters,omitempty"`
 	Refresh      *TUIAutoRefreshConfig `yaml:"refresh,omitempty"`
@@ -52,7 +52,7 @@ type tuiReviewState struct {
 // stateDocument is the on-disk shape of the state file: the persisted TUI
 // settings nested under a top-level `tui:` key, identical to config.
 type stateDocument struct {
-	TUI tuiState `yaml:"tui"`
+	TUI TUIState `yaml:"tui"`
 }
 
 // statePath returns the path to the TUI state file, honouring XDG_STATE_HOME.
@@ -64,9 +64,9 @@ func statePath() (string, error) {
 	return filepath.Join(dir, "prl", "state.yaml"), nil
 }
 
-// loadTUIState reads persisted TUI state. A missing file is not an error and
+// LoadTUIState reads persisted TUI state. A missing file is not an error and
 // returns a nil state, meaning "use config defaults".
-func loadTUIState() (*tuiState, error) {
+func LoadTUIState() (*TUIState, error) {
 	sp, err := statePath()
 	if err != nil {
 		return nil, err
@@ -86,9 +86,9 @@ func loadTUIState() (*tuiState, error) {
 	return &doc.TUI, nil
 }
 
-// saveTUIState saves the config-backed TUI settings, including cleared filters.
-func saveTUIState(cfg *Config) error {
-	return updateTUIState(func(st *tuiState) {
+// SaveTUIState saves the config-backed TUI settings, including cleared filters.
+func SaveTUIState(cfg *Config) error {
+	return UpdateTUIState(func(st *TUIState) {
 		st.Filters = &cfg.TUI.Filters
 		st.Refresh = &cfg.TUI.AutoRefresh
 		st.Review = &tuiReviewState{Default: cfg.TUI.Review.Default}
@@ -98,8 +98,9 @@ func saveTUIState(cfg *Config) error {
 	})
 }
 
-// Apply the update to the latest saved state while holding the file lock.
-func updateTUIState(update func(*tuiState)) error {
+// UpdateTUIState applies update to the latest saved state while holding the
+// file lock.
+func UpdateTUIState(update func(*TUIState)) error {
 	sp, err := statePath()
 	if err != nil {
 		return err
@@ -114,7 +115,7 @@ func updateTUIState(update func(*tuiState)) error {
 	defer lock.Close()
 
 	var doc stateDocument
-	previous, err := loadTUIState()
+	previous, err := LoadTUIState()
 	if err != nil {
 		if _, ok := errors.AsType[*os.PathError](err); ok {
 			return err
@@ -132,11 +133,11 @@ func updateTUIState(update func(*tuiState)) error {
 	return xos.AtomicWrite(sp, data, tuiStateFileMode)
 }
 
-// applyTUIState overlays persisted state onto cfg.TUI. The whole persisted
+// ApplyTUIState overlays persisted state onto cfg.TUI. The whole persisted
 // subtree is authoritative when present, so the user's last interactive choices
 // take precedence over config defaults - except the review defaults, where an
 // explicit tui.review.default key in the config always wins.
-func applyTUIState(cfg *Config, st *tuiState) {
+func ApplyTUIState(cfg *Config, st *TUIState) {
 	if st == nil {
 		return
 	}
@@ -168,12 +169,12 @@ func applyTUIState(cfg *Config, st *tuiState) {
 // through the configuredReview* normalizers at use time.
 func applyReviewState(cfg *Config, saved TUIReviewDefaultConfig) {
 	if !cfg.reviewExplicit.provider && saved.Provider != "" {
-		if p := normalizeReviewProvider(saved.Provider); p != reviewProviderUnknown &&
-			isChoiceValue(reviewProviderChoices(cfg), string(p)) {
+		if p := NormalizeReviewProvider(saved.Provider); p != ReviewProviderUnknown &&
+			IsChoiceValue(ReviewProviderChoices(cfg), string(p)) {
 			cfg.TUI.Review.Default.Provider = string(p)
 		}
 	}
-	if saved.Provider != string(configuredReviewProvider(cfg)) {
+	if saved.Provider != string(ConfiguredReviewProvider(cfg)) {
 		return
 	}
 	if !cfg.reviewExplicit.model && saved.Model != "" {
@@ -184,7 +185,7 @@ func applyReviewState(cfg *Config, saved TUIReviewDefaultConfig) {
 	}
 }
 
-// warnStateSaveErr logs a non-fatal state persistence failure.
-func warnStateSaveErr(err error, what string) {
+// WarnStateSaveErr logs a non-fatal state persistence failure.
+func WarnStateSaveErr(err error, what string) {
 	clog.Warn().Err(err).Msgf("Failed to persist %s", what)
 }

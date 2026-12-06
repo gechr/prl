@@ -18,6 +18,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -137,7 +138,7 @@ func TestListApprovalHelpUsesSelectedTargets(t *testing.T) {
 	approved.ViewerApproved = true
 	approved.Title, unapproved.Title = "First change", "Second change"
 	m := listTUIModel(approved, unapproved)
-	m.width, m.sortColumn, m.sortAsc = 160, colTitle, true
+	m.width, m.sortColumn, m.sortAsc = 160, constant.ColTitle, true
 	h := newTUIHarness(t, m)
 	h.Wait(" unapprove ").Key("shift+down").Wait(" approve ").Assert("❯ 2 ")
 	h.Key("space").Wait(" unapprove ").Assert("❯ 2 ")
@@ -381,7 +382,7 @@ func TestListApproveConfirmBeginsOnAccept(t *testing.T) {
 	pr, other := approvalTestPR(1), approvalTestPR(2)
 	pr.Title, other.Title = "First change", "Other change"
 	m := listTUIModel(pr, other)
-	m.sortColumn, m.sortAsc = colTitle, true
+	m.sortColumn, m.sortAsc = constant.ColTitle, true
 	m.cli.Review = constant.ReviewFilterSelfRequired
 	pending, release := holdTUIRequest()
 	defer release()
@@ -602,7 +603,7 @@ func TestDiffApproveOnLastPRReturnsToList(t *testing.T) {
 	pr := approvalTestPR(1)
 	m := diffTestModel(pr)
 	m.cacheDiffForTest(m.diffKey, "reviewed")
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	pending, release := holdTUIRequest()
 	defer release()
 	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
@@ -660,7 +661,7 @@ func TestDiffAdvanceWaitsForInFlightFetch(t *testing.T) {
 func TestDiffKeysIgnoredWhileNextDiffLoads(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
 	m := diffTestModel(first, second)
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	m.diffInFlight = github.PRKeys{github.MakePRKey(second): true}
 	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 		t.Error("approval or duplicate fetch dispatched while loading the next diff")
@@ -893,7 +894,7 @@ func TestDetailViewLinksHeadBranch(t *testing.T) {
 	m := actionViewTestModel(tuiViewDetail, pr)
 	m.syncDetailView()
 	content := m.View().Content
-	lines := strings.Split(ansi.Strip(content), nl)
+	lines := strings.Split(ansi.Strip(content), constant.Newline)
 	row := slices.IndexFunc(lines, func(line string) bool {
 		return strings.Contains(line, "Branch: "+pr.HeadRefName)
 	})
@@ -969,7 +970,7 @@ func TestCyclePresetUsesConfiguredPresets(t *testing.T) {
 	failing.Title, passing.Title = "Broken build", "Working build"
 	failing.MergeStatus = github.MergeStatusCIFailed
 	m := listTUIModel(failing, passing)
-	m.cfg.TUI.Presets.Filters = []TUIPresetConfig{{Name: "Broken", Filter: "ci:failure"}}
+	m.cfg.TUI.Presets.Filters = []config.TUIPresetConfig{{Name: "Broken", Filter: "ci:failure"}}
 	h := newTUIHarness(t, m)
 	h.Key("f").Wait("Broken ▾").Assert(failing.Title).AssertNot(passing.Title)
 	h.Key("f").Wait("All PRs ▾").Assert(passing.Title)
@@ -995,7 +996,7 @@ func TestOverlayCIOnlyChangeAppliesWithoutRefetch(t *testing.T) {
 	failing := approvalTestPR(1)
 	failing.MergeStatus = github.MergeStatusCIFailed
 	m := approvalTestModel("", failing, approvalTestPR(2))
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	m.showOptions = true
 	m.optionsPicker = m.newFilterPicker()
 	m.optionsPicker.Values[filterRowCI] = filterChoiceIndex(filterRowCI, github.CIFilterNotFailing)
@@ -1012,7 +1013,7 @@ func TestOverlayCIOnlyChangeAppliesWithoutRefetch(t *testing.T) {
 
 func TestTagSeparatorSetsPresetApart(t *testing.T) {
 	m := approvalTestModel("")
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	m.cli.preset = "Needs your review"
 	m.cli.NoBot = true
 
@@ -1034,10 +1035,10 @@ func TestTagSeparatorSetsPresetApart(t *testing.T) {
 func TestCyclePresetIsRestoredOnNextLaunch(t *testing.T) {
 	newTUIHarness(t, listTUIModel(approvalTestPR(1))).Key("f").Wait("Needs your review ▾")
 
-	st, err := loadTUIState()
+	st, err := config.LoadTUIState()
 	require.NoError(t, err)
-	cfg := &Config{}
-	applyTUIState(cfg, st)
+	cfg := &config.Config{}
+	config.ApplyTUIState(cfg, st)
 	cli := testCLI()
 	applyTUIFilterDefaults(cli, cfg)
 	require.Equal(t, "Needs your review", cli.preset)
@@ -1148,17 +1149,17 @@ func TestWaitingForCIFollowsSearchedAuthors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cli := &CLI{Author: &CSVFlag{Values: tt.authors}, Team: CSVFlag{Values: tt.teams}}
-			cli.Normalize(&Config{Default: Defaults{
-				Limit:  defaultLimit,
+			cli.Normalize(&config.Config{Default: config.Defaults{
+				Limit:  constant.DefaultLimit,
 				State:  constant.ValueOpen,
-				Output: valueTable,
+				Output: constant.ValueTable,
 				Sort:   constant.ValueName,
 				Match:  "title",
 			}})
 			if tt.wantQuery != "" {
 				// Without a plugin on PATH, teams resolve from config.
 				t.Setenv("PATH", "")
-				params, err := buildSearchQuery(cli, &Config{
+				params, err := buildSearchQuery(cli, &config.Config{
 					Teams: map[string][]string{"ops": {"alice", "bob"}},
 				})
 				require.NoError(t, err)
@@ -1183,7 +1184,7 @@ func TestCyclePresetSkipsUnavailablePresets(t *testing.T) {
 	pr := approvalTestPR(1)
 	pr.Title, pr.Author.Login = "My change", "viewer"
 	m := listTUIModel(pr)
-	m.cli.Author = &CSVFlag{Values: []string{valueAtMe}}
+	m.cli.Author = &CSVFlag{Values: []string{constant.ValueAtMe}}
 	m.cli.preset = "Needs your review"
 	h := newTUIHarness(t, m)
 	h.Wait("All PRs ▾").Assert(pr.Title).AssertNot("Needs your review ▾")
@@ -1195,16 +1196,16 @@ func TestCyclePresetSkipsUnavailablePresets(t *testing.T) {
 func TestUnavailablePresetSurvivesStateSaveAndReturns(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", "")
-	saved := &Config{}
+	saved := &config.Config{}
 	saved.TUI.Filters.Preset = "Needs your review"
-	require.NoError(t, saveTUIState(saved))
+	require.NoError(t, config.SaveTUIState(saved))
 
-	st, err := loadTUIState()
+	st, err := config.LoadTUIState()
 	require.NoError(t, err)
-	cfg := &Config{}
-	applyTUIState(cfg, st)
+	cfg := &config.Config{}
+	config.ApplyTUIState(cfg, st)
 	cli := testCLI()
-	cli.Author = &CSVFlag{Values: []string{valueAtMe}}
+	cli.Author = &CSVFlag{Values: []string{constant.ValueAtMe}}
 	applyTUIFilterDefaults(cli, cfg)
 	require.Equal(t, "Needs your review", cli.preset)
 
@@ -1219,7 +1220,7 @@ func TestUnavailablePresetSurvivesStateSaveAndReturns(t *testing.T) {
 
 	m.optionsPicker = m.newFilterPicker()
 	m.persistFilterState()
-	st, err = loadTUIState()
+	st, err = config.LoadTUIState()
 	require.NoError(t, err)
 	require.Equal(t, "Needs your review", st.Filters.Preset, "unrelated saves keep the preset")
 
@@ -1229,14 +1230,14 @@ func TestUnavailablePresetSurvivesStateSaveAndReturns(t *testing.T) {
 
 func TestCyclePresetBackFromUnavailablePreset(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1))
-	m.cli.Author = &CSVFlag{Values: []string{valueAtMe}}
+	m.cli.Author = &CSVFlag{Values: []string{constant.ValueAtMe}}
 	m.cli.preset = "Needs your review"
 	newTUIHarness(t, m).Key("F").Wait("Blocked ▾")
 }
 
 func TestCyclePresetWithNoAvailablePresets(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1))
-	m.cfg.TUI.Presets.Filters = []TUIPresetConfig{
+	m.cfg.TUI.Presets.Filters = []config.TUIPresetConfig{
 		{Name: "Mine", Filter: "mine", When: "scope:self"},
 	}
 	h := newTUIHarness(t, m)

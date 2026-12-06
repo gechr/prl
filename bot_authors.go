@@ -4,10 +4,11 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
 )
 
-func discoverBotAuthors(cfg *Config) map[string]bool {
+func discoverBotAuthors(cfg *config.Config) map[string]bool {
 	bots := make(map[string]bool)
 
 	plug, err := discoverPlugin(cfg)

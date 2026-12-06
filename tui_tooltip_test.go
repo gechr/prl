@@ -18,7 +18,7 @@ func TestListTimeTooltips(t *testing.T) {
 	other.UpdatedAt = time.Now().Add(-72 * time.Hour)
 	m := listTUIModel(pr, other)
 	m.width, m.height = 140, 25
-	m.cli.Columns.Values = []string{colTitle, constant.ValueCreated, constant.ValueUpdated}
+	m.cli.Columns.Values = []string{constant.ColTitle, constant.ValueCreated, constant.ValueUpdated}
 	m.header, m.rows, m.colWidths = m.rerender()
 	h := newTUIHarness(t, m)
 	updated := h.Locate(reel.Contains("2 days"))
@@ -44,7 +44,7 @@ func TestTruncatedTitleTooltip(t *testing.T) {
 			pr.Title = "Update " + strings.Repeat("notes ", tc.words) + "appendix"
 			m := listTUIModel(pr, approvalTestPR(2))
 			m.width, m.height, m.tty = tc.width, 25, true
-			m.cli.Columns.Values = []string{colRef, colTitle}
+			m.cli.Columns.Values = []string{constant.ColRef, constant.ColTitle}
 			m.header, m.rows, m.colWidths = m.rerender()
 			h := newTUIHarness(t, m)
 			title := h.Locate(reel.Contains("Update"))

@@ -76,7 +76,7 @@ func interactiveEdit(actions *ActionRunner, prs []github.PullRequest) error {
 		input.WithEditorStyles(prlEditorStyles()),
 		input.WithBodyFetch(func(index int) (string, error) {
 			pr := prs[index]
-			owner, repo := prOwnerRepo(pr)
+			owner, repo := github.OwnerRepo(pr)
 			return actions.fetchPRBody(owner, repo, pr.Number)
 		}),
 	)
@@ -97,7 +97,7 @@ func interactiveEdit(actions *ActionRunner, prs []github.PullRequest) error {
 			continue
 		}
 
-		owner, repo := prOwnerRepo(pr)
+		owner, repo := github.OwnerRepo(pr)
 		if err := actions.updatePR(owner, repo, pr.Number, result.Title, result.Body); err != nil {
 			return fmt.Errorf("updating %s: %w", pr.URL, err)
 		}

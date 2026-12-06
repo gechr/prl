@@ -11,6 +11,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	cansi "github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -19,7 +20,7 @@ import (
 
 func resumeTestModel(prs []github.PullRequest) tuiModel {
 	m := approvalTestModel("", prs...)
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	m.resolver = &AuthorResolver{}
 	m.filterInput = textinput.New()
 	m.replaceListItems(buildPRRowModels(prs, "", m.resolver))
@@ -92,8 +93,8 @@ func TestResumeCachedBrowser(t *testing.T) {
 			if tc.view == tuiViewDiff {
 				// The restored header marks the saved patch outdated until its live read.
 				require.True(t, restored.reviewOutdated())
-				_, before, _ = strings.Cut(before, nl)
-				_, after, _ = strings.Cut(after, nl)
+				_, before, _ = strings.Cut(before, constant.Newline)
+				_, after, _ = strings.Cut(after, constant.Newline)
 			}
 			require.Equal(t, before, after)
 			require.Equal(t, m.diffQueue, restored.diffQueue)
@@ -322,17 +323,17 @@ func TestResumedNamedSessionPreservesLocalFilterChoices(t *testing.T) {
 	cli.ClosedBy.Values = []string{"closer"}
 	cli.MergedBy.Values = []string{"merger"}
 	saved := sessionPosition{
-		Filters: TUIFiltersConfig{State: constant.ValueClosed, CI: github.CIStatusFailure},
+		Filters: config.TUIFiltersConfig{State: constant.ValueClosed, CI: github.CIStatusFailure},
 	}
 
 	search := *cli
 	search.Query = []string{"release"}
-	saved.applySettings(&search, &Config{})
+	saved.applySettings(&search, &config.Config{})
 	require.Equal(t, "0", search.Drift)
 	require.Equal(t, []string{"closer"}, search.ClosedBy.Values)
 	require.Equal(t, []string{"merger"}, search.MergedBy.Values)
 
-	saved.applySettings(cli, &Config{})
+	saved.applySettings(cli, &config.Config{})
 	require.Empty(t, cli.Drift)
 	require.Empty(t, cli.ClosedBy.Values)
 	require.Empty(t, cli.MergedBy.Values)

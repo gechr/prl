@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
@@ -12,20 +13,20 @@ import (
 func TestParseIconMode(t *testing.T) {
 	tests := []struct {
 		input string
-		want  IconMode
+		want  config.IconMode
 		ok    bool
 	}{
-		{"auto", IconAuto, true},
-		{"unicode", IconUnicode, true},
-		{"nerd", IconNerd, true},
-		{" NeRd ", IconNerd, true},
-		{"UNICODE", IconUnicode, true},
+		{"auto", config.IconAuto, true},
+		{"unicode", config.IconUnicode, true},
+		{"nerd", config.IconNerd, true},
+		{" NeRd ", config.IconNerd, true},
+		{"UNICODE", config.IconUnicode, true},
 		{"", 0, false},
 		{"invalid", 0, false},
 	}
 
 	for _, tt := range tests {
-		got, ok := parseIconMode(tt.input)
+		got, ok := config.ParseIconMode(tt.input)
 		require.Equal(t, tt.ok, ok, "parseIconMode(%q) ok", tt.input)
 		if ok {
 			require.Equal(t, tt.want, got, "parseIconMode(%q)", tt.input)
@@ -35,17 +36,17 @@ func TestParseIconMode(t *testing.T) {
 }
 
 func TestIconModeStringUnknown(t *testing.T) {
-	require.Equal(t, constant.ValueUnknown, IconMode(-1).String())
+	require.Equal(t, constant.ValueUnknown, config.IconMode(-1).String())
 }
 
 func TestResolveIconMode(t *testing.T) {
 	t.Setenv("NERD_FONTS", "")
-	require.Equal(t, IconUnicode, resolveIconMode(IconAuto))
+	require.Equal(t, config.IconUnicode, resolveIconMode(config.IconAuto))
 
 	t.Setenv("NERD_FONTS", "1")
-	require.Equal(t, IconNerd, resolveIconMode(IconAuto))
-	require.Equal(t, IconUnicode, resolveIconMode(IconUnicode))
-	require.Equal(t, IconNerd, resolveIconMode(IconNerd))
+	require.Equal(t, config.IconNerd, resolveIconMode(config.IconAuto))
+	require.Equal(t, config.IconUnicode, resolveIconMode(config.IconUnicode))
+	require.Equal(t, config.IconNerd, resolveIconMode(config.IconNerd))
 }
 
 func TestNerdIconsHaveSingleCellWidth(t *testing.T) {
@@ -116,10 +117,10 @@ func TestNerdCrossIconsUseUnicodeHeavyBallotX(t *testing.T) {
 
 func TestIconsFor(t *testing.T) {
 	t.Setenv("NERD_FONTS", "")
-	require.Equal(t, iconsUnicode, iconsFor(IconAuto))
-	require.Equal(t, iconsUnicode, iconsFor(IconUnicode))
-	require.Equal(t, iconsNerd, iconsFor(IconNerd))
+	require.Equal(t, iconsUnicode, iconsFor(config.IconAuto))
+	require.Equal(t, iconsUnicode, iconsFor(config.IconUnicode))
+	require.Equal(t, iconsNerd, iconsFor(config.IconNerd))
 
 	t.Setenv("NERD_FONTS", "1")
-	require.Equal(t, iconsNerd, iconsFor(IconAuto))
+	require.Equal(t, iconsNerd, iconsFor(config.IconAuto))
 }

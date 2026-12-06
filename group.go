@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xansi "github.com/gechr/x/ansi"
@@ -36,17 +37,17 @@ const groupNoneValue = "(none)"
 // parseGroupKey resolves a --group token to a groupKey.
 func parseGroupKey(s string) (groupKey, bool) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
-	case colAuthor, "a":
+	case constant.ColAuthor, "a":
 		return groupAuthor, true
-	case valueRepo, "repository", "r":
+	case constant.ValueRepo, "repository", "r":
 		return groupRepo, true
-	case colOwner, "org", "o":
+	case constant.ColOwner, "org", "o":
 		return groupOwner, true
-	case colState, "s":
+	case constant.ColState, "s":
 		return groupState, true
 	case valueDraft, "d":
 		return groupDraft, true
-	case valueLabel, colLabels, "l":
+	case valueLabel, constant.ColLabels, "l":
 		return groupLabel, true
 	default:
 		return 0, false
@@ -56,13 +57,13 @@ func parseGroupKey(s string) (groupKey, bool) {
 func (k groupKey) String() string {
 	switch k {
 	case groupAuthor:
-		return colAuthor
+		return constant.ColAuthor
 	case groupRepo:
-		return valueRepo
+		return constant.ValueRepo
 	case groupOwner:
-		return colOwner
+		return constant.ColOwner
 	case groupState:
-		return colState
+		return constant.ColState
 	case groupDraft:
 		return valueDraft
 	case groupLabel:
@@ -74,7 +75,7 @@ func (k groupKey) String() string {
 
 // groupAuthorResolver lazily creates an author resolver only when an author
 // appears in the requested grouping keys.
-func groupAuthorResolver(keys []groupKey, cfg *Config) *AuthorResolver {
+func groupAuthorResolver(keys []groupKey, cfg *config.Config) *AuthorResolver {
 	if slices.Contains(keys, groupAuthor) {
 		return NewAuthorResolver(cfg)
 	}
@@ -453,7 +454,10 @@ func renderGroup(
 		blocks[i] = groupBlock(n, keys, tty, entityColor)
 	}
 
-	return strings.Join(groupGrid(blocks, nested, termWidth, termHeight, method), nl), nil
+	return strings.Join(
+		groupGrid(blocks, nested, termWidth, termHeight, method),
+		constant.Newline,
+	), nil
 }
 
 // groupBlock flattens a top-level group into its display lines: a header

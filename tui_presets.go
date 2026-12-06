@@ -8,15 +8,15 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/config"
 )
 
 const (
-	noPresetLabel          = "All PRs"
-	presetMenuID  bloom.ID = "preset-menu"
-	presetRowsID  bloom.ID = "preset-rows"
-	filterTagsID  bloom.ID = "filter-tags"
-	prPresetID    bloom.ID = "pr-preset"
-	timePresetID  bloom.ID = "time-preset"
+	presetMenuID bloom.ID = "preset-menu"
+	presetRowsID bloom.ID = "preset-rows"
+	filterTagsID bloom.ID = "filter-tags"
+	prPresetID   bloom.ID = "pr-preset"
+	timePresetID bloom.ID = "time-preset"
 )
 
 const presetControlSuffix = " ▾"
@@ -51,20 +51,20 @@ type presetMenuState struct {
 }
 
 // Both separator menus share navigation, scrolling, rendering and dismissal.
-func (m tuiModel) menuPresets() []TUIPresetConfig {
+func (m tuiModel) menuPresets() []config.TUIPresetConfig {
 	if !m.presetMenu.timeFilter {
-		return availablePresets(m.cfg, m.searchesSelf())
+		return config.AvailablePresets(m.cfg, m.searchesSelf())
 	}
-	var presets []TUIPresetConfig
-	for _, preset := range configuredTimePresets(m.cfg) {
-		presets = append(presets, TUIPresetConfig{Name: preset.Name, Color: preset.Color})
+	var presets []config.TUIPresetConfig
+	for _, preset := range config.ConfiguredTimePresets(m.cfg) {
+		presets = append(presets, config.TUIPresetConfig{Name: preset.Name, Color: preset.Color})
 	}
 	return presets
 }
 
 func (m tuiModel) menuSelection() string {
 	if m.presetMenu.timeFilter {
-		if preset, ok := timePresetByName(m.cfg, m.cli.timePreset); ok {
+		if preset, ok := config.TimePresetByName(m.cfg, m.cli.timePreset); ok {
 			return preset.Name
 		}
 		return ""
@@ -77,9 +77,9 @@ func (m tuiModel) menuSelection() string {
 
 func (m tuiModel) menuAllLabel() string {
 	if m.presetMenu.timeFilter {
-		return allTimeLabel
+		return config.AllTimeLabel
 	}
-	return noPresetLabel
+	return config.NoPresetLabel
 }
 
 func (m tuiModel) listSeparatorY() int {
@@ -112,10 +112,10 @@ func (m tuiModel) presetControls() presetControls {
 	if m.cli == nil {
 		return presetControls{}
 	}
-	name, style := noPresetLabel, m.styles.separator.Faint(false)
+	name, style := config.NoPresetLabel, m.styles.separator.Faint(false)
 	if preset, _, ok := m.activePreset(m.searchesSelf()); ok {
 		name, style = preset.Name, styleFilterTag.Faint(false)
-		if c, err := parsePresetColor(preset.Color); err == nil && c != nil {
+		if c, err := config.ParsePresetColor(preset.Color); err == nil && c != nil {
 			style = lg.NewStyle().Foreground(c)
 		}
 	}
@@ -135,14 +135,14 @@ func (m tuiModel) presetControlWidths(prLabel string) (int, int) {
 	if available == 0 {
 		return prWidth, 0
 	}
-	gapWidth := method.StringWidth(timePresetSeparator)
+	gapWidth := method.StringWidth(config.TimePresetSeparator)
 	timeWidth := method.StringWidth(
 		m.timeControlLabel(available-prWidth-gapWidth) + presetControlSuffix,
 	)
 	if prWidth+gapWidth+timeWidth <= available {
 		return prWidth, timeWidth
 	}
-	if _, active := timePresetByName(m.cfg, m.cli.timePreset); !active {
+	if _, active := config.TimePresetByName(m.cfg, m.cli.timePreset); !active {
 		return prWidth, 0
 	}
 	room := available - timeWidth - gapWidth
@@ -177,7 +177,7 @@ func (m *tuiModel) openFilterPresetMenu(timeFilter bool) {
 	active := m.menuSelection()
 	idx := slices.IndexFunc(
 		m.menuPresets(),
-		func(p TUIPresetConfig) bool { return p.Name == active },
+		func(p config.TUIPresetConfig) bool { return p.Name == active },
 	)
 	m.presetMenu.cursor = idx + 1
 	m.movePresetMenu(0)
@@ -212,7 +212,10 @@ func (m tuiModel) presetMenuIndex(id bloom.ID) (int, bool) {
 		return 0, ok
 	}
 	// A condition can hide a preset between drawing the menu and handling input.
-	idx := slices.IndexFunc(m.menuPresets(), func(p TUIPresetConfig) bool { return p.Name == name })
+	idx := slices.IndexFunc(
+		m.menuPresets(),
+		func(p config.TUIPresetConfig) bool { return p.Name == name },
+	)
 	return idx + 1, idx >= 0
 }
 
@@ -294,10 +297,10 @@ func (m tuiModel) presetMenuLayer(controls presetControls) bloom.LayerNode {
 			active = preset.Name == activeName
 			style = m.styles.helpText
 			if m.presetMenu.timeFilter {
-				if timePreset, ok := timePresetByName(m.cfg, preset.Name); ok {
+				if timePreset, ok := config.TimePresetByName(m.cfg, preset.Name); ok {
 					style = m.timePresetStyle(timePreset)
 				}
-			} else if c, err := parsePresetColor(preset.Color); err == nil && c != nil {
+			} else if c, err := config.ParsePresetColor(preset.Color); err == nil && c != nil {
 				style = lg.NewStyle().Foreground(c)
 			}
 		}

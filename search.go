@@ -10,6 +10,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/github"
@@ -91,7 +92,7 @@ func (p *SearchParams) groupSearchQueryScoped(
 }
 
 // buildSearchQuery constructs a GitHub search query and parameters.
-func buildSearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
+func buildSearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	refs, err := github.ParseRefs(cli.Query)
 	if err != nil {
 		return nil, err
@@ -420,7 +421,11 @@ func buildSearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
 	}, nil
 }
 
-func resolveTopicReposForSearch(topic string, ownerVals []string, cfg *Config) ([]string, error) {
+func resolveTopicReposForSearch(
+	topic string,
+	ownerVals []string,
+	cfg *config.Config,
+) ([]string, error) {
 	plug, err := discoverPlugin(cfg)
 	if err != nil {
 		return nil, err
@@ -907,7 +912,7 @@ func (p *prl) buildDryRunOutput(params *SearchParams, cli *CLI) string {
 	if cli.Send {
 		parts = append(parts, p.theme.Bold.Render("slack:")+" "+formatSlackDryRun(cli))
 	}
-	return strings.Join(parts, nl)
+	return strings.Join(parts, constant.Newline)
 }
 
 // formatSlackDryRun returns a human-readable summary of where --send will route.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	clib "github.com/gechr/clib/cli/kong"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
@@ -43,10 +44,10 @@ func TestThemeFlag(t *testing.T) {
 		diffTheme, want string
 	}{
 		{nil, "", "auto"},
-		{[]string{"--theme", themeLight}, "", themeLight},
-		{[]string{"--theme", themeDark}, themeLight, themeLight},
-		{[]string{"--theme", "auto"}, themeDark, themeDark},
-		{[]string{"--theme", themeDark}, "auto", themeLight},
+		{[]string{"--theme", config.ThemeLight}, "", config.ThemeLight},
+		{[]string{"--theme", config.ThemeDark}, config.ThemeLight, config.ThemeLight},
+		{[]string{"--theme", "auto"}, config.ThemeDark, config.ThemeDark},
+		{[]string{"--theme", config.ThemeDark}, "auto", config.ThemeLight},
 	} {
 		var c CLI
 		parser, err := kong.New(&c)
@@ -55,8 +56,10 @@ func TestThemeFlag(t *testing.T) {
 		require.NoError(t, err)
 		m := tuiModel{
 			cli: &c,
-			p:   &prl{terminalTheme: themeLight},
-			cfg: &Config{TUI: TUIConfig{Diff: TUIDiffConfig{Theme: tc.diffTheme}}},
+			p:   &prl{terminalTheme: config.ThemeLight},
+			cfg: &config.Config{
+				TUI: config.TUIConfig{Diff: config.TUIDiffConfig{Theme: tc.diffTheme}},
+			},
 		}
 		require.Equal(t, tc.want, m.diffConfig().Theme)
 	}
@@ -64,28 +67,28 @@ func TestThemeFlag(t *testing.T) {
 
 func TestNormalize_NegatedTeamImpliesAuthorAny(t *testing.T) {
 	c := &CLI{Team: CSVFlag{Values: []string{"!ops"}}}
-	c.Normalize(&Config{})
+	c.Normalize(&config.Config{})
 	require.NotNil(t, c.Author)
 	require.Equal(t, []string{constant.ValueAll}, c.Author.Values)
 }
 
 func TestNormalize_PositiveTeamOverridesDefaultAuthors(t *testing.T) {
 	c := &CLI{Team: CSVFlag{Values: []string{"ops"}}}
-	c.Normalize(&Config{Default: Defaults{Authors: []string{"@me"}}})
+	c.Normalize(&config.Config{Default: config.Defaults{Authors: []string{"@me"}}})
 	require.NotNil(t, c.Author)
 	require.Equal(t, []string{constant.ValueAll}, c.Author.Values)
 }
 
 func TestNormalize_MixedTeamsOverrideDefaultAuthors(t *testing.T) {
 	c := &CLI{Team: CSVFlag{Values: []string{"ops", "!frontend"}}}
-	c.Normalize(&Config{Default: Defaults{Authors: []string{"@me"}}})
+	c.Normalize(&config.Config{Default: config.Defaults{Authors: []string{"@me"}}})
 	require.NotNil(t, c.Author)
 	require.Equal(t, []string{constant.ValueAll}, c.Author.Values)
 }
 
 func TestNormalize_PreservesNegationWhenResolvingTeamAlias(t *testing.T) {
 	c := &CLI{Team: CSVFlag{Values: []string{"!ops"}}}
-	c.Normalize(&Config{TeamAliases: map[string]string{"ops": "acme/operations"}})
+	c.Normalize(&config.Config{TeamAliases: map[string]string{"ops": "acme/operations"}})
 	require.Equal(t, []string{"!acme/operations"}, c.Team.Values)
 }
 
@@ -115,7 +118,7 @@ func TestNormalize_CopilotUserAlias(t *testing.T) {
 		MergedBy:        CSVFlag{Values: []string{"alice"}},
 	}
 
-	c.Normalize(&Config{})
+	c.Normalize(&config.Config{})
 
 	require.Equal(t, []string{copilotReviewer}, c.Author.Values)
 	require.Equal(t, []string{copilotReviewer}, c.Commenter.Values)
@@ -185,8 +188,8 @@ func TestValidate_RepositoryURLs(t *testing.T) {
 			}
 			require.NoError(t, cli.Validate())
 			require.Equal(t, []string{"owner/repo"}, cli.Repo.Values)
-			cli.Normalize(&Config{})
-			params, err := buildSearchQuery(cli, &Config{})
+			cli.Normalize(&config.Config{})
+			params, err := buildSearchQuery(cli, &config.Config{})
 			require.NoError(t, err)
 			require.Equal(t, "is:pr archived:false state:open repo:owner/repo", params.Query)
 		})
@@ -222,7 +225,7 @@ func TestValidate_RepositoryURLsPreserveExclusions(t *testing.T) {
 		"-git@github.com:owner/other.git",
 	}}}
 	require.NoError(t, cli.Validate())
-	params, err := buildSearchQuery(cli, &Config{})
+	params, err := buildSearchQuery(cli, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t,
 		"is:pr archived:false state:open repo:owner/repo -repo:owner/excluded -repo:owner/other",
@@ -336,7 +339,7 @@ func TestValidate_AllowsGroupWithFilters(t *testing.T) {
 }
 
 func TestNormalize_GroupRaisesLimitDefault(t *testing.T) {
-	cfg := &Config{Default: Defaults{Limit: defaultLimit}}
+	cfg := &config.Config{Default: config.Defaults{Limit: constant.DefaultLimit}}
 
 	grouped := &CLI{Group: CSVFlag{Values: []string{"author"}}}
 	grouped.Normalize(cfg)
@@ -346,7 +349,7 @@ func TestNormalize_GroupRaisesLimitDefault(t *testing.T) {
 
 	plain := &CLI{}
 	plain.Normalize(cfg)
-	require.Equal(t, defaultLimit, *plain.Limit)
+	require.Equal(t, constant.DefaultLimit, *plain.Limit)
 
 	explicit := 5
 	override := &CLI{Group: CSVFlag{Values: []string{"author"}}, Limit: &explicit}
@@ -356,30 +359,30 @@ func TestNormalize_GroupRaisesLimitDefault(t *testing.T) {
 }
 
 func TestNormalize_ConfigDefaultColumns(t *testing.T) {
-	cfg := &Config{Default: Defaults{
-		Columns: []string{colTitle, colRef},
-		Limit:   defaultLimit,
-		Output:  valueBullet,
+	cfg := &config.Config{Default: config.Defaults{
+		Columns: []string{constant.ColTitle, constant.ColRef},
+		Limit:   constant.DefaultLimit,
+		Output:  constant.ValueBullet,
 	}}
 
 	configured := &CLI{}
 	configured.Normalize(cfg)
-	require.Equal(t, []string{colTitle, colRef}, configured.Columns.Values)
+	require.Equal(t, []string{constant.ColTitle, constant.ColRef}, configured.Columns.Values)
 	require.False(t, configured.columnsExplicit)
 
 	// A configured column list is a display preference, so default.output wins.
 	configured.ApplyOutputOverrides()
-	require.Equal(t, valueBullet, *configured.Output)
+	require.Equal(t, constant.ValueBullet, *configured.Output)
 
 	// The CLI holds a copy, so later edits can't reach back into the config.
-	configured.Columns.Values[0] = colOwner
-	require.Equal(t, []string{colTitle, colRef}, cfg.Default.Columns)
+	configured.Columns.Values[0] = constant.ColOwner
+	require.Equal(t, []string{constant.ColTitle, constant.ColRef}, cfg.Default.Columns)
 
-	explicit := &CLI{Columns: CSVFlag{Values: []string{colAuthor}}}
+	explicit := &CLI{Columns: CSVFlag{Values: []string{constant.ColAuthor}}}
 	explicit.Normalize(cfg)
-	require.Equal(t, []string{colAuthor}, explicit.Columns.Values)
+	require.Equal(t, []string{constant.ColAuthor}, explicit.Columns.Values)
 	require.True(t, explicit.columnsExplicit)
-	require.Equal(t, valueTable, *explicit.Output)
+	require.Equal(t, constant.ValueTable, *explicit.Output)
 }
 
 func TestValidate_IntervalRequiresInteractiveOrWatch(t *testing.T) {

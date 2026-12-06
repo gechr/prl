@@ -54,7 +54,7 @@ func (r *reviewedRevision) resolve(
 	if r.head == "" || r.base.Ref == "" {
 		return nil, errReviewChanged
 	}
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	raw, comparison, err := a.fetchDiff(owner, repo, pr.Number, true)
 	if err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func (r *reviewedRevision) merge(a *ActionRunner, pr github.PullRequest) (string
 	if err != nil {
 		return "", err
 	}
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	return a.mergeOrAutomergeAt(owner, repo, pr, comparison)
 }
 
@@ -183,7 +183,7 @@ func approveAndMerge(
 	if approval.err != nil {
 		return "", approval, approval.err
 	}
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	result, err := actions.mergeOrAutomergeAt(owner, repo, pr, comparison)
 	return result, approval, err
 }

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
 
@@ -95,27 +96,32 @@ func TestRepoRoot(t *testing.T) {
 		wantRoot string
 		wantVCS  string
 	}{
-		{name: "git repo root", dir: plain, wantRoot: plain, wantVCS: vcsGit},
-		{name: "git repo subdirectory", dir: plainDeep, wantRoot: plain, wantVCS: vcsGit},
-		{name: "colocated repo reads as git", dir: coloc, wantRoot: coloc, wantVCS: vcsGit},
-		{name: "non-colocated jj repo", dir: pure, wantRoot: pure, wantVCS: vcsJJ},
+		{name: "git repo root", dir: plain, wantRoot: plain, wantVCS: constant.VCSGit},
+		{name: "git repo subdirectory", dir: plainDeep, wantRoot: plain, wantVCS: constant.VCSGit},
+		{
+			name:     "colocated repo reads as git",
+			dir:      coloc,
+			wantRoot: coloc,
+			wantVCS:  constant.VCSGit,
+		},
+		{name: "non-colocated jj repo", dir: pure, wantRoot: pure, wantVCS: constant.VCSJJ},
 		{
 			name:     "nested jj repo wins over git ancestor",
 			dir:      inner,
 			wantRoot: inner,
-			wantVCS:  vcsJJ,
+			wantVCS:  constant.VCSJJ,
 		},
 		{
 			name:     "nested jj subdirectory wins over git ancestor",
 			dir:      innerDeep,
 			wantRoot: inner,
-			wantVCS:  vcsJJ,
+			wantVCS:  constant.VCSJJ,
 		},
 		{
 			name:     "symlinked path resolves to real root",
 			dir:      linked,
 			wantRoot: plain,
-			wantVCS:  vcsGit,
+			wantVCS:  constant.VCSGit,
 		},
 		{name: "outside any repository", dir: loose},
 		{name: "nonexistent path", dir: filepath.Join(base, "nope")},
@@ -152,7 +158,7 @@ func TestRepoRootRelativePaths(t *testing.T) {
 	for _, dir := range []string{".", "..", filepath.Join("..", "..")} {
 		root, vcs := repoRoot(dir)
 		require.Equal(t, repo, root, dir)
-		require.Equal(t, vcsGit, vcs, dir)
+		require.Equal(t, constant.VCSGit, vcs, dir)
 	}
 }
 

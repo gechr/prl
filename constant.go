@@ -7,8 +7,6 @@ import (
 	xansi "github.com/gechr/x/ansi"
 )
 
-const nl = "\n"
-
 // dotSeparator separates inline display values.
 const dotSeparator = " · "
 
@@ -21,10 +19,6 @@ const valueEllipsis = "…"
 // Filter/state string values.
 const (
 	valueAdded   = "added"
-	valueAsc     = "asc"
-	valueAtMe    = "@me"
-	valueAuto    = "auto"
-	valueBullet  = "bullet"
 	valueChannel = "channel"
 	valueCopilot = "copilot"
 	valueDeleted = "deleted"
@@ -32,29 +26,10 @@ const (
 	valueDraft   = "draft"
 	valueHide    = "hide"
 	valueLabel   = "label"
-	valueNerd    = "nerd"
 	valueRemoved = "removed"
 	valueRenamed = "renamed"
-	valueRepo    = "repo"
-	valueTable   = "table"
-	valueUnicode = "unicode"
-	valueURL     = "url"
 	valueUser    = "user"
 	valueUsers   = "users"
-
-	colAuthor = "author"
-	colI      = "i"
-	colIdx    = "idx"
-	colIndex  = "index"
-	colLabels = "labels"
-	colNumber = "number"
-	colOwner  = "owner"
-	colReason = "reason"
-	colRef    = "ref"
-	colReview = "review"
-	colState  = "state"
-	colStatus = "status"
-	colTitle  = "title"
 
 	// Time-unit tokens parsed in query relative-date expressions.
 	unitYear    = "year"
@@ -74,17 +49,11 @@ const (
 
 	// JSON/GraphQL field names exchanged with the GitHub API.
 	keyAfter = "after"
-	keyBody  = "body"
 	keyIDs   = "ids"
 
 	mediaTypeGitHubDiff = "application/vnd.github.diff"
 
 	copilotReviewer = "copilot-pull-request-reviewer[bot]"
-)
-
-// Output format string values.
-const (
-	outputJSON = "json"
 )
 
 // GitHub API status values.
@@ -108,7 +77,6 @@ const (
 
 // Defaults.
 const (
-	defaultLimit   = 30
 	maxConcurrency = 10
 	maxPerPage     = 100
 	// maxGroupResults caps how many PRs a --group breakdown fetches when
@@ -133,12 +101,6 @@ const (
 	secsPerWeek   = int64(daysPerWeek) * secsPerDay
 	secsPerMonth  = int64(30) * secsPerDay
 	secsPerYear   = int64(365) * secsPerDay
-)
-
-// VCS options for --clone.
-const (
-	vcsGit = "git"
-	vcsJJ  = "jj"
 )
 
 // Action result strings.

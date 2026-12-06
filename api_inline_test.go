@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -90,7 +91,7 @@ func TestDiffReviewCommentsDisabled(t *testing.T) {
 		t.Errorf("unexpected comment request: %s", req.Method)
 		return nil, errUnexpectedGraphQLCall
 	})
-	m := inlineDiffModel(t, 100, themeDark, transport)
+	m := inlineDiffModel(t, 100, config.ThemeDark, transport)
 	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	m.actions.gql = gql
@@ -112,7 +113,7 @@ func TestDiffReviewCommentsDisabled(t *testing.T) {
 }
 
 func TestInlineStreamSupersedesOutstandingThreadRead(t *testing.T) {
-	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 100, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	key := m.diffKey
@@ -200,7 +201,7 @@ func TestThreadResolutionSupersedesOutstandingRead(t *testing.T) {
 		return githubtest.JSONResponse(req, http.StatusOK, `{"data":{"repository":{"pullRequest":{
 			"headRefOid":"revision-one","reviewThreads":{"nodes":[{"id":"topic","viewerCanResolve":true}]}}}}}`), nil
 	})
-	m := inlineDiffModel(t, 100, themeDark, transport)
+	m := inlineDiffModel(t, 100, config.ThemeDark, transport)
 	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	m.actions.gql = gql

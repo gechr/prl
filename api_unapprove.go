@@ -20,7 +20,7 @@ func (a *ActionRunner) unapprovePR(pr github.PullRequest, message string) error 
 	if login == "" {
 		return fmt.Errorf("cannot remove approval without the current user")
 	}
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d/reviews", owner, repo, pr.Number)
 	var ids []int64
 	for page := 1; ; page++ {

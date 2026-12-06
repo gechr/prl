@@ -10,13 +10,14 @@ import (
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
 
 // footerLines returns the plain help lines and the screen row of the first.
 func footerLines(m tuiModel) ([]string, int) {
 	top := m.listSeparatorY() + 1
-	return strings.Split(ansi.Strip(m.View().Content), nl)[top:], top
+	return strings.Split(ansi.Strip(m.View().Content), constant.Newline)[top:], top
 }
 
 // Clicking anywhere on a "key desc" hint acts like pressing its key.
@@ -165,7 +166,7 @@ func TestHelpHintsDroppedForStatusAreNotButtons(t *testing.T) {
 	for _, width := range []int{47, 72, 80, 120, 140} {
 		m.width = width
 		lines, top := footerLines(m)
-		footer := strings.Join(lines, nl)
+		footer := strings.Join(lines, constant.Newline)
 		labels := make(map[string]string)
 		for _, hint := range m.listHelpPairs() {
 			labels[hint.Key] = helpHintText(m, hint)
@@ -337,10 +338,10 @@ func TestReviewToastShowsErrorsAboveFooter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := actionViewTestModel(view, approvalTestPR(1))
 			m.applyWindowSize(80, 20)
-			before := strings.Split(ansi.Strip(m.View().Content), nl)
+			before := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 			m.toasts.push("Read failed\r\nretry\nwhen ready\ror cancel", true, false)
 			const want = "Read failed retry when ready or cancel"
-			after := strings.Split(ansi.Strip(m.View().Content), nl)
+			after := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 			require.Len(t, after, len(before))
 			frame := m.activeReviewViewport().root.Frame()
 			toast, ok := frame.Rect(m.toasts.latest().layerID())

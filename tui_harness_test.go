@@ -11,6 +11,8 @@ import (
 	"getsteep.dev/steep"
 	"getsteep.dev/steep/reel"
 	"github.com/gechr/primer/scrollwheel"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
@@ -54,9 +56,9 @@ func numberedListTestModel(count int) tuiModel {
 
 func listTUIModel(prs ...github.PullRequest) tuiModel {
 	m := approvalTestModel("", prs...)
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	m.resolver = &AuthorResolver{}
-	m.cli.Columns.Values = []string{colTitle, colRef}
+	m.cli.Columns.Values = []string{constant.ColTitle, constant.ColRef}
 	m.filterInput = textinput.New()
 	m.replaceListItems(buildPRRowModels(prs, "", m.resolver))
 	m.header, m.rows, m.colWidths = m.rerender()

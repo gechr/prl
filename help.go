@@ -8,15 +8,17 @@ import (
 	clib "github.com/gechr/clib/cli/kong"
 	"github.com/gechr/clib/help"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 )
 
 // helpPrinter returns a Kong HelpPrinter that renders colored help output.
-func (p *prl) helpPrinter(cfg *Config) kong.HelpPrinter {
+func (p *prl) helpPrinter(cfg *config.Config) kong.HelpPrinter {
 	renderer := help.NewRenderer(p.theme)
 
 	defaultAuthor := formatCSV(cfg.Default.Authors)
 	if defaultAuthor == "" {
-		defaultAuthor = valueAtMe
+		defaultAuthor = constant.ValueAtMe
 	}
 
 	defaultCols := formatCSV(cfg.Default.Columns)
@@ -68,7 +70,7 @@ func buildExamplesSection() help.Section {
 	}
 }
 
-func (p *prl) buildConfigurationSection(cfg *Config) help.Section {
+func (p *prl) buildConfigurationSection(cfg *config.Config) help.Section {
 	pluginName := cfg.Plugin
 	if pluginName == "" {
 		pluginName = "(auto-discover prl-plugin-* on PATH)"
@@ -84,7 +86,7 @@ func (p *prl) buildConfigurationSection(cfg *Config) help.Section {
 			help.Text("  A plugin binary enables smart filtering:"),
 			help.FlagGroup{
 				{
-					Long: colAuthor,
+					Long: constant.ColAuthor,
 					Desc: "Show real names via plugin or config authors",
 				},
 				{

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
@@ -351,7 +352,7 @@ func TestBuildSearchQuery_MergesAuthorAndTeamWithoutDuplicates(t *testing.T) {
 	params, err := buildSearchQuery(&CLI{
 		Author: &author,
 		Team:   CSVFlag{Values: []string{"ops"}},
-	}, &Config{
+	}, &config.Config{
 		Plugin: pluginPath,
 		Teams: map[string][]string{
 			"ops": {"user-1", "USER-2"},
@@ -376,7 +377,7 @@ func TestBuildSearchQuery_MergesAuthorAndTeamWithoutDuplicates(t *testing.T) {
 func TestBuildSearchQuery_UsesOwnerQualifier(t *testing.T) {
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"acme"}},
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "is:pr archived:false state:open user:acme", params.Query)
 }
@@ -384,7 +385,7 @@ func TestBuildSearchQuery_UsesOwnerQualifier(t *testing.T) {
 func TestBuildSearchQuery_SelfRequiredUsesGitHubRequiredQualifier(t *testing.T) {
 	params, err := buildSearchQuery(&CLI{
 		Review: constant.ReviewFilterSelfRequired,
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "is:pr archived:false state:open review:required", params.Query)
 }
@@ -409,7 +410,7 @@ exit 1
 	author := CSVFlag{Values: []string{"dependabot", "dependabot[bot]", "alice"}}
 	params, err := buildSearchQuery(&CLI{
 		Author: &author,
-	}, &Config{Plugin: pluginPath})
+	}, &config.Config{Plugin: pluginPath})
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -447,7 +448,7 @@ func TestBuildFilterQualifiers_CancelsOpposingValues(t *testing.T) {
 
 func TestBuildSearchQuery_NegatedAuthor(t *testing.T) {
 	author := CSVFlag{Values: []string{"user-1", "!user-2"}}
-	params, err := buildSearchQuery(&CLI{Author: &author}, &Config{})
+	params, err := buildSearchQuery(&CLI{Author: &author}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "is:pr archived:false state:open author:user-1 -author:user-2", params.Query)
 }
@@ -459,7 +460,7 @@ func TestBuildSearchQuery_NegatedTeamExcludesMembers(t *testing.T) {
 
 	params, err := buildSearchQuery(&CLI{
 		Team: CSVFlag{Values: []string{"!ops"}},
-	}, &Config{
+	}, &config.Config{
 		Plugin: pluginPath,
 		Teams: map[string][]string{
 			"ops": {"user-1", "user-2"},
@@ -482,7 +483,7 @@ func TestBuildSearchQuery_NegatedTeamCancelsOverlappingPositiveAuthor(t *testing
 	params, err := buildSearchQuery(&CLI{
 		Author: &author,
 		Team:   CSVFlag{Values: []string{"!ops"}},
-	}, &Config{
+	}, &config.Config{
 		Plugin: pluginPath,
 		Teams: map[string][]string{
 			"ops": {"user-1", "user-2"},
@@ -502,9 +503,9 @@ func TestBuildSearchQuery_MixedTeamsOverrideDefaultAuthorScope(t *testing.T) {
 	resetPluginCacheForTest(t)
 
 	cli := &CLI{Team: CSVFlag{Values: []string{"ops", "!frontend"}}}
-	cfg := &Config{
+	cfg := &config.Config{
 		Plugin: pluginPath,
-		Default: Defaults{
+		Default: config.Defaults{
 			Authors: []string{"@me"},
 		},
 		Teams: map[string][]string{
@@ -530,7 +531,7 @@ func TestBuildSearchQuery_NegatedRequestedReviewers(t *testing.T) {
 			"team:ops",
 			"!team:frontend",
 		}},
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -544,7 +545,7 @@ func TestBuildSearchQuery_NegatedRequestedReviewers(t *testing.T) {
 func TestBuildSearchQuery_NegatedRepo(t *testing.T) {
 	params, err := buildSearchQuery(&CLI{
 		Repo: CSVFlag{Values: []string{"acme/foo", "!acme/bar"}},
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "is:pr archived:false state:open repo:acme/foo -repo:acme/bar", params.Query)
 	require.Equal(
@@ -561,7 +562,7 @@ func TestBuildSearchQuery_RepoCancellationUsesQualifiedNames(t *testing.T) {
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"acme"}},
 		Repo:  CSVFlag{Values: []string{"foo", "!acme/foo"}},
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "is:pr archived:false state:open user:acme", params.Query)
 }
@@ -570,7 +571,7 @@ func TestBuildSearchQuery_PurelyNegatedRepoStillScopesByOwner(t *testing.T) {
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"acme"}},
 		Repo:  CSVFlag{Values: []string{"!acme/bar"}},
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "is:pr archived:false state:open -repo:acme/bar user:acme", params.Query)
 }
@@ -578,7 +579,7 @@ func TestBuildSearchQuery_PurelyNegatedRepoStillScopesByOwner(t *testing.T) {
 func TestBuildSearchQuery_NegatedOwner(t *testing.T) {
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"acme", "!other"}},
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -591,7 +592,7 @@ func TestBuildSearchQuery_NegatedOwnerStillAppliesWithPositiveRepo(t *testing.T)
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"!acme"}},
 		Repo:  CSVFlag{Values: []string{"acme/foo"}},
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -604,7 +605,7 @@ func TestBuildSearchQuery_NegatedOwnerDoesNotQualifyShorthandRepo(t *testing.T) 
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"!acme"}},
 		Repo:  CSVFlag{Values: []string{"foo"}},
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -617,7 +618,7 @@ func TestBuildSearchQuery_MultipleOwnersQualifyShorthandRepoWithFirst(t *testing
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"acme", "other"}},
 		Repo:  CSVFlag{Values: []string{"foo"}},
-	}, &Config{})
+	}, &config.Config{})
 	require.NoError(t, err)
 	require.Equal(t, "is:pr archived:false state:open repo:acme/foo", params.Query)
 }
@@ -636,7 +637,7 @@ exit 1
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"acme", "other"}},
 		Topic: "platform",
-	}, &Config{Plugin: pluginPath})
+	}, &config.Config{Plugin: pluginPath})
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -660,7 +661,7 @@ exit 1
 	params, err := buildSearchQuery(&CLI{
 		Owner: CSVFlag{Values: []string{"!acme"}},
 		Topic: "platform",
-	}, &Config{Plugin: pluginPath})
+	}, &config.Config{Plugin: pluginPath})
 	require.NoError(t, err)
 	require.Equal(
 		t,
@@ -675,6 +676,6 @@ func TestBuildSearchQuery_TopicRequiresPlugin(t *testing.T) {
 
 	_, err := buildSearchQuery(&CLI{
 		Topic: "platform",
-	}, &Config{})
+	}, &config.Config{})
 	require.EqualError(t, err, "--topic requires a plugin (no prl-plugin-* binary found)")
 }

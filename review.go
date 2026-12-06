@@ -7,12 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
@@ -75,468 +75,20 @@ const (
 
 	reviewYoloNo  = "no"
 	reviewYoloYes = "yes"
-
-	claudeReviewModelSonnet = "sonnet"
-	claudeReviewModelOpus   = "opus"
-	claudeReviewModelFable  = "fable"
-	codexReviewModel62Sol   = "gpt-6.2-sol"
-	codexReviewModel62Astra = "gpt-6.2-astra"
-	codexReviewModel61Terra = "gpt-6.1-terra"
-	codexReviewModel61Sol   = "gpt-6.1-sol"
-	codexReviewModel6Astra  = "gpt-6-astra"
-	codexReviewModel6Sol    = "gpt-6-sol"
-	codexReviewModel6Luna   = "gpt-6-luna"
-	codexReviewModel56Sol   = "gpt-5.6-sol"
-	codexReviewModel56Terra = "gpt-5.6-terra"
-	codexReviewModel56Luna  = "gpt-5.6-luna"
-
-	claudeReviewEffortLow    = "low"
-	claudeReviewEffortMedium = "medium"
-	claudeReviewEffortHigh   = "high"
-	claudeReviewEffortXHigh  = "xhigh"
-	claudeReviewEffortMax    = "max"
-	claudeReviewEffortAuto   = "auto"
-	codexReviewEffortLow     = "low"
-	codexReviewEffortMedium  = "medium"
-	codexReviewEffortHigh    = "high"
-	codexReviewEffortXHigh   = "xhigh"
-	codexReviewEffortMax     = "max"
-	codexReviewEffortUltra   = "ultra"
-
-	geminiReviewEffortLow    = "low"
-	geminiReviewEffortMedium = "medium"
-	geminiReviewEffortHigh   = "high"
-	geminiReviewEffortXHigh  = "xhigh"
-
-	geminiReviewModel31Pro     = "gemini-3.1-pro"
-	geminiReviewModel36Flash   = "gemini-3.6-flash"
-	geminiReviewModel37Flash   = "gemini-3.7-flash"
-	geminiReviewModel38Flash   = "gemini-3.8-flash"
-	geminiReviewModel4Argon    = "gemini-4-argon"
-	geminiReviewModel4Neon     = "gemini-4-neon"
-	geminiReviewModel4Carbon   = "gemini-4-carbon"
-	geminiReviewModel4Hydrogen = "gemini-4-hydrogen"
-
-	geminiModelPattern31Pro = "gemini-3.1-pro*"
-	geminiModelPatternAll   = "*"
 )
 
 // reviewLaunch = one review's picked settings. Yolo is per-launch only.
 type reviewLaunch struct {
-	provider reviewProvider
+	provider config.ReviewProvider
 	model    string
 	effort   string
 	isYolo   bool
 }
 
 // Yolo drops the provider's sandbox and approval prompts. Off unless picked.
-var reviewYoloChoices = []filterChoice{
-	{label: reviewYoloNo, value: reviewYoloNo},
-	{label: reviewYoloYes, value: reviewYoloYes},
-}
-
-var builtInReviewProviderChoices = []filterChoice{
-	{label: string(reviewProviderClaude), value: string(reviewProviderClaude)},
-	{label: string(reviewProviderCodex), value: string(reviewProviderCodex)},
-	{label: string(reviewProviderGemini), value: string(reviewProviderGemini)},
-}
-
-type reviewProviderConfig struct {
-	models       []filterChoice
-	defaultModel string
-}
-
-var claudeReviewConfig = reviewProviderConfig{
-	models: []filterChoice{
-		{label: claudeReviewModelSonnet, value: claudeReviewModelSonnet},
-		{label: claudeReviewModelOpus, value: claudeReviewModelOpus},
-		{label: claudeReviewModelFable, value: claudeReviewModelFable},
-	},
-	defaultModel: claudeReviewModelOpus,
-}
-
-var codexReviewConfig = reviewProviderConfig{
-	models: []filterChoice{
-		{label: codexReviewModel62Sol, value: codexReviewModel62Sol},
-		{label: codexReviewModel62Astra, value: codexReviewModel62Astra},
-		{label: codexReviewModel61Terra, value: codexReviewModel61Terra},
-		{label: codexReviewModel61Sol, value: codexReviewModel61Sol},
-		{label: codexReviewModel6Astra, value: codexReviewModel6Astra},
-		{label: codexReviewModel6Sol, value: codexReviewModel6Sol},
-		{label: codexReviewModel6Luna, value: codexReviewModel6Luna},
-		{label: codexReviewModel56Sol, value: codexReviewModel56Sol},
-		{label: codexReviewModel56Terra, value: codexReviewModel56Terra},
-		{label: codexReviewModel56Luna, value: codexReviewModel56Luna},
-	},
-	defaultModel: codexReviewModel62Astra,
-}
-
-var geminiReviewConfig = reviewProviderConfig{
-	models: reviewChoices([]string{
-		geminiReviewModel4Neon, geminiReviewModel4Carbon, geminiReviewModel4Hydrogen,
-		geminiReviewModel37Flash, geminiReviewModel36Flash, geminiReviewModel31Pro,
-	}),
-	defaultModel: geminiReviewModel4Neon,
-}
-
-func reviewConfig(cfg *Config, provider reviewProvider) reviewProviderConfig {
-	base := builtInReviewConfig(provider)
-	if cfg == nil {
-		return base
-	}
-
-	override := cfg.TUI.Review.providerConfig(provider)
-	if len(override.Models) > 0 {
-		base.models = reviewChoices(override.Models)
-	}
-
-	if !isChoiceValue(base.models, base.defaultModel) && len(base.models) > 0 {
-		base.defaultModel = base.models[0].value
-	}
-
-	return base
-}
-
-func builtInReviewConfig(provider reviewProvider) reviewProviderConfig {
-	switch provider {
-	case reviewProviderCodex:
-		return codexReviewConfig
-	case reviewProviderGemini:
-		return geminiReviewConfig
-	case reviewProviderClaude, reviewProviderUnknown:
-		return claudeReviewConfig
-	}
-	return claudeReviewConfig
-}
-
-func reviewChoices(values []string) []filterChoice {
-	return xslices.Map(values, func(value string) filterChoice {
-		return filterChoice{label: value, value: value}
-	})
-}
-
-func isChoiceValue(choices []filterChoice, value string) bool {
-	for _, choice := range choices {
-		if choice.value == value {
-			return true
-		}
-	}
-	return false
-}
-
-func reviewProviderChoices(cfg *Config) []filterChoice {
-	if cfg == nil || len(cfg.TUI.Review.Enabled) == 0 {
-		return builtInReviewProviderChoices
-	}
-	return reviewChoices(cfg.TUI.Review.Enabled)
-}
-
-func reviewModelChoices(cfg *Config, provider reviewProvider) []filterChoice {
-	return reviewConfig(cfg, provider).models
-}
-
-func defaultReviewModel(cfg *Config, provider reviewProvider) string {
-	return reviewConfig(cfg, provider).defaultModel
-}
-
-func reviewEffortChoices(cfg *Config, provider reviewProvider, model string) []filterChoice {
-	if model == "" {
-		model = defaultReviewModel(cfg, provider)
-	}
-	return reviewEffortChoicesForModel(cfg, provider, model)
-}
-
-func defaultReviewEffort(cfg *Config, provider reviewProvider, model string) string {
-	if model == "" {
-		model = defaultReviewModel(cfg, provider)
-	}
-	return defaultReviewEffortForModel(cfg, provider, model)
-}
-
-func reviewEffortChoicesForModel(
-	cfg *Config,
-	provider reviewProvider,
-	model string,
-) []filterChoice {
-	if cfg != nil {
-		override := cfg.TUI.Review.providerConfig(provider)
-		if len(override.Efforts) > 0 {
-			return reviewChoices(override.Efforts)
-		}
-	}
-	switch provider {
-	case reviewProviderCodex:
-		return matchingReviewEffortRule(codexEffortRules, model).choices
-	case reviewProviderGemini:
-		return matchingReviewEffortRule(geminiEffortRules, model).choices
-	case reviewProviderClaude, reviewProviderUnknown:
-		return matchingReviewEffortRule(claudeEffortRules, model).choices
-	}
-	return nil
-}
-
-func defaultReviewEffortForModel(cfg *Config, provider reviewProvider, model string) string {
-	if cfg != nil {
-		override := cfg.TUI.Review.providerConfig(provider)
-		if len(override.Efforts) > 0 {
-			return override.Efforts[0]
-		}
-	}
-	switch provider {
-	case reviewProviderCodex:
-		return matchingReviewEffortRule(codexEffortRules, model).def
-	case reviewProviderGemini:
-		return matchingReviewEffortRule(geminiEffortRules, model).def
-	case reviewProviderClaude, reviewProviderUnknown:
-		return matchingReviewEffortRule(claudeEffortRules, model).def
-	}
-	return ""
-}
-
-type reviewEffortRule struct {
-	pattern string
-	choices []filterChoice
-	def     string
-}
-
-var claudeEffortRules = []reviewEffortRule{
-	{
-		pattern: claudeReviewModelOpus,
-		choices: []filterChoice{
-			{label: claudeReviewEffortLow, value: claudeReviewEffortLow},
-			{label: claudeReviewEffortMedium, value: claudeReviewEffortMedium},
-			{label: claudeReviewEffortHigh, value: claudeReviewEffortHigh},
-			{label: claudeReviewEffortXHigh, value: claudeReviewEffortXHigh},
-			{label: claudeReviewEffortMax, value: claudeReviewEffortMax},
-			{label: claudeReviewEffortAuto, value: claudeReviewEffortAuto},
-		},
-		def: claudeReviewEffortHigh,
-	},
-	{
-		pattern: claudeReviewModelSonnet,
-		choices: []filterChoice{
-			{label: claudeReviewEffortLow, value: claudeReviewEffortLow},
-			{label: claudeReviewEffortMedium, value: claudeReviewEffortMedium},
-			{label: claudeReviewEffortHigh, value: claudeReviewEffortHigh},
-			{label: claudeReviewEffortXHigh, value: claudeReviewEffortXHigh},
-			{label: claudeReviewEffortMax, value: claudeReviewEffortMax},
-			{label: claudeReviewEffortAuto, value: claudeReviewEffortAuto},
-		},
-		def: claudeReviewEffortMedium,
-	},
-	{
-		pattern: claudeReviewModelFable,
-		choices: []filterChoice{
-			{label: claudeReviewEffortLow, value: claudeReviewEffortLow},
-			{label: claudeReviewEffortMedium, value: claudeReviewEffortMedium},
-			{label: claudeReviewEffortHigh, value: claudeReviewEffortHigh},
-			{label: claudeReviewEffortXHigh, value: claudeReviewEffortXHigh},
-			{label: claudeReviewEffortMax, value: claudeReviewEffortMax},
-			{label: claudeReviewEffortAuto, value: claudeReviewEffortAuto},
-		},
-		def: claudeReviewEffortMedium,
-	},
-	{
-		pattern: "*",
-		choices: []filterChoice{
-			{label: claudeReviewEffortLow, value: claudeReviewEffortLow},
-			{label: claudeReviewEffortMedium, value: claudeReviewEffortMedium},
-			{label: claudeReviewEffortHigh, value: claudeReviewEffortHigh},
-			{label: claudeReviewEffortXHigh, value: claudeReviewEffortXHigh},
-			{label: claudeReviewEffortMax, value: claudeReviewEffortMax},
-			{label: claudeReviewEffortAuto, value: claudeReviewEffortAuto},
-		},
-		def: claudeReviewEffortHigh,
-	},
-}
-
-var codexUltraEffortChoices = []filterChoice{
-	{label: codexReviewEffortLow, value: codexReviewEffortLow},
-	{label: codexReviewEffortMedium, value: codexReviewEffortMedium},
-	{label: codexReviewEffortHigh, value: codexReviewEffortHigh},
-	{label: codexReviewEffortXHigh, value: codexReviewEffortXHigh},
-	{label: codexReviewEffortMax, value: codexReviewEffortMax},
-	{label: codexReviewEffortUltra, value: codexReviewEffortUltra},
-}
-
-var codexLunaEffortChoices = []filterChoice{
-	{label: codexReviewEffortLow, value: codexReviewEffortLow},
-	{label: codexReviewEffortMedium, value: codexReviewEffortMedium},
-	{label: codexReviewEffortHigh, value: codexReviewEffortHigh},
-	{label: codexReviewEffortXHigh, value: codexReviewEffortXHigh},
-	{label: codexReviewEffortMax, value: codexReviewEffortMax},
-}
-
-var codexEffortRules = []reviewEffortRule{
-	{
-		pattern: codexReviewModel62Sol,
-		choices: codexUltraEffortChoices,
-		def:     codexReviewEffortMedium,
-	},
-	{
-		pattern: codexReviewModel62Astra,
-		choices: codexUltraEffortChoices,
-		def:     codexReviewEffortHigh,
-	},
-	{pattern: codexReviewModel61Terra, choices: codexUltraEffortChoices, def: codexReviewEffortLow},
-	{
-		pattern: codexReviewModel61Sol,
-		choices: codexUltraEffortChoices,
-		def:     codexReviewEffortMedium,
-	},
-	{pattern: codexReviewModel6Sol, choices: codexUltraEffortChoices, def: codexReviewEffortMedium},
-	{pattern: codexReviewModel6Luna, choices: codexLunaEffortChoices, def: codexReviewEffortMedium},
-	{pattern: codexReviewModel6Astra, choices: codexUltraEffortChoices, def: codexReviewEffortHigh},
-	{pattern: codexReviewModel56Sol, choices: codexUltraEffortChoices, def: codexReviewEffortHigh},
-	{
-		pattern: codexReviewModel56Terra,
-		choices: codexUltraEffortChoices,
-		def:     codexReviewEffortHigh,
-	},
-	{
-		pattern: "gpt-5.6*",
-		choices: []filterChoice{
-			{label: codexReviewEffortLow, value: codexReviewEffortLow},
-			{label: codexReviewEffortMedium, value: codexReviewEffortMedium},
-			{label: codexReviewEffortHigh, value: codexReviewEffortHigh},
-			{label: codexReviewEffortXHigh, value: codexReviewEffortXHigh},
-			{label: codexReviewEffortMax, value: codexReviewEffortMax},
-		},
-		def: codexReviewEffortHigh,
-	},
-	{
-		pattern: "*",
-		choices: []filterChoice{
-			{label: codexReviewEffortLow, value: codexReviewEffortLow},
-			{label: codexReviewEffortMedium, value: codexReviewEffortMedium},
-			{label: codexReviewEffortHigh, value: codexReviewEffortHigh},
-			{label: codexReviewEffortXHigh, value: codexReviewEffortXHigh},
-		},
-		def: codexReviewEffortXHigh,
-	},
-}
-
-var geminiExtendedEfforts = reviewChoices([]string{
-	geminiReviewEffortLow,
-	geminiReviewEffortMedium,
-	geminiReviewEffortHigh,
-	geminiReviewEffortXHigh,
-})
-
-var geminiEffortRules = []reviewEffortRule{
-	{pattern: geminiReviewModel4Neon, choices: geminiExtendedEfforts, def: geminiReviewEffortHigh},
-	{
-		pattern: geminiReviewModel4Hydrogen,
-		choices: geminiExtendedEfforts,
-		def:     geminiReviewEffortHigh,
-	},
-	{
-		pattern: geminiModelPattern31Pro,
-		choices: []filterChoice{
-			{label: geminiReviewEffortLow, value: geminiReviewEffortLow},
-			{label: geminiReviewEffortHigh, value: geminiReviewEffortHigh},
-		},
-		def: geminiReviewEffortHigh,
-	},
-	{
-		pattern: geminiModelPatternAll,
-		choices: []filterChoice{
-			{label: geminiReviewEffortLow, value: geminiReviewEffortLow},
-			{label: geminiReviewEffortMedium, value: geminiReviewEffortMedium},
-			{label: geminiReviewEffortHigh, value: geminiReviewEffortHigh},
-		},
-		def: geminiReviewEffortHigh,
-	},
-}
-
-func matchingReviewEffortRule(rules []reviewEffortRule, model string) reviewEffortRule {
-	for _, rule := range rules {
-		if matchesPattern(rule.pattern, model) {
-			return rule
-		}
-	}
-	return reviewEffortRule{}
-}
-
-func matchesPattern(pattern, value string) bool {
-	if !strings.ContainsAny(pattern, "*?[") {
-		return pattern == value
-	}
-	match, err := path.Match(pattern, value)
-	return err == nil && match
-}
-
-func isValidReviewModel(cfg *Config, provider reviewProvider, model string) bool {
-	for _, choice := range reviewModelChoices(cfg, provider) {
-		if choice.value == model {
-			return true
-		}
-	}
-	return false
-}
-
-func isValidReviewEffort(cfg *Config, provider reviewProvider, model, effort string) bool {
-	for _, choice := range reviewEffortChoicesForModel(cfg, provider, model) {
-		if choice.value == effort {
-			return true
-		}
-	}
-	return false
-}
-
-func normalizeReviewModel(cfg *Config, provider reviewProvider, model string) string {
-	if isValidReviewModel(cfg, provider, model) {
-		return model
-	}
-	return defaultReviewModel(cfg, provider)
-}
-
-func normalizeReviewEffort(cfg *Config, provider reviewProvider, model, effort string) string {
-	if isValidReviewEffort(cfg, provider, model, effort) {
-		return effort
-	}
-	return defaultReviewEffort(cfg, provider, model)
-}
-
-func configuredReviewProvider(cfg *Config) reviewProvider {
-	if cfg == nil {
-		return defaultReviewProvider
-	}
-	if provider := normalizeReviewProvider(
-		cfg.TUI.Review.Default.Provider,
-	); provider != reviewProviderUnknown &&
-		isChoiceValue(reviewProviderChoices(cfg), string(provider)) {
-		return provider
-	}
-	if isChoiceValue(reviewProviderChoices(cfg), string(defaultReviewProvider)) {
-		return defaultReviewProvider
-	}
-	if choices := reviewProviderChoices(cfg); len(choices) > 0 {
-		return normalizeReviewProvider(choices[0].value)
-	}
-	return defaultReviewProvider
-}
-
-func configuredReviewModel(cfg *Config, provider reviewProvider) string {
-	if cfg == nil {
-		return defaultReviewModel(nil, provider)
-	}
-	return normalizeReviewModel(cfg, provider, cfg.TUI.Review.Default.Model)
-}
-
-func configuredReviewEffort(cfg *Config, provider reviewProvider, model string) string {
-	if cfg == nil {
-		return defaultReviewEffort(nil, provider, model)
-	}
-	return normalizeReviewEffort(cfg, provider, model, cfg.TUI.Review.Default.Effort)
-}
-
-func reviewProviderHasEffort(cfg *Config, provider reviewProvider, model string) bool {
-	model = normalizeReviewModel(cfg, provider, model)
-	if model == "" {
-		model = defaultReviewModel(cfg, provider)
-	}
-	return len(reviewEffortChoicesForModel(cfg, provider, model)) > 0
+var reviewYoloChoices = []config.Choice{
+	{Label: reviewYoloNo, Value: reviewYoloNo},
+	{Label: reviewYoloYes, Value: reviewYoloYes},
 }
 
 // reviewOptionRow finds row by label, -1 when absent. Rows conditional, so
@@ -548,28 +100,32 @@ func reviewOptionRow(defs []filterOptionDef, label string) int {
 }
 
 func normalizeReviewYolo(yolo string) string {
-	if isChoiceValue(reviewYoloChoices, yolo) {
+	if config.IsChoiceValue(reviewYoloChoices, yolo) {
 		return yolo
 	}
 	return reviewYoloNo
 }
 
-func reviewConfirmOptions(cfg *Config, provider reviewProvider, model string) []filterOptionDef {
-	model = normalizeReviewModel(cfg, provider, model)
+func reviewConfirmOptions(
+	cfg *config.Config,
+	provider config.ReviewProvider,
+	model string,
+) []filterOptionDef {
+	model = config.NormalizeReviewModel(cfg, provider, model)
 	opts := []filterOptionDef{
 		{
 			label:   reviewProviderOptionLabel,
-			choices: reviewProviderChoices(cfg),
+			choices: config.ReviewProviderChoices(cfg),
 		},
 		{
 			label:   reviewModelOptionLabel,
-			choices: reviewModelChoices(cfg, provider),
+			choices: config.ReviewModelChoices(cfg, provider),
 		},
 	}
-	if reviewProviderHasEffort(cfg, provider, model) {
+	if config.ReviewProviderHasEffort(cfg, provider, model) {
 		opts = append(opts, filterOptionDef{
 			label:   reviewEffortOptionLabel,
-			choices: reviewEffortChoicesForModel(cfg, provider, model),
+			choices: config.ReviewEffortChoicesForModel(cfg, provider, model),
 		})
 	}
 	opts = append(opts, filterOptionDef{
@@ -580,18 +136,21 @@ func reviewConfirmOptions(cfg *Config, provider reviewProvider, model string) []
 }
 
 func reviewConfirmOptValues(
-	cfg *Config,
-	provider reviewProvider,
+	cfg *config.Config,
+	provider config.ReviewProvider,
 	model, effort, yolo string,
 ) []int {
-	model = normalizeReviewModel(cfg, provider, model)
-	effort = normalizeReviewEffort(cfg, provider, model, effort)
+	model = config.NormalizeReviewModel(cfg, provider, model)
+	effort = config.NormalizeReviewEffort(cfg, provider, model, effort)
 	vals := []int{
-		choiceIndex(reviewProviderChoices(cfg), string(provider)),
-		choiceIndex(reviewModelChoices(cfg, provider), model),
+		choiceIndex(config.ReviewProviderChoices(cfg), string(provider)),
+		choiceIndex(config.ReviewModelChoices(cfg, provider), model),
 	}
-	if reviewProviderHasEffort(cfg, provider, model) {
-		vals = append(vals, choiceIndex(reviewEffortChoicesForModel(cfg, provider, model), effort))
+	if config.ReviewProviderHasEffort(cfg, provider, model) {
+		vals = append(
+			vals,
+			choiceIndex(config.ReviewEffortChoicesForModel(cfg, provider, model), effort),
+		)
 	}
 	vals = append(vals, choiceIndex(reviewYoloChoices, normalizeReviewYolo(yolo)))
 	return vals
@@ -599,9 +158,9 @@ func reviewConfirmOptValues(
 
 func (m tuiModel) prepareAIReviewConfirm(pr github.PullRequest, idx int) tuiModel {
 	prCopy := pr
-	provider := configuredReviewProvider(m.cfg)
-	model := configuredReviewModel(m.cfg, provider)
-	effort := configuredReviewEffort(m.cfg, provider, model)
+	provider := config.ConfiguredReviewProvider(m.cfg)
+	model := config.ConfiguredReviewModel(m.cfg, provider)
+	effort := config.ConfiguredReviewEffort(m.cfg, provider, model)
 	m.confirmAction = tuiActionReview
 	m.confirmHasInput = true
 	m.confirmInputLabel = "Prompt"
@@ -611,18 +170,22 @@ func (m tuiModel) prepareAIReviewConfirm(pr github.PullRequest, idx int) tuiMode
 	m.confirmSubject = prCopy.Ref()
 	m.confirmURL = prCopy.URL
 	m.confirmInputPlaceholder = "Leave blank to use the default prompt"
-	m.confirmInputValue = reviewPrompt(pr, m.cfg, provider)
+	m.confirmInputValue = config.ReviewPrompt(pr, m.cfg, provider)
 	m.confirmPrompt = "Launch AI review for " + styledRef(&prCopy) + "?"
 	m.confirmCmdFn = func(submission confirmSubmission) tea.Cmd {
 		prompt := submission.Input
-		provider := normalizeReviewProvider(submission.Option(reviewProviderOptionLabel))
-		if provider == reviewProviderUnknown {
-			provider = configuredReviewProvider(m.cfg)
+		provider := config.NormalizeReviewProvider(submission.Option(reviewProviderOptionLabel))
+		if provider == config.ReviewProviderUnknown {
+			provider = config.ConfiguredReviewProvider(m.cfg)
 		}
-		model := normalizeReviewModel(m.cfg, provider, submission.Option(reviewModelOptionLabel))
+		model := config.NormalizeReviewModel(
+			m.cfg,
+			provider,
+			submission.Option(reviewModelOptionLabel),
+		)
 		effort := ""
-		if reviewProviderHasEffort(m.cfg, provider, model) {
-			effort = normalizeReviewEffort(
+		if config.ReviewProviderHasEffort(m.cfg, provider, model) {
+			effort = config.NormalizeReviewEffort(
 				m.cfg,
 				provider,
 				model,
@@ -648,7 +211,12 @@ func (m tuiModel) prepareAIReviewConfirm(pr github.PullRequest, idx int) tuiMode
 // launchAIReview opens a new terminal tab, clones the PR there, and
 // launches an AI review session in that tab. Cloning happens in the new tab
 // so SSH prompts and progress are visible to the user.
-func launchAIReview(pr github.PullRequest, prompt string, cfg *Config, launch reviewLaunch) error {
+func launchAIReview(
+	pr github.PullRequest,
+	prompt string,
+	cfg *config.Config,
+	launch reviewLaunch,
+) error {
 	ctx := context.Background()
 	launcher := currentAIReviewLauncher()
 	if launcher == aiReviewLauncherNone {
@@ -938,7 +506,7 @@ func launchAIReviewRex(ctx context.Context, launchFile, tabTitle string) error {
 func buildAIReviewCommand(
 	pr github.PullRequest,
 	promptFile string,
-	cfg *Config,
+	cfg *config.Config,
 	launch reviewLaunch,
 ) string {
 	nwo := pr.Repository.NameWithOwner
@@ -966,11 +534,11 @@ func buildAIReviewCommand(
 		pr.Number,
 		headGuard,
 	)
-	cmdModel := normalizeReviewModel(cfg, launch.provider, launch.model)
-	cmdEffort := normalizeReviewEffort(cfg, launch.provider, cmdModel, launch.effort)
+	cmdModel := config.NormalizeReviewModel(cfg, launch.provider, launch.model)
+	cmdEffort := config.NormalizeReviewEffort(cfg, launch.provider, cmdModel, launch.effort)
 	prompt, cleanup := promptArg(promptFile)
 	switch launch.provider {
-	case reviewProviderCodex:
+	case config.ReviewProviderCodex:
 		return baseCmd + fmt.Sprintf(
 			"codex %s -m %s -c model_reasoning_effort=%s %s%s",
 			codexSandboxArg(launch.isYolo),
@@ -979,11 +547,11 @@ func buildAIReviewCommand(
 			prompt,
 			cleanup,
 		)
-	case reviewProviderGemini:
+	case config.ReviewProviderGemini:
 		return baseCmd +
 			buildGeminiReviewCommand(cmdModel, cmdEffort, prompt, launch.isYolo) +
 			cleanup
-	case reviewProviderUnknown, reviewProviderClaude:
+	case config.ReviewProviderUnknown, config.ReviewProviderClaude:
 		return baseCmd + buildClaudeReviewCommand(cmdModel, cmdEffort, prompt, launch.isYolo) +
 			cleanup
 	}
@@ -1047,7 +615,7 @@ func geminiSandboxArgs(yolo bool) string {
 }
 
 func claudeEffortArg(effort string) string {
-	if effort == claudeReviewEffortAuto {
+	if effort == config.ClaudeReviewEffortAuto {
 		return ""
 	}
 	return fmt.Sprintf("--effort=%s ", shell.Quote(effort))
@@ -1069,8 +637,8 @@ func buildClaudeReviewCommand(model, effort, promptExpr string, yolo bool) strin
 // expression (e.g. "$(/bin/cat /path)"); it must not be further quoted.
 func buildGeminiReviewCommand(model, effort, promptExpr string, yolo bool) string {
 	// Explicitly configured older models still use their effort-qualified slugs.
-	if isChoiceValue(geminiReviewConfig.models, model) ||
-		model == geminiReviewModel4Argon || model == geminiReviewModel38Flash {
+	if config.IsChoiceValue(config.GeminiReviewConfig.Models, model) ||
+		model == config.GeminiReviewModel4Argon || model == config.GeminiReviewModel38Flash {
 		model += "-" + effort
 	}
 	return fmt.Sprintf(

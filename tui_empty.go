@@ -5,6 +5,7 @@ import (
 
 	"bloomfx.dev/bloom"
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/constant"
 )
 
 func (m tuiModel) emptyLayer(height int) bloom.LayerNode {
@@ -72,12 +73,12 @@ func (m tuiModel) emptyLayer(height int) bloom.LayerNode {
 	msgRows := min(room-hintRows, size.H)
 	if size.H > msgRows {
 		// Leave space for recovery keys even when a pasted filter spans many lines.
-		lines := strings.SplitN(method.Hardwrap(message, width, true), nl, msgRows+1)
+		lines := strings.SplitN(method.Hardwrap(message, width, true), constant.Newline, msgRows+1)
 		if len(lines) > msgRows {
 			lines = lines[:msgRows]
 			lines[msgRows-1] = method.Truncate(lines[msgRows-1]+valueEllipsis, width, valueEllipsis)
 		}
-		msg = bloom.Text(strings.Join(lines, nl)).NoWrap()
+		msg = bloom.Text(strings.Join(lines, constant.Newline)).NoWrap()
 		size = bloom.Measure(width, 0, msg)
 	}
 	gap := min(1, room-msgRows-hintRows)

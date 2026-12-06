@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/config"
 )
 
 var defaultAuthorAliases = map[string]string{
@@ -18,9 +19,9 @@ type AuthorResolver struct {
 }
 
 // NewAuthorResolver creates an AuthorResolver from config authors and optional plugin.
-func NewAuthorResolver(cfg *Config) *AuthorResolver {
+func NewAuthorResolver(cfg *config.Config) *AuthorResolver {
 	if cfg == nil {
-		cfg = &Config{}
+		cfg = &config.Config{}
 	}
 
 	r := &AuthorResolver{
@@ -42,7 +43,7 @@ func NewAuthorResolver(cfg *Config) *AuthorResolver {
 }
 
 // loadPluginNames loads author names from the plugin binary.
-func (r *AuthorResolver) loadPluginNames(cfg *Config) {
+func (r *AuthorResolver) loadPluginNames(cfg *config.Config) {
 	plug, err := discoverPlugin(cfg)
 	if err != nil {
 		clog.Debug().Err(err).Msg("Skipping plugin author names")

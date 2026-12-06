@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
@@ -69,7 +70,7 @@ func (m *tuiModel) syncDiffView() {
 		m.diffKey,
 		m.diff,
 		m.patch,
-		m.diffConfig().wrapMode(),
+		m.diffConfig().WrapMode(),
 		m.diffContentViewport(),
 		diffScrollbarGap,
 	)
@@ -79,7 +80,7 @@ func (m *tuiModel) syncDetailView() {
 	m.detailView = m.reviewViewport(
 		m.detailView,
 		m.detailKey,
-		strings.Join(m.detailLines, nl),
+		strings.Join(m.detailLines, constant.Newline),
 		nil,
 		bloom.WrapNone,
 		m.detailViewport(),
@@ -88,7 +89,7 @@ func (m *tuiModel) syncDetailView() {
 }
 
 func (m tuiModel) diffOptions(threads *threadSnapshot) diff.Options {
-	opts := m.diffConfig().options()
+	opts := diffOptions(m.diffConfig())
 	if threads == nil {
 		return opts
 	}

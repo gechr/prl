@@ -103,7 +103,7 @@ func (a *ActionRunner) Execute(cli *CLI, prs []github.PullRequest) error {
 	// Phase 1: Comments (if --comment without --close)
 	if cli.Comment != "" && !cli.Close {
 		if err := a.runParallel(prs, func(_ int, pr github.PullRequest) error {
-			owner, repo := prOwnerRepo(pr)
+			owner, repo := github.OwnerRepo(pr)
 			if err := a.comment(owner, repo, pr.Number, cli.Comment); err != nil {
 				return err
 			}
@@ -243,7 +243,7 @@ func (a *ActionRunner) executeForPR(
 	revision *diffComparison,
 ) error {
 	var errs []string
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 
 	var approvalErr error
 	if cli.Approve {
@@ -362,7 +362,7 @@ func (a *ActionRunner) executeApproval(
 	}
 	if forceMerge && outcome != approvePosted {
 		// Pin even an already-approved PR before the force-merge wait.
-		owner, repo := prOwnerRepo(pr)
+		owner, repo := github.OwnerRepo(pr)
 		path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
 		if _, err := revision.checkedHead(a, path, errReviewChanged); err != nil {
 			return err
@@ -429,19 +429,9 @@ func (a *ActionRunner) runParallel(
 	wg.Wait()
 
 	if len(errs) > 0 {
-		return fmt.Errorf("action errors:\n%s", strings.Join(errs, nl))
+		return fmt.Errorf("action errors:\n%s", strings.Join(errs, constant.Newline))
 	}
 	return nil
-}
-
-// prOwnerRepo splits NameWithOwner into owner and repo.
-func prOwnerRepo(pr github.PullRequest) (string, string) {
-	const numParts = 2
-	parts := strings.SplitN(pr.Repository.NameWithOwner, "/", numParts)
-	if len(parts) == numParts {
-		return parts[0], parts[1]
-	}
-	return "", pr.Repository.Name
 }
 
 // jsonBody marshals v to a JSON io.Reader for REST API calls.
@@ -456,7 +446,7 @@ func jsonBody(v any) *bytes.Buffer {
 
 func (a *ActionRunner) comment(owner, repo string, number int, body string) error {
 	path := fmt.Sprintf("repos/%s/%s/issues/%d/comments", owner, repo, number)
-	return a.rest.Post(path, jsonBody(map[string]string{keyBody: body}), nil)
+	return a.rest.Post(path, jsonBody(map[string]string{constant.KeyBody: body}), nil)
 }
 
 // approveOutcome reports what approvePR did.
@@ -479,7 +469,7 @@ func (a *ActionRunner) approvePRAt(
 	pr github.PullRequest,
 	comparison *diffComparison,
 ) (approveOutcome, error) {
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	if comparison == nil {
 		comparison = selectedPRHead(pr)
 	}
@@ -535,7 +525,11 @@ func fetchPRStatus(gql *api.GraphQLClient, pr github.PullRequest) (github.PullRe
 
 func (a *ActionRunner) reopenPR(owner, repo string, number int) error {
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-	return a.rest.Patch(path, jsonBody(map[string]string{colState: constant.ValueOpen}), nil)
+	return a.rest.Patch(
+		path,
+		jsonBody(map[string]string{constant.ColState: constant.ValueOpen}),
+		nil,
+	)
 }
 
 // prHead identifies a PR's head branch. Repo is nil once a fork is deleted.
@@ -580,7 +574,7 @@ func (a *ActionRunner) closePRHead(
 	}
 	if err := a.rest.Patch(
 		path,
-		jsonBody(map[string]string{colState: constant.ValueClosed}),
+		jsonBody(map[string]string{constant.ColState: constant.ValueClosed}),
 		&pr,
 	); err != nil {
 		return prHead{}, fmt.Errorf("close PR: %w", err)
@@ -749,7 +743,11 @@ func (a *ActionRunner) mergePR(owner, repo string, number int, head string) erro
 
 func (a *ActionRunner) updatePR(owner, repo string, number int, title, body string) error {
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
-	return a.rest.Patch(path, jsonBody(map[string]string{colTitle: title, keyBody: body}), nil)
+	return a.rest.Patch(
+		path,
+		jsonBody(map[string]string{constant.ColTitle: title, constant.KeyBody: body}),
+		nil,
+	)
 }
 
 func (a *ActionRunner) fetchPRBody(owner, repo string, number int) (string, error) {
@@ -1510,7 +1508,7 @@ func (a *ActionRunner) forceMerge(
 	if update != nil {
 		update.Msg("Force-merging with bypass permissions").Send()
 	}
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
 	for attempt := range forceMergeMaxRetries {
 		head, err := revision.checkedHead(a, path, errReviewChanged)

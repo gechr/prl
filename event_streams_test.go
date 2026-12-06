@@ -18,6 +18,7 @@ import (
 	cliapi "github.com/cli/cli/v2/api"
 	"github.com/cli/cli/v2/pkg/cmd/event/client"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -28,17 +29,17 @@ import (
 func TestEventStreamsConfig(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
-	cfg, err := loadConfig()
+	cfg, err := config.Load()
 	require.NoError(t, err)
 	require.False(t, cfg.Features.EventStreams)
-	require.Contains(t, cfg.TUI.Diff.eventTypes(), eventReview)
+	require.Contains(t, diffEventTypes(cfg.TUI.Diff), eventReview)
 	require.Nil(t, newEventStreams(cfg.Features.EventStreams, pullRequestEvents, nil))
 
-	path, err := configPath()
+	path, err := config.Path()
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte("features:\n  event_streams: true\n"), 0o600))
-	cfg, err = loadConfig()
+	cfg, err = config.Load()
 	require.NoError(t, err)
 	require.True(t, cfg.Features.EventStreams)
 }
@@ -117,9 +118,9 @@ func TestTUIEventClearsConflictWithPollingOff(t *testing.T) {
 	pr := approvalTestPR(1)
 	pr.MergeStatus = github.MergeStatusConflict
 	m := approvalTestModel("", pr)
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	m.tty = true
-	m.cli.Columns.Values = []string{colRef}
+	m.cli.Columns.Values = []string{constant.ColRef}
 	m.eventStreams = testEventStreams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.close)
 	m, attach := updateModel(
@@ -317,7 +318,7 @@ func TestTUIEventStreamsFollowFilteredViewport(t *testing.T) {
 	prs[0] = target
 	m := approvalTestModel("", prs...)
 	m.filterInput = textinput.New()
-	m.cli.Columns.Values = []string{colTitle}
+	m.cli.Columns.Values = []string{constant.ColTitle}
 	m.items = buildPRRowModels(prs, "", nil)
 	m.rerenderList()
 	m.height = 7
@@ -376,7 +377,7 @@ func TestTUIKeepsListeningAfterStreamFailure(t *testing.T) {
 		t.Run("polling="+strconv.FormatBool(polling), func(t *testing.T) {
 			pr := approvalTestPR(1)
 			m := approvalTestModel("", pr)
-			m.cfg = &Config{}
+			m.cfg = &config.Config{}
 			m.autoRefresh = polling
 			m.eventStreams = testEventStreams(http.StatusForbidden)
 			t.Cleanup(m.eventStreams.close)
@@ -776,10 +777,10 @@ func TestEventStreamMissingSubscriptionRenewsOnce(t *testing.T) {
 		},
 		"github.com",
 	)
-	cfg := TUIDiffConfig{ReviewComments: new(false)}
+	cfg := config.TUIDiffConfig{ReviewComments: new(false)}
 	streams := newEventStreams(
 		true,
-		cfg.eventTypes(),
+		diffEventTypes(cfg),
 		func() (client.EventClient, error) { return c, nil },
 	)
 	err := streams.listenPREvents(

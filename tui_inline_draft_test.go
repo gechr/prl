@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -24,7 +25,7 @@ func TestInlineRetargetPreservesReviewedLines(t *testing.T) {
 				m := inlineDiffModel(
 					t,
 					100,
-					themeDark,
+					config.ThemeDark,
 					func(r *http.Request) (*http.Response, error) {
 						t.Fatalf("unexpected %s", r.Method)
 						return nil, errUnexpectedGraphQLCall
@@ -42,7 +43,7 @@ func TestInlineRetargetPreservesReviewedLines(t *testing.T) {
 				if empty {
 					changed.diff = ""
 				}
-				changed.patch = m.diffConfig().parse(changed.diff, "")
+				changed.patch = parseDiff(m.diffConfig(), changed.diff, "")
 				changed.patchDigest = hashString(changed.diff)
 				m, _ = updateModel(t, m, changed)
 				require.Same(t, oldPatch, m.patch)
@@ -78,20 +79,25 @@ func TestInlineRechecksBaseBeforePosting(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var patches, posts int
-			m := inlineDiffModel(t, 100, themeDark, func(r *http.Request) (*http.Response, error) {
-				if r.Method == http.MethodPost {
-					posts++
-					require.JSONEq(
-						t,
-						`{"body":"Review these lines","commit_id":"revision-one","path":"sample.txt","line":1,"side":"LEFT"}`,
-						githubtest.ReadBody(t, r.Body),
-					)
-					return githubtest.JSONResponse(r, http.StatusCreated, "{}"), nil
-				}
-				require.Equal(t, http.MethodGet, r.Method)
-				body := `{"head":{"sha":"revision-one"},"base":{"ref":"` + tc.base.Ref + `","sha":"` + tc.base.SHA + `"}}`
-				return githubtest.JSONResponse(r, http.StatusOK, body), nil
-			})
+			m := inlineDiffModel(
+				t,
+				100,
+				config.ThemeDark,
+				func(r *http.Request) (*http.Response, error) {
+					if r.Method == http.MethodPost {
+						posts++
+						require.JSONEq(
+							t,
+							`{"body":"Review these lines","commit_id":"revision-one","path":"sample.txt","line":1,"side":"LEFT"}`,
+							githubtest.ReadBody(t, r.Body),
+						)
+						return githubtest.JSONResponse(r, http.StatusCreated, "{}"), nil
+					}
+					require.Equal(t, http.MethodGet, r.Method)
+					body := `{"head":{"sha":"revision-one"},"base":{"ref":"` + tc.base.Ref + `","sha":"` + tc.base.SHA + `"}}`
+					return githubtest.JSONResponse(r, http.StatusOK, body), nil
+				},
+			)
 			raw := m.diff
 			if tc.changed {
 				raw = strings.Replace(raw, "old version", "unreviewed deletion", 1)
@@ -123,7 +129,7 @@ func TestInlineRechecksBaseBeforePosting(t *testing.T) {
 
 func TestInlineBasePushPreservesDraftAcrossSessions(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	m := inlineDiffModel(t, 100, themeDark, nil)
+	m := inlineDiffModel(t, 100, config.ThemeDark, nil)
 	require.NoError(t, m.loadInlineState("reader"))
 	a := diff.Anchor{Path: "sample.txt", Line: 1, Old: true}
 	lines := diff.LineRange{Start: a, End: a}
@@ -140,7 +146,7 @@ func TestInlineBasePushPreservesDraftAcrossSessions(t *testing.T) {
 	require.Equal(t, target, m.inline.target)
 	require.Equal(t, "Recheck this removal", m.inline.input.Value())
 
-	restarted := inlineDiffModel(t, 100, themeDark, nil)
+	restarted := inlineDiffModel(t, 100, config.ThemeDark, nil)
 	require.NoError(t, restarted.loadInlineState("reader"))
 	restarted, _ = updateModel(t, restarted, current)
 	require.Equal(t, []inlineTarget{target}, restarted.draftTargets(restarted.diffKey))
@@ -149,7 +155,7 @@ func TestInlineBasePushPreservesDraftAcrossSessions(t *testing.T) {
 	require.Equal(t, "Recheck this removal", restarted.inline.input.Value())
 
 	current.diff = strings.Replace(current.diff, "old version", "unreviewed deletion", 1)
-	current.patch = restarted.diffConfig().parse(current.diff, "")
+	current.patch = parseDiff(restarted.diffConfig(), current.diff, "")
 	current.patchDigest = hashString(current.diff)
 	current.base.SHA = "other-base"
 	restarted, _ = updateModel(t, restarted, current)
@@ -160,7 +166,7 @@ func TestInlineBasePushPreservesDraftAcrossSessions(t *testing.T) {
 
 func TestInlineLegacyDraftMoveReconcilesConcurrentEdits(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	m := inlineDiffModel(t, 100, themeDark, nil)
+	m := inlineDiffModel(t, 100, config.ThemeDark, nil)
 	require.NoError(t, m.loadInlineState("reader"))
 	line := diff.Anchor{Path: "sample.txt", Line: 1}
 	r := diff.LineRange{Start: line, End: line}
@@ -172,7 +178,7 @@ func TestInlineLegacyDraftMoveReconcilesConcurrentEdits(t *testing.T) {
 	require.Nil(t, m.inline)
 	next := old
 	next.base.Ref, next.patchDigest = m.diffCache[m.diffKey].base.Ref, m.diffCache[m.diffKey].patchDigest
-	other := inlineDiffModel(t, 100, themeDark, nil)
+	other := inlineDiffModel(t, 100, config.ThemeDark, nil)
 	require.NoError(t, other.loadInlineState("reader"))
 	require.NoError(t, other.writeInlineDraft(old, "First text", "Revised text"))
 	m.showInlineEditor(r, "")
@@ -200,7 +206,7 @@ func TestInlinePostFinishesAfterNavigation(t *testing.T) {
 	for _, result := range []string{"posted", "edited elsewhere", "failed"} {
 		t.Run(result, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
-			m := inlineDiffModel(t, 100, themeDark, nil)
+			m := inlineDiffModel(t, 100, config.ThemeDark, nil)
 			require.NoError(t, m.loadInlineState("reader"))
 			a := diff.Anchor{Path: "sample.txt", Line: 1}
 			m.showInlineEditor(diff.LineRange{Start: a, End: a}, "")
@@ -236,7 +242,7 @@ func TestInlineThreadRetryAndReplyPermissions(t *testing.T) {
 	tr := githubtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(r, http.StatusServiceUnavailable, "{}"), nil
 	})
-	m := inlineDiffModel(t, 100, themeDark, tr)
+	m := inlineDiffModel(t, 100, config.ThemeDark, tr)
 	var err error
 	m.actions.gql, err = api.NewGraphQLClient(githubtest.ClientOptions(tr))
 	require.NoError(t, err)
@@ -281,7 +287,7 @@ func TestInlineThreadRetryAndReplyPermissions(t *testing.T) {
 
 func TestUnchangedCommentDoesNotBecomeEditDraft(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	m := inlineDiffModel(t, 100, themeDark, nil)
+	m := inlineDiffModel(t, 100, config.ThemeDark, nil)
 	require.NoError(t, m.loadInlineState("reviewer"))
 	for _, body := range []string{"Plain comment", "First line\r\n\tindented second line"} {
 		line := diff.Anchor{Path: "sample.txt", Line: 1}
@@ -304,7 +310,7 @@ func TestUnchangedCommentDoesNotBecomeEditDraft(t *testing.T) {
 }
 
 func TestResumeEditBeforeThreadsLoad(t *testing.T) {
-	m := inlineDiffModel(t, 100, themeDark, nil)
+	m := inlineDiffModel(t, 100, config.ThemeDark, nil)
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
 	target := inlineTarget{
 		key: m.diffKey, thread: "conversation", commentID: 1,
@@ -331,7 +337,7 @@ func TestResumeEditBeforeThreadsLoad(t *testing.T) {
 
 func TestDeleteCommentClearsEditDraft(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	m := inlineDiffModel(t, 100, themeDark, nil)
+	m := inlineDiffModel(t, 100, config.ThemeDark, nil)
 	require.NoError(t, m.loadInlineState("reviewer"))
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
 	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{

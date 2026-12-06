@@ -10,6 +10,7 @@ import (
 	"bloomfx.dev/bloom/flex"
 	"github.com/gechr/clog"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/x/ansi"
 	xterminal "github.com/gechr/x/terminal"
@@ -53,7 +54,7 @@ func (p *prl) newTableRenderer(
 		if layout.hidden[colName] {
 			continue
 		}
-		if colName == colIndex || colName == colIdx || colName == colI {
+		if colName == constant.ColIndex || colName == constant.ColIdx || colName == constant.ColI {
 			if !cli.IsInteractive() {
 				showIndex = true
 			}
@@ -63,9 +64,9 @@ func (p *prl) newTableRenderer(
 			cols = append(cols, def)
 			// Inject status column after ref when not a terminal (plain text
 			// substitute for the color-coded merge status).
-			if colName == colRef && !tty {
-				cols = append(cols, defs[colStatus])
-				cols = append(cols, defs[colReason])
+			if colName == constant.ColRef && !tty {
+				cols = append(cols, defs[constant.ColStatus])
+				cols = append(cols, defs[constant.ColReason])
 			}
 		} else {
 			clog.Warn().Str("column", colName).Msg("unknown column, ignoring")
@@ -91,18 +92,18 @@ func (p *prl) newTableRenderer(
 // merge reason) is pre-computed in buildPRRowModels.
 func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 	return map[string]Column{
-		colIndex: {Name: colIndex, Header: "", Render: nil},
-		colIdx:   {Name: colIndex, Header: "", Render: nil},
-		colI:     {Name: colIndex, Header: "", Render: nil},
-		colOwner: {
-			Name:   colOwner,
+		constant.ColIndex: {Name: constant.ColIndex, Header: "", Render: nil},
+		constant.ColIdx:   {Name: constant.ColIndex, Header: "", Render: nil},
+		constant.ColI:     {Name: constant.ColIndex, Header: "", Render: nil},
+		constant.ColOwner: {
+			Name:   constant.ColOwner,
 			Header: "OWNER",
 			Render: func(row PRRowModel, _ *table.RenderContext) table.Cell {
 				return table.TextCell(row.Owner)
 			},
 		},
-		colRef: {
-			Name:   colRef,
+		constant.ColRef: {
+			Name:   constant.ColRef,
 			Header: "PR",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
 				style := p.prMergeStyle(row.PR)
@@ -110,29 +111,29 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 				return table.StyledCell(display, row.Ref)
 			},
 		},
-		colStatus: {
-			Name:   colStatus,
+		constant.ColStatus: {
+			Name:   constant.ColStatus,
 			Header: "STATUS",
 			Render: func(row PRRowModel, _ *table.RenderContext) table.Cell {
 				return table.TextCell(p.renderMergeStatus(row.PR))
 			},
 		},
-		colReason: {
-			Name:   colReason,
+		constant.ColReason: {
+			Name:   constant.ColReason,
 			Header: "REASON",
 			Render: func(row PRRowModel, _ *table.RenderContext) table.Cell {
 				return table.TextCell(row.MergeReason)
 			},
 		},
-		colReview: {
-			Name:   colReview,
+		constant.ColReview: {
+			Name:   constant.ColReview,
 			Header: "REVIEW",
 			Render: func(row PRRowModel, _ *table.RenderContext) table.Cell {
 				return table.TextCell(row.Review)
 			},
 		},
-		valueRepo: {
-			Name:   valueRepo,
+		constant.ValueRepo: {
+			Name:   constant.ValueRepo,
 			Header: "REPO",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
 				url := fmt.Sprintf("https://github.com/%s", row.RepoNWO)
@@ -140,8 +141,8 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 				return table.StyledCell(display, row.Repo)
 			},
 		},
-		colNumber: {
-			Name:   colNumber,
+		constant.ColNumber: {
+			Name:   constant.ColNumber,
 			Header: "NUMBER",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
 				num := fmt.Sprintf("#%d", row.Number)
@@ -150,8 +151,8 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 				return table.SortableCell(display, num, row.Number)
 			},
 		},
-		colTitle: {
-			Name:   colTitle,
+		constant.ColTitle: {
+			Name:   constant.ColTitle,
 			Header: "TITLE",
 			Flex:   true,
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
@@ -166,15 +167,15 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 				return table.TextCell(title)
 			},
 		},
-		colLabels: {
-			Name:   colLabels,
+		constant.ColLabels: {
+			Name:   constant.ColLabels,
 			Header: "LABELS",
 			Render: func(row PRRowModel, _ *table.RenderContext) table.Cell {
 				return table.TextCell(strings.Join(row.Labels, ", "))
 			},
 		},
-		colAuthor: {
-			Name:   colAuthor,
+		constant.ColAuthor: {
+			Name:   constant.ColAuthor,
 			Header: "AUTHOR",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
 				am := row.Author
@@ -186,8 +187,8 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 				return table.StyledCell(display, am.Display)
 			},
 		},
-		colState: {
-			Name:   colState,
+		constant.ColState: {
+			Name:   constant.ColState,
 			Header: "STATE",
 			Render: func(row PRRowModel, _ *table.RenderContext) table.Cell {
 				return table.TextCell(row.State)
@@ -209,8 +210,8 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 				return table.TimeCell(text, row.UpdatedAt)
 			},
 		},
-		valueURL: {
-			Name:   valueURL,
+		constant.ValueURL: {
+			Name:   constant.ValueURL,
 			Header: "URL",
 			Render: func(row PRRowModel, _ *table.RenderContext) table.Cell {
 				return table.TextCell(row.URL)
@@ -228,46 +229,25 @@ func (p *prl) renderTimeAgo(stamp time.Time, compact, tty bool) string {
 
 // defaultColumns returns the default column names for standard mode.
 func defaultColumns() []string {
-	return []string{colIndex, colTitle, colRef, constant.ValueCreated, constant.ValueUpdated}
+	return []string{
+		constant.ColIndex,
+		constant.ColTitle,
+		constant.ColRef,
+		constant.ValueCreated,
+		constant.ValueUpdated,
+	}
 }
 
 // defaultColumnsWithAuthor returns columns with the author column added.
 func defaultColumnsWithAuthor() []string {
 	return []string{
-		colIndex,
-		colTitle,
-		colRef,
+		constant.ColIndex,
+		constant.ColTitle,
+		constant.ColRef,
 		constant.ValueCreated,
 		constant.ValueUpdated,
-		colAuthor,
+		constant.ColAuthor,
 	}
-}
-
-// columnNames lists every name --columns and default.columns accept. It mirrors
-// the keys of allColumnDefs, which TestColumnNamesMatchDefs enforces.
-var columnNames = []string{
-	colIndex,
-	colIdx,
-	colI,
-	colOwner,
-	colRef,
-	valueRepo,
-	colNumber,
-	colTitle,
-	colLabels,
-	colAuthor,
-	colState,
-	colStatus,
-	colReason,
-	colReview,
-	constant.ValueCreated,
-	constant.ValueUpdated,
-	valueURL,
-}
-
-// knownColumn reports whether name is a recognised column.
-func knownColumn(name string) bool {
-	return slices.Contains(columnNames, name)
 }
 
 // truncateTitle truncates a title to maxTitleLen runes, appending an ellipsis if needed.
@@ -312,12 +292,12 @@ func normalizeTUIDisplayText(text string) string {
 //
 //nolint:mnd // width estimates are inherently magic numbers
 var columnWidthEstimate = map[string]int{
-	colIndex: 3, colIdx: 3, colI: 3,
-	colRef: 20, valueRepo: 15, colOwner: 25,
-	colNumber: 5, colAuthor: 12, colState: 6, colLabels: 15,
-	colStatus: 8, colReason: 12, colReview: 17, valueURL: 50,
+	constant.ColIndex: 3, constant.ColIdx: 3, constant.ColI: 3,
+	constant.ColRef: 20, constant.ValueRepo: 15, constant.ColOwner: 25,
+	constant.ColNumber: 5, constant.ColAuthor: 12, constant.ColState: 6, constant.ColLabels: 15,
+	constant.ColStatus: 8, constant.ColReason: 12, constant.ColReview: 17, constant.ValueURL: 50,
 	constant.ValueCreated: 14, constant.ValueUpdated: 14,
-	colTitle: 30,
+	constant.ColTitle: 30,
 }
 
 //nolint:mnd // width estimates are inherently magic numbers
@@ -326,7 +306,7 @@ var columnWidthEstimateCompact = map[string]int{
 }
 
 // Optional columns in the order they disappear as the terminal narrows.
-var collapsibleColumns = []string{constant.ValueCreated, constant.ValueUpdated, colTitle}
+var collapsibleColumns = []string{constant.ValueCreated, constant.ValueUpdated, constant.ColTitle}
 
 func compactTimeAtWidth(width int) bool {
 	return width > 0 && width < compactTimeThreshold
@@ -373,18 +353,6 @@ func hasTimeColumns(columns []string) bool {
 	return false
 }
 
-// normalizeColumns lowercases and trims column names.
-func normalizeColumns(values []string) []string {
-	var cols []string
-	for _, v := range values {
-		col := strings.TrimSpace(strings.ToLower(v))
-		if col != "" {
-			cols = append(cols, col)
-		}
-	}
-	return cols
-}
-
 // singleOwner returns the owner name if exactly one positive owner is specified, otherwise "".
 func singleOwner(values []string) string {
 	positive, _ := splitNegated(filterAllValue(values))
@@ -397,7 +365,7 @@ func singleOwner(values []string) string {
 // resolveColumns returns the column list for rendering.
 func resolveColumns(cli *CLI) []string {
 	if len(cli.Columns.Values) > 0 {
-		return normalizeColumns(cli.Columns.Values)
+		return config.NormalizeColumns(cli.Columns.Values)
 	}
 	if shouldShowAuthor(cli) {
 		return defaultColumnsWithAuthor()

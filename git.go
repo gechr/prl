@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	fvcs "github.com/gechr/forge/vcs"
+	"github.com/gechr/prl/internal/constant"
 	xos "github.com/gechr/x/os"
 )
 
@@ -74,7 +75,7 @@ func repoRoot(dir string) (string, string) {
 	// the same ones, so it prefers git wherever a .git is present and needs no
 	// jj binary to answer.
 	if ok, _ := xos.Exists(filepath.Join(root, dotGit)); ok {
-		return root, vcsGit
+		return root, constant.VCSGit
 	}
 
 	// A mercurial or subversion root: a repository, but not one prl can read a
@@ -90,8 +91,8 @@ func repoRoot(dir string) (string, string) {
 func repoRemoteURL(root, vcs, remote string) string {
 	ctx := context.Background()
 
-	if vcs == vcsJJ {
-		out, err := exec.CommandContext(ctx, vcsJJ, "--repository", root, "git", "remote", "list").
+	if vcs == constant.VCSJJ {
+		out, err := exec.CommandContext(ctx, "jj", "--repository", root, "git", "remote", "list").
 			Output()
 		if err != nil {
 			return ""
@@ -99,7 +100,8 @@ func repoRemoteURL(root, vcs, remote string) string {
 		return jjRemoteURL(string(out), remote)
 	}
 
-	out, err := exec.CommandContext(ctx, vcsGit, "-C", root, "remote", "get-url", remote).Output()
+	out, err := exec.CommandContext(ctx, "git", "-C", root, "remote", "get-url", remote).
+		Output()
 	if err != nil {
 		return ""
 	}
@@ -109,7 +111,7 @@ func repoRemoteURL(root, vcs, remote string) string {
 // jjRemoteURL extracts the URL for the named remote from `jj git remote list`
 // output, whose lines are "<name> <url>".
 func jjRemoteURL(out, remote string) string {
-	for line := range strings.SplitSeq(out, nl) {
+	for line := range strings.SplitSeq(out, constant.Newline) {
 		name, remoteURL, ok := strings.Cut(strings.TrimSpace(line), " ")
 		if ok && name == remote {
 			return strings.TrimSpace(remoteURL)

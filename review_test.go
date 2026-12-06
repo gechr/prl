@@ -12,6 +12,7 @@ import (
 
 	"getsteep.dev/steep/reel"
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
@@ -177,7 +178,7 @@ fi
 			testReviewPullRequest(),
 			"test prompt",
 			nil,
-			reviewLaunch{provider: reviewProviderCodex},
+			reviewLaunch{provider: config.ReviewProviderCodex},
 		))
 		data, err := os.ReadFile(argsFile)
 		require.NoError(t, err)
@@ -195,7 +196,7 @@ fi
 		pr := testReviewPullRequest()
 		pr.Repository.Name, pr.Repository.NameWithOwner = "-repo", "owner/-repo"
 		require.NoError(t, launchAIReview(
-			pr, "test prompt", nil, reviewLaunch{provider: reviewProviderCodex},
+			pr, "test prompt", nil, reviewLaunch{provider: config.ReviewProviderCodex},
 		))
 		data, err := os.ReadFile(argsFile)
 		require.NoError(t, err)
@@ -209,7 +210,7 @@ fi
 			testReviewPullRequest(),
 			"test prompt",
 			nil,
-			reviewLaunch{provider: reviewProviderCodex},
+			reviewLaunch{provider: config.ReviewProviderCodex},
 		)
 		require.EqualError(t, err, "rex window new: exit status 3: session not found")
 		files, err := os.ReadDir(tempDir)
@@ -472,7 +473,7 @@ func TestLaunchAIReviewWSLCleansFilesOnFailure(t *testing.T) {
 		testReviewPullRequest(),
 		"test prompt",
 		nil,
-		reviewLaunch{provider: reviewProviderCodex},
+		reviewLaunch{provider: config.ReviewProviderCodex},
 	)
 	require.EqualError(t, err, "windows terminal: exit status 7: ")
 	files, err := os.ReadDir(tempDir)
@@ -546,26 +547,26 @@ func TestBuildAIReviewAppleScriptUnsupported(t *testing.T) {
 }
 
 func TestReviewDialogDefaults(t *testing.T) {
-	for _, provider := range []reviewProvider{defaultReviewProvider, reviewProviderGemini} {
+	for _, provider := range []config.ReviewProvider{config.DefaultReviewProvider, config.ReviewProviderGemini} {
 		t.Run(string(provider), func(t *testing.T) {
 			pr := testReviewPullRequest()
 			m := listTUIModel(pr)
 			m.width, m.height = 120, 40
-			if provider == reviewProviderGemini {
-				m.cfg.TUI.Review.Default = TUIReviewDefaultConfig{
-					Provider: string(provider), Model: geminiReviewModel31Pro,
+			if provider == config.ReviewProviderGemini {
+				m.cfg.TUI.Review.Default = config.TUIReviewDefaultConfig{
+					Provider: string(provider), Model: config.GeminiReviewModel31Pro,
 				}
 			}
 			m = m.prepareAIReviewConfirm(pr, 0)
 			require.NotNil(t, m.confirmCmdFn)
-			require.Equal(t, reviewPrompt(pr, m.cfg, provider), m.confirmInputValue)
+			require.Equal(t, config.ReviewPrompt(pr, m.cfg, provider), m.confirmInputValue)
 			m.syncConfirmDialog()
 			h := newTUIHarness(t, m)
-			model := configuredReviewModel(m.cfg, provider)
+			model := config.ConfiguredReviewModel(m.cfg, provider)
 			rows := []struct{ label, value string }{
 				{"Provider", string(provider)},
 				{"Model", model},
-				{"Effort", configuredReviewEffort(m.cfg, provider, model)},
+				{"Effort", config.ConfiguredReviewEffort(m.cfg, provider, model)},
 				{"YOLO", "no"},
 			}
 			title := h.Locate(reel.Contains("Launch AI review for " + pr.Ref() + "?"))
@@ -586,18 +587,22 @@ func TestReviewDialogDefaults(t *testing.T) {
 func TestClaudeReviewDefaultsUseOpusHighAndIncludeFable(t *testing.T) {
 	require.Equal(
 		t,
-		[]filterChoice{
-			{label: claudeReviewModelSonnet, value: claudeReviewModelSonnet},
-			{label: claudeReviewModelOpus, value: claudeReviewModelOpus},
-			{label: claudeReviewModelFable, value: claudeReviewModelFable},
+		[]config.Choice{
+			{Label: config.ClaudeReviewModelSonnet, Value: config.ClaudeReviewModelSonnet},
+			{Label: config.ClaudeReviewModelOpus, Value: config.ClaudeReviewModelOpus},
+			{Label: config.ClaudeReviewModelFable, Value: config.ClaudeReviewModelFable},
 		},
-		reviewModelChoices(nil, reviewProviderClaude),
+		config.ReviewModelChoices(nil, config.ReviewProviderClaude),
 	)
-	require.Equal(t, claudeReviewModelOpus, defaultReviewModel(nil, reviewProviderClaude))
 	require.Equal(
 		t,
-		claudeReviewEffortHigh,
-		defaultReviewEffort(nil, reviewProviderClaude, claudeReviewModelOpus),
+		config.ClaudeReviewModelOpus,
+		config.DefaultReviewModel(nil, config.ReviewProviderClaude),
+	)
+	require.Equal(
+		t,
+		config.ClaudeReviewEffortHigh,
+		config.DefaultReviewEffort(nil, config.ReviewProviderClaude, config.ClaudeReviewModelOpus),
 	)
 }
 
@@ -613,9 +618,9 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 		promptFile,
 		nil,
 		reviewLaunch{
-			provider: reviewProviderClaude,
-			model:    claudeReviewModelSonnet,
-			effort:   claudeReviewEffortHigh,
+			provider: config.ReviewProviderClaude,
+			model:    config.ClaudeReviewModelSonnet,
+			effort:   config.ClaudeReviewEffortHigh,
 		},
 	)
 	require.Equal(
@@ -626,7 +631,12 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 		cmd,
 	)
 
-	cmd = buildAIReviewCommand(pr, promptFile, nil, reviewLaunch{provider: reviewProviderClaude})
+	cmd = buildAIReviewCommand(
+		pr,
+		promptFile,
+		nil,
+		reviewLaunch{provider: config.ReviewProviderClaude},
+	)
 	require.Equal(
 		t,
 		baseCmd+"claude --permission-mode plan --model=opus "+
@@ -640,9 +650,9 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 		promptFile,
 		nil,
 		reviewLaunch{
-			provider: reviewProviderCodex,
-			model:    codexReviewModel6Luna,
-			effort:   codexReviewEffortXHigh,
+			provider: config.ReviewProviderCodex,
+			model:    config.CodexReviewModel6Luna,
+			effort:   config.CodexReviewEffortXHigh,
 		},
 	)
 	require.Equal(
@@ -656,7 +666,7 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{provider: reviewProviderGemini},
+		reviewLaunch{provider: config.ReviewProviderGemini},
 	)
 	require.Equal(
 		t,
@@ -675,9 +685,9 @@ func TestBuildAIReviewCommandReadsPromptFromFile(t *testing.T) {
 		promptFile,
 		nil,
 		reviewLaunch{
-			provider: reviewProviderCodex,
-			model:    codexReviewModel6Sol,
-			effort:   codexReviewEffortMedium,
+			provider: config.ReviewProviderCodex,
+			model:    config.CodexReviewModel6Sol,
+			effort:   config.CodexReviewEffortMedium,
 		},
 	)
 
@@ -769,7 +779,7 @@ func TestWriteReviewLaunchFileQuarantinesShellCommand(t *testing.T) {
 func TestDefaultAIReviewPromptUsesParagraphs(t *testing.T) {
 	pr := testReviewPullRequest()
 
-	prompt := reviewPrompt(pr, nil, reviewProviderClaude)
+	prompt := config.ReviewPrompt(pr, nil, config.ReviewProviderClaude)
 	require.Equal(
 		t,
 		fmt.Sprintf(
@@ -794,49 +804,78 @@ Be thorough but concise.`,
 }
 
 func TestGeminiReviewHasEffortOptions(t *testing.T) {
-	require.Equal(t, geminiReviewModel4Neon, defaultReviewModel(nil, reviewProviderGemini))
-	require.Equal(t, reviewChoices([]string{
-		geminiReviewModel4Neon, geminiReviewModel4Carbon, geminiReviewModel4Hydrogen,
-		geminiReviewModel37Flash, geminiReviewModel36Flash, geminiReviewModel31Pro,
-	}), reviewModelChoices(nil, reviewProviderGemini))
-	for _, model := range []string{geminiReviewModel4Neon, geminiReviewModel4Hydrogen} {
-		require.Equal(t, reviewChoices([]string{"low", "medium", "high", "xhigh"}),
-			reviewEffortChoices(nil, reviewProviderGemini, model))
+	require.Equal(
+		t,
+		config.GeminiReviewModel4Neon,
+		config.DefaultReviewModel(nil, config.ReviewProviderGemini),
+	)
+	require.Equal(t, config.ReviewChoices([]string{
+		config.GeminiReviewModel4Neon,
+		config.GeminiReviewModel4Carbon,
+		config.GeminiReviewModel4Hydrogen,
+		config.GeminiReviewModel37Flash,
+		config.GeminiReviewModel36Flash,
+		config.GeminiReviewModel31Pro,
+	}), config.ReviewModelChoices(nil, config.ReviewProviderGemini))
+	for _, model := range []string{config.GeminiReviewModel4Neon, config.GeminiReviewModel4Hydrogen} {
+		require.Equal(t, config.ReviewChoices([]string{"low", "medium", "high", "xhigh"}),
+			config.ReviewEffortChoices(nil, config.ReviewProviderGemini, model))
 	}
-	require.Equal(t, []filterChoice{
-		{label: geminiReviewEffortLow, value: geminiReviewEffortLow},
-		{label: geminiReviewEffortHigh, value: geminiReviewEffortHigh},
-	}, reviewEffortChoices(nil, reviewProviderGemini, geminiReviewModel31Pro))
+	require.Equal(t, []config.Choice{
+		{Label: config.GeminiReviewEffortLow, Value: config.GeminiReviewEffortLow},
+		{Label: config.GeminiReviewEffortHigh, Value: config.GeminiReviewEffortHigh},
+	}, config.ReviewEffortChoices(nil, config.ReviewProviderGemini, config.GeminiReviewModel31Pro))
 	require.False(
 		t,
-		isValidReviewEffort(
+		config.IsValidReviewEffort(
 			nil,
-			reviewProviderGemini,
-			geminiReviewModel31Pro,
-			geminiReviewEffortMedium,
+			config.ReviewProviderGemini,
+			config.GeminiReviewModel31Pro,
+			config.GeminiReviewEffortMedium,
 		),
 	)
-	for _, model := range []string{geminiReviewModel36Flash, geminiReviewModel37Flash, geminiReviewModel4Carbon} {
-		require.Equal(t, []filterChoice{
-			{label: geminiReviewEffortLow, value: geminiReviewEffortLow},
-			{label: geminiReviewEffortMedium, value: geminiReviewEffortMedium},
-			{label: geminiReviewEffortHigh, value: geminiReviewEffortHigh},
-		}, reviewEffortChoices(nil, reviewProviderGemini, model))
+	for _, model := range []string{config.GeminiReviewModel36Flash, config.GeminiReviewModel37Flash, config.GeminiReviewModel4Carbon} {
+		require.Equal(t, []config.Choice{
+			{Label: config.GeminiReviewEffortLow, Value: config.GeminiReviewEffortLow},
+			{Label: config.GeminiReviewEffortMedium, Value: config.GeminiReviewEffortMedium},
+			{Label: config.GeminiReviewEffortHigh, Value: config.GeminiReviewEffortHigh},
+		}, config.ReviewEffortChoices(nil, config.ReviewProviderGemini, model))
 	}
-	require.True(t, reviewProviderHasEffort(nil, reviewProviderGemini, geminiReviewModel31Pro))
-	require.True(t, reviewProviderHasEffort(nil, reviewProviderClaude, claudeReviewModelSonnet))
-	require.True(t, reviewProviderHasEffort(nil, reviewProviderCodex, codexReviewModel6Sol))
+	require.True(
+		t,
+		config.ReviewProviderHasEffort(
+			nil,
+			config.ReviewProviderGemini,
+			config.GeminiReviewModel31Pro,
+		),
+	)
+	require.True(
+		t,
+		config.ReviewProviderHasEffort(
+			nil,
+			config.ReviewProviderClaude,
+			config.ClaudeReviewModelSonnet,
+		),
+	)
+	require.True(
+		t,
+		config.ReviewProviderHasEffort(
+			nil,
+			config.ReviewProviderCodex,
+			config.CodexReviewModel6Sol,
+		),
+	)
 }
 
 func TestReviewPromptUsesConfigTemplate(t *testing.T) {
 	pr := testReviewPullRequest()
 	pr.Title = "Improve AI review prompts"
 
-	cfg := &Config{
-		TUI: TUIConfig{
-			Review: TUIReviewConfig{
-				Providers: TUIReviewProvidersConfig{
-					Claude: TUIReviewProviderConfig{
+	cfg := &config.Config{
+		TUI: config.TUIConfig{
+			Review: config.TUIReviewConfig{
+				Providers: config.TUIReviewProvidersConfig{
+					Claude: config.TUIReviewProviderConfig{
 						Prompt: `Review PR {prNumber} in {ownerWithRepo}.
 Repo: {repo}
 Owner: {owner}
@@ -857,16 +896,16 @@ Owner: owner
 Ref: owner/repo#42
 URL: https://github.com/owner/repo/pull/42
 Title: Improve AI review prompts`,
-		reviewPrompt(pr, cfg, reviewProviderClaude),
+		config.ReviewPrompt(pr, cfg, config.ReviewProviderClaude),
 	)
 }
 
 func TestReviewConfigUsesConfiguredChoices(t *testing.T) {
-	cfg := &Config{
-		TUI: TUIConfig{
-			Review: TUIReviewConfig{
-				Providers: TUIReviewProvidersConfig{
-					Codex: TUIReviewProviderConfig{
+	cfg := &config.Config{
+		TUI: config.TUIConfig{
+			Review: config.TUIReviewConfig{
+				Providers: config.TUIReviewProvidersConfig{
+					Codex: config.TUIReviewProviderConfig{
 						Models:  []string{"gpt-5.5", "gpt-5.5-mini"},
 						Efforts: []string{"minimal", "deep"},
 					},
@@ -877,31 +916,35 @@ func TestReviewConfigUsesConfiguredChoices(t *testing.T) {
 
 	require.Equal(
 		t,
-		[]filterChoice{
-			{label: "gpt-5.5", value: "gpt-5.5"},
-			{label: "gpt-5.5-mini", value: "gpt-5.5-mini"},
+		[]config.Choice{
+			{Label: "gpt-5.5", Value: "gpt-5.5"},
+			{Label: "gpt-5.5-mini", Value: "gpt-5.5-mini"},
 		},
-		reviewModelChoices(cfg, reviewProviderCodex),
+		config.ReviewModelChoices(cfg, config.ReviewProviderCodex),
 	)
-	require.Equal(t, "gpt-5.5", defaultReviewModel(cfg, reviewProviderCodex))
+	require.Equal(t, "gpt-5.5", config.DefaultReviewModel(cfg, config.ReviewProviderCodex))
 	require.Equal(
 		t,
-		[]filterChoice{
-			{label: "minimal", value: "minimal"},
-			{label: "deep", value: "deep"},
+		[]config.Choice{
+			{Label: "minimal", Value: "minimal"},
+			{Label: "deep", Value: "deep"},
 		},
-		reviewEffortChoices(cfg, reviewProviderCodex, "gpt-5.5"),
+		config.ReviewEffortChoices(cfg, config.ReviewProviderCodex, "gpt-5.5"),
 	)
-	require.Equal(t, "minimal", defaultReviewEffort(cfg, reviewProviderCodex, "gpt-5.5"))
+	require.Equal(
+		t,
+		"minimal",
+		config.DefaultReviewEffort(cfg, config.ReviewProviderCodex, "gpt-5.5"),
+	)
 }
 
 func TestBuildAIReviewCommandUsesConfiguredFallbackChoices(t *testing.T) {
 	pr := testReviewPullRequest()
-	cfg := &Config{
-		TUI: TUIConfig{
-			Review: TUIReviewConfig{
-				Providers: TUIReviewProvidersConfig{
-					Codex: TUIReviewProviderConfig{
+	cfg := &config.Config{
+		TUI: config.TUIConfig{
+			Review: config.TUIReviewConfig{
+				Providers: config.TUIReviewProvidersConfig{
+					Codex: config.TUIReviewProviderConfig{
 						Models:  []string{"gpt-5.5"},
 						Efforts: []string{"deep"},
 					},
@@ -914,7 +957,7 @@ func TestBuildAIReviewCommandUsesConfiguredFallbackChoices(t *testing.T) {
 		pr,
 		"/tmp/prl-prompt.txt",
 		cfg,
-		reviewLaunch{provider: reviewProviderCodex},
+		reviewLaunch{provider: config.ReviewProviderCodex},
 	)
 
 	require.Equal(
@@ -926,20 +969,20 @@ func TestBuildAIReviewCommandUsesConfiguredFallbackChoices(t *testing.T) {
 }
 
 func TestBuildAIReviewCommandUsesAntigravity(t *testing.T) {
-	for _, modelChoice := range reviewModelChoices(nil, reviewProviderGemini) {
-		model := modelChoice.value
+	for _, modelChoice := range config.ReviewModelChoices(nil, config.ReviewProviderGemini) {
+		model := modelChoice.Value
 		t.Run(model, func(t *testing.T) {
-			for _, choice := range reviewEffortChoices(nil, reviewProviderGemini, model) {
-				t.Run(choice.value, func(t *testing.T) {
+			for _, choice := range config.ReviewEffortChoices(nil, config.ReviewProviderGemini, model) {
+				t.Run(choice.Value, func(t *testing.T) {
 					pr := testReviewPullRequest()
 					cmd := buildAIReviewCommand(pr, "/tmp/prl-prompt.txt", nil, reviewLaunch{
-						provider: reviewProviderGemini,
+						provider: config.ReviewProviderGemini,
 						model:    model,
-						effort:   choice.value,
+						effort:   choice.Value,
 					})
 					require.Equal(t, expectedAIReviewBaseCommand(pr)+
-						"agy --sandbox --mode plan --model "+model+"-"+choice.value+
-						" --effort "+choice.value+
+						"agy --sandbox --mode plan --model "+model+"-"+choice.Value+
+						" --effort "+choice.Value+
 						` --prompt-interactive "$(/bin/cat /tmp/prl-prompt.txt)"; rm -f /tmp/prl-prompt.txt`, cmd)
 				})
 			}
@@ -949,8 +992,8 @@ func TestBuildAIReviewCommandUsesAntigravity(t *testing.T) {
 
 func TestGeminiCustomModelSlugs(t *testing.T) {
 	for _, tc := range []struct{ model, slug string }{
-		{geminiReviewModel4Argon, "gemini-4-argon-high"},
-		{geminiReviewModel38Flash, "gemini-3.8-flash-high"},
+		{config.GeminiReviewModel4Argon, "gemini-4-argon-high"},
+		{config.GeminiReviewModel38Flash, "gemini-3.8-flash-high"},
 		{"custom-model", "custom-model"},
 	} {
 		require.Equal(t, "agy --sandbox --mode plan --model "+tc.slug+
@@ -960,126 +1003,138 @@ func TestGeminiCustomModelSlugs(t *testing.T) {
 }
 
 func TestMatchesPatternTreatsPlainStringsAsExact(t *testing.T) {
-	require.True(t, matchesPattern("sonnet", "sonnet"))
-	require.False(t, matchesPattern("sonnet", "sonnet-4"))
+	require.True(t, config.MatchesPattern("sonnet", "sonnet"))
+	require.False(t, config.MatchesPattern("sonnet", "sonnet-4"))
 }
 
 func TestMatchesPatternTreatsWildcardsAsGlobs(t *testing.T) {
-	require.True(t, matchesPattern("gemini-3*", "gemini-3-pro"))
-	require.True(t, matchesPattern("gemini-*", "gemini-2.5-flash"))
-	require.False(t, matchesPattern("gemini-3*", "gemini-2.5-flash"))
+	require.True(t, config.MatchesPattern("gemini-3*", "gemini-3-pro"))
+	require.True(t, config.MatchesPattern("gemini-*", "gemini-2.5-flash"))
+	require.False(t, config.MatchesPattern("gemini-3*", "gemini-2.5-flash"))
 }
 
 func TestClaudeEffortRulesUseGlobFallback(t *testing.T) {
 	require.Equal(
 		t,
-		[]filterChoice{
-			{label: claudeReviewEffortLow, value: claudeReviewEffortLow},
-			{label: claudeReviewEffortMedium, value: claudeReviewEffortMedium},
-			{label: claudeReviewEffortHigh, value: claudeReviewEffortHigh},
-			{label: claudeReviewEffortXHigh, value: claudeReviewEffortXHigh},
-			{label: claudeReviewEffortMax, value: claudeReviewEffortMax},
-			{label: claudeReviewEffortAuto, value: claudeReviewEffortAuto},
+		[]config.Choice{
+			{Label: config.ClaudeReviewEffortLow, Value: config.ClaudeReviewEffortLow},
+			{Label: config.ClaudeReviewEffortMedium, Value: config.ClaudeReviewEffortMedium},
+			{Label: config.ClaudeReviewEffortHigh, Value: config.ClaudeReviewEffortHigh},
+			{Label: config.ClaudeReviewEffortXHigh, Value: config.ClaudeReviewEffortXHigh},
+			{Label: config.ClaudeReviewEffortMax, Value: config.ClaudeReviewEffortMax},
+			{Label: config.ClaudeReviewEffortAuto, Value: config.ClaudeReviewEffortAuto},
 		},
-		reviewEffortChoices(nil, reviewProviderClaude, "claude-3.7-sonnet"),
+		config.ReviewEffortChoices(nil, config.ReviewProviderClaude, "claude-3.7-sonnet"),
 	)
 	require.Equal(
 		t,
-		claudeReviewEffortHigh,
-		defaultReviewEffort(nil, reviewProviderClaude, "claude-3.7-sonnet"),
+		config.ClaudeReviewEffortHigh,
+		config.DefaultReviewEffort(nil, config.ReviewProviderClaude, "claude-3.7-sonnet"),
 	)
 }
 
 func TestClaudeSonnetAndFableDefaultToMediumEffort(t *testing.T) {
 	require.Equal(
 		t,
-		claudeReviewEffortMedium,
-		defaultReviewEffort(nil, reviewProviderClaude, claudeReviewModelSonnet),
+		config.ClaudeReviewEffortMedium,
+		config.DefaultReviewEffort(
+			nil,
+			config.ReviewProviderClaude,
+			config.ClaudeReviewModelSonnet,
+		),
 	)
 	require.Equal(
 		t,
-		claudeReviewEffortMedium,
-		defaultReviewEffort(nil, reviewProviderClaude, claudeReviewModelFable),
+		config.ClaudeReviewEffortMedium,
+		config.DefaultReviewEffort(nil, config.ReviewProviderClaude, config.ClaudeReviewModelFable),
 	)
 }
 
 func TestCodexEffortRulesUseGlobFallback(t *testing.T) {
 	require.Equal(
 		t,
-		[]filterChoice{
-			{label: codexReviewEffortLow, value: codexReviewEffortLow},
-			{label: codexReviewEffortMedium, value: codexReviewEffortMedium},
-			{label: codexReviewEffortHigh, value: codexReviewEffortHigh},
-			{label: codexReviewEffortXHigh, value: codexReviewEffortXHigh},
+		[]config.Choice{
+			{Label: config.CodexReviewEffortLow, Value: config.CodexReviewEffortLow},
+			{Label: config.CodexReviewEffortMedium, Value: config.CodexReviewEffortMedium},
+			{Label: config.CodexReviewEffortHigh, Value: config.CodexReviewEffortHigh},
+			{Label: config.CodexReviewEffortXHigh, Value: config.CodexReviewEffortXHigh},
 		},
-		reviewEffortChoices(nil, reviewProviderCodex, "gpt-5.5"),
+		config.ReviewEffortChoices(nil, config.ReviewProviderCodex, "gpt-5.5"),
 	)
 	require.Equal(
 		t,
-		codexReviewEffortXHigh,
-		defaultReviewEffort(nil, reviewProviderCodex, "gpt-5.5"),
+		config.CodexReviewEffortXHigh,
+		config.DefaultReviewEffort(nil, config.ReviewProviderCodex, "gpt-5.5"),
 	)
 }
 
 func TestCodex56ModelsIncludeMaxEffort(t *testing.T) {
 	require.Equal(
 		t,
-		[]filterChoice{
-			{label: codexReviewModel62Sol, value: codexReviewModel62Sol},
-			{label: codexReviewModel62Astra, value: codexReviewModel62Astra},
-			{label: codexReviewModel61Terra, value: codexReviewModel61Terra},
-			{label: codexReviewModel61Sol, value: codexReviewModel61Sol},
-			{label: codexReviewModel6Astra, value: codexReviewModel6Astra},
-			{label: codexReviewModel6Sol, value: codexReviewModel6Sol},
-			{label: codexReviewModel6Luna, value: codexReviewModel6Luna},
-			{label: codexReviewModel56Sol, value: codexReviewModel56Sol},
-			{label: codexReviewModel56Terra, value: codexReviewModel56Terra},
-			{label: codexReviewModel56Luna, value: codexReviewModel56Luna},
+		[]config.Choice{
+			{Label: config.CodexReviewModel62Sol, Value: config.CodexReviewModel62Sol},
+			{Label: config.CodexReviewModel62Astra, Value: config.CodexReviewModel62Astra},
+			{Label: config.CodexReviewModel61Terra, Value: config.CodexReviewModel61Terra},
+			{Label: config.CodexReviewModel61Sol, Value: config.CodexReviewModel61Sol},
+			{Label: config.CodexReviewModel6Astra, Value: config.CodexReviewModel6Astra},
+			{Label: config.CodexReviewModel6Sol, Value: config.CodexReviewModel6Sol},
+			{Label: config.CodexReviewModel6Luna, Value: config.CodexReviewModel6Luna},
+			{Label: config.CodexReviewModel56Sol, Value: config.CodexReviewModel56Sol},
+			{Label: config.CodexReviewModel56Terra, Value: config.CodexReviewModel56Terra},
+			{Label: config.CodexReviewModel56Luna, Value: config.CodexReviewModel56Luna},
 		},
-		reviewModelChoices(nil, reviewProviderCodex),
-	)
-	require.Equal(t, codexReviewModel62Astra, defaultReviewModel(nil, reviewProviderCodex))
-	require.Equal(
-		t,
-		[]filterChoice{
-			{label: codexReviewEffortLow, value: codexReviewEffortLow},
-			{label: codexReviewEffortMedium, value: codexReviewEffortMedium},
-			{label: codexReviewEffortHigh, value: codexReviewEffortHigh},
-			{label: codexReviewEffortXHigh, value: codexReviewEffortXHigh},
-			{label: codexReviewEffortMax, value: codexReviewEffortMax},
-		},
-		reviewEffortChoices(nil, reviewProviderCodex, codexReviewModel56Luna),
+		config.ReviewModelChoices(nil, config.ReviewProviderCodex),
 	)
 	require.Equal(
 		t,
-		codexReviewEffortHigh,
-		defaultReviewEffort(nil, reviewProviderCodex, codexReviewModel56Sol),
+		config.CodexReviewModel62Astra,
+		config.DefaultReviewModel(nil, config.ReviewProviderCodex),
+	)
+	require.Equal(
+		t,
+		[]config.Choice{
+			{Label: config.CodexReviewEffortLow, Value: config.CodexReviewEffortLow},
+			{Label: config.CodexReviewEffortMedium, Value: config.CodexReviewEffortMedium},
+			{Label: config.CodexReviewEffortHigh, Value: config.CodexReviewEffortHigh},
+			{Label: config.CodexReviewEffortXHigh, Value: config.CodexReviewEffortXHigh},
+			{Label: config.CodexReviewEffortMax, Value: config.CodexReviewEffortMax},
+		},
+		config.ReviewEffortChoices(nil, config.ReviewProviderCodex, config.CodexReviewModel56Luna),
+	)
+	require.Equal(
+		t,
+		config.CodexReviewEffortHigh,
+		config.DefaultReviewEffort(nil, config.ReviewProviderCodex, config.CodexReviewModel56Sol),
 	)
 }
 
 func TestCodexSolAndLunaEfforts(t *testing.T) {
-	for _, model := range []string{codexReviewModel62Sol, codexReviewModel61Sol, codexReviewModel6Sol, codexReviewModel6Luna} {
+	for _, model := range []string{config.CodexReviewModel62Sol, config.CodexReviewModel61Sol, config.CodexReviewModel6Sol, config.CodexReviewModel6Luna} {
 		t.Run(model, func(t *testing.T) {
 			require.Equal(
 				t,
-				codexReviewEffortMedium,
-				defaultReviewEffort(nil, reviewProviderCodex, model),
+				config.CodexReviewEffortMedium,
+				config.DefaultReviewEffort(nil, config.ReviewProviderCodex, model),
 			)
-			require.Subset(t, reviewEffortChoices(nil, reviewProviderCodex, model), []filterChoice{
-				{label: codexReviewEffortLow, value: codexReviewEffortLow},
-				{label: codexReviewEffortMedium, value: codexReviewEffortMedium},
-				{label: codexReviewEffortHigh, value: codexReviewEffortHigh},
-				{label: codexReviewEffortXHigh, value: codexReviewEffortXHigh},
-				{label: codexReviewEffortMax, value: codexReviewEffortMax},
-			})
+			require.Subset(
+				t,
+				config.ReviewEffortChoices(nil, config.ReviewProviderCodex, model),
+				[]config.Choice{
+					{Label: config.CodexReviewEffortLow, Value: config.CodexReviewEffortLow},
+					{Label: config.CodexReviewEffortMedium, Value: config.CodexReviewEffortMedium},
+					{Label: config.CodexReviewEffortHigh, Value: config.CodexReviewEffortHigh},
+					{Label: config.CodexReviewEffortXHigh, Value: config.CodexReviewEffortXHigh},
+					{Label: config.CodexReviewEffortMax, Value: config.CodexReviewEffortMax},
+				},
+			)
 			cmd := buildAIReviewCommand(
 				testReviewPullRequest(),
 				"/tmp/prl-prompt.txt",
 				nil,
 				reviewLaunch{
-					provider: reviewProviderCodex,
+					provider: config.ReviewProviderCodex,
 					model:    model,
-					effort:   codexReviewEffortMax,
+					effort:   config.CodexReviewEffortMax,
 				},
 			)
 			require.Equal(t, expectedAIReviewBaseCommand(testReviewPullRequest())+
@@ -1094,7 +1149,7 @@ func TestBuildAIReviewCommandUsesCodex62AstraByDefault(t *testing.T) {
 		pr,
 		"/tmp/prl-prompt.txt",
 		nil,
-		reviewLaunch{provider: reviewProviderCodex},
+		reviewLaunch{provider: config.ReviewProviderCodex},
 	)
 
 	require.Equal(
@@ -1117,9 +1172,9 @@ func TestBuildAIReviewCommandYoloDropsSandboxAndApprovals(t *testing.T) {
 		promptFile,
 		nil,
 		reviewLaunch{
-			provider: reviewProviderCodex,
-			model:    codexReviewModel6Sol,
-			effort:   codexReviewEffortHigh,
+			provider: config.ReviewProviderCodex,
+			model:    config.CodexReviewModel6Sol,
+			effort:   config.CodexReviewEffortHigh,
 			isYolo:   true,
 		},
 	)
@@ -1135,9 +1190,9 @@ func TestBuildAIReviewCommandYoloDropsSandboxAndApprovals(t *testing.T) {
 		promptFile,
 		nil,
 		reviewLaunch{
-			provider: reviewProviderClaude,
-			model:    claudeReviewModelSonnet,
-			effort:   claudeReviewEffortHigh,
+			provider: config.ReviewProviderClaude,
+			model:    config.ClaudeReviewModelSonnet,
+			effort:   config.ClaudeReviewEffortHigh,
 			isYolo:   true,
 		},
 	)
@@ -1154,9 +1209,9 @@ func TestBuildAIReviewCommandYoloDropsSandboxAndApprovals(t *testing.T) {
 		promptFile,
 		nil,
 		reviewLaunch{
-			provider: reviewProviderGemini,
-			model:    geminiReviewModel31Pro,
-			effort:   geminiReviewEffortHigh,
+			provider: config.ReviewProviderGemini,
+			model:    config.GeminiReviewModel31Pro,
+			effort:   config.GeminiReviewEffortHigh,
 			isYolo:   true,
 		},
 	)
@@ -1171,36 +1226,41 @@ func TestBuildAIReviewCommandYoloDropsSandboxAndApprovals(t *testing.T) {
 func TestGeminiEffortRulesUseCatchAllGlob(t *testing.T) {
 	require.Equal(
 		t,
-		[]filterChoice{
-			{label: geminiReviewEffortLow, value: geminiReviewEffortLow},
-			{label: geminiReviewEffortMedium, value: geminiReviewEffortMedium},
-			{label: geminiReviewEffortHigh, value: geminiReviewEffortHigh},
+		[]config.Choice{
+			{Label: config.GeminiReviewEffortLow, Value: config.GeminiReviewEffortLow},
+			{Label: config.GeminiReviewEffortMedium, Value: config.GeminiReviewEffortMedium},
+			{Label: config.GeminiReviewEffortHigh, Value: config.GeminiReviewEffortHigh},
 		},
-		reviewEffortChoices(nil, reviewProviderGemini, "gemini-2.0-pro"),
+		config.ReviewEffortChoices(nil, config.ReviewProviderGemini, "gemini-2.0-pro"),
 	)
 	require.Equal(
 		t,
-		geminiReviewEffortHigh,
-		defaultReviewEffort(nil, reviewProviderGemini, "gemini-2.0-pro"),
+		config.GeminiReviewEffortHigh,
+		config.DefaultReviewEffort(nil, config.ReviewProviderGemini, "gemini-2.0-pro"),
 	)
 }
 
 func TestCodexUltraEffortCommands(t *testing.T) {
 	for _, model := range []string{
-		codexReviewModel62Sol,
-		codexReviewModel62Astra,
-		codexReviewModel61Terra,
-		codexReviewModel61Sol,
-		codexReviewModel6Astra,
-		codexReviewModel6Sol,
-		codexReviewModel56Sol,
-		codexReviewModel56Terra,
+		config.CodexReviewModel62Sol,
+		config.CodexReviewModel62Astra,
+		config.CodexReviewModel61Terra,
+		config.CodexReviewModel61Sol,
+		config.CodexReviewModel6Astra,
+		config.CodexReviewModel6Sol,
+		config.CodexReviewModel56Sol,
+		config.CodexReviewModel56Terra,
 	} {
 		t.Run(model, func(t *testing.T) {
-			require.True(t, isValidReviewModel(nil, reviewProviderCodex, model))
+			require.True(t, config.IsValidReviewModel(nil, config.ReviewProviderCodex, model))
 			require.True(
 				t,
-				isValidReviewEffort(nil, reviewProviderCodex, model, codexReviewEffortUltra),
+				config.IsValidReviewEffort(
+					nil,
+					config.ReviewProviderCodex,
+					model,
+					config.CodexReviewEffortUltra,
+				),
 			)
 			pr := testReviewPullRequest()
 			cmd := buildAIReviewCommand(
@@ -1208,9 +1268,9 @@ func TestCodexUltraEffortCommands(t *testing.T) {
 				"/tmp/prl-prompt.txt",
 				nil,
 				reviewLaunch{
-					provider: reviewProviderCodex,
+					provider: config.ReviewProviderCodex,
 					model:    model,
-					effort:   codexReviewEffortUltra,
+					effort:   config.CodexReviewEffortUltra,
 				},
 			)
 			require.Equal(t, expectedAIReviewBaseCommand(pr)+
@@ -1218,10 +1278,15 @@ func TestCodexUltraEffortCommands(t *testing.T) {
 				` -c model_reasoning_effort=ultra "$(/bin/cat /tmp/prl-prompt.txt)"; rm -f /tmp/prl-prompt.txt`, cmd)
 		})
 	}
-	for _, model := range []string{codexReviewModel56Luna, codexReviewModel6Luna} {
+	for _, model := range []string{config.CodexReviewModel56Luna, config.CodexReviewModel6Luna} {
 		require.False(
 			t,
-			isValidReviewEffort(nil, reviewProviderCodex, model, codexReviewEffortUltra),
+			config.IsValidReviewEffort(
+				nil,
+				config.ReviewProviderCodex,
+				model,
+				config.CodexReviewEffortUltra,
+			),
 		)
 	}
 }

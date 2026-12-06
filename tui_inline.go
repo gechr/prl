@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/titlebox"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 )
@@ -317,7 +318,7 @@ func (e *inlineComposer) titleRow(width int, replyTo *diff.LineRange, accent lg.
 	}
 	if e.target.thread == "" {
 		box := titlebox.Render(title, "", width, titlebox.Styles{Border: accent, Title: accent})
-		top, _, _ := strings.Cut(box, nl)
+		top, _, _ := strings.Cut(box, constant.Newline)
 		return top
 	}
 	border := diff.ThreadBorder()
@@ -331,7 +332,7 @@ func (e *inlineComposer) titleRow(width int, replyTo *diff.LineRange, accent lg.
 }
 
 func (m tuiModel) canCommentOnDiff(key github.PRKey) bool {
-	return m.diffConfig().reviewCommentsEnabled() && m.actions != nil && m.actions.rest != nil &&
+	return m.diffConfig().ReviewCommentsEnabled() && m.actions != nil && m.actions.rest != nil &&
 		m.diffCache[key].headSHA != ""
 }
 
@@ -433,7 +434,7 @@ func (m *tuiModel) openInlineComposer(target inlineTarget) tea.Cmd {
 	m.inline = newInlineComposer(
 		target,
 		draft.body,
-		m.diffConfig().options(),
+		diffOptions(m.diffConfig()),
 		m.styles.overlayBox.Padding(0, 1),
 	)
 	m.inline.saved = draft.saved

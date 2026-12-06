@@ -9,6 +9,8 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
@@ -19,7 +21,7 @@ func TestMultilineInputScrollAndSelection(t *testing.T) {
 	for i := range lines {
 		lines[i] = fmt.Sprintf("Draft line %02d", i)
 	}
-	draft := strings.Join(lines, nl)
+	draft := strings.Join(lines, constant.Newline)
 
 	for _, mode := range []string{"dialog", "reply"} {
 		t.Run(mode, func(t *testing.T) {
@@ -31,7 +33,7 @@ func TestMultilineInputScrollAndSelection(t *testing.T) {
 				m.confirmInputValue = draft
 				m.syncConfirmDialog()
 			case "reply":
-				m = inlineDiffModel(t, 110, themeDark, nil)
+				m = inlineDiffModel(t, 110, config.ThemeDark, nil)
 				line := diff.Anchor{Path: "sample.txt", Line: 1}
 				m.threadCache = map[github.PRKey]*threadCacheEntry{
 					m.diffKey: {snapshot: &threadSnapshot{
@@ -57,13 +59,19 @@ func TestMultilineInputScrollAndSelection(t *testing.T) {
 					cellStyle(h, h.Locate(reel.Contains("Cancel"))).Attrs&vt.AttrBold,
 				)
 			}
-			require.Positive(t, strings.Count(strings.Split(h.View(), nl)[last.Y], "┃"))
+			require.Positive(
+				t,
+				strings.Count(strings.Split(h.View(), constant.Newline)[last.Y], "┃"),
+			)
 			h.AssertNot(lines[0])
 			last.Wheel(vt.MouseWheelUp, reel.Repeat(len(lines))).
 				Wait(lines[0]).
 				AssertNot(lines[len(lines)-1])
 			start := h.Locate(reel.Contains(lines[0]))
-			require.Positive(t, strings.Count(strings.Split(h.View(), nl)[start.Y], "┃"))
+			require.Positive(
+				t,
+				strings.Count(strings.Split(h.View(), constant.Newline)[start.Y], "┃"),
+			)
 			if mode == "reply" {
 				h.Assert("Original note")
 			}

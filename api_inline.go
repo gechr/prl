@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 )
@@ -131,7 +132,7 @@ func (a *ActionRunner) fetchThreads(pr github.PullRequest) ([]diff.Thread, strin
 			}
 		}
 	}`
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	var threads []diff.Thread
 	var head string
 	var after *string
@@ -188,12 +189,12 @@ func (a *ActionRunner) postInline(
 	reply int64,
 	body string,
 ) error {
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, pr.Number)
 	if reply > 0 {
 		return a.rest.Post(
 			fmt.Sprintf("%s/comments/%d/replies", path, reply),
-			jsonBody(map[string]string{keyBody: body}),
+			jsonBody(map[string]string{constant.KeyBody: body}),
 			nil,
 		)
 	}
@@ -211,11 +212,11 @@ func (a *ActionRunner) postInline(
 		return inlineRightSide
 	}
 	payload := map[string]any{
-		keyBody:     body,
-		"commit_id": head,
-		"path":      lines.End.Path,
-		"line":      lines.End.Line,
-		"side":      side(lines.End),
+		constant.KeyBody: body,
+		"commit_id":      head,
+		"path":           lines.End.Path,
+		"line":           lines.End.Line,
+		"side":           side(lines.End),
 	}
 	if lines.Start != lines.End {
 		payload["start_line"], payload["start_side"] = lines.Start.Line, side(lines.Start)
@@ -224,12 +225,16 @@ func (a *ActionRunner) postInline(
 }
 
 func inlineCommentPath(pr github.PullRequest, id int64) string {
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	return fmt.Sprintf("repos/%s/%s/pulls/comments/%d", owner, repo, id)
 }
 
 func (a *ActionRunner) editInlineComment(pr github.PullRequest, id int64, body string) error {
-	return a.rest.Patch(inlineCommentPath(pr, id), jsonBody(map[string]string{keyBody: body}), nil)
+	return a.rest.Patch(
+		inlineCommentPath(pr, id),
+		jsonBody(map[string]string{constant.KeyBody: body}),
+		nil,
+	)
 }
 
 func (a *ActionRunner) deleteInlineComment(pr github.PullRequest, id int64) error {

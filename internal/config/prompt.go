@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/x/set"
 )
@@ -14,41 +15,41 @@ var aiReviewPromptPlaceholderPattern = regexp.MustCompile(`\{([a-zA-Z][a-zA-Z0-9
 
 const aiReviewPromptSubmatchCount = 2
 
-type reviewProvider string
+type ReviewProvider string
 
 const (
-	reviewProviderUnknown reviewProvider = ""
-	reviewProviderClaude  reviewProvider = "claude"
-	reviewProviderCodex   reviewProvider = "codex"
-	reviewProviderGemini  reviewProvider = "gemini"
-	defaultReviewProvider                = reviewProviderCodex
+	ReviewProviderUnknown ReviewProvider = ""
+	ReviewProviderClaude  ReviewProvider = "claude"
+	ReviewProviderCodex   ReviewProvider = "codex"
+	ReviewProviderGemini  ReviewProvider = "gemini"
+	DefaultReviewProvider                = ReviewProviderCodex
 )
 
-func normalizeReviewProvider(provider string) reviewProvider {
-	normalized := reviewProvider(strings.ToLower(provider))
+func NormalizeReviewProvider(provider string) ReviewProvider {
+	normalized := ReviewProvider(strings.ToLower(provider))
 	switch normalized {
-	case reviewProviderClaude, reviewProviderCodex, reviewProviderGemini:
+	case ReviewProviderClaude, ReviewProviderCodex, ReviewProviderGemini:
 		return normalized
-	case reviewProviderUnknown:
-		return reviewProviderUnknown
+	case ReviewProviderUnknown:
+		return ReviewProviderUnknown
 	default:
-		return reviewProviderUnknown
+		return ReviewProviderUnknown
 	}
 }
 
 func reviewPromptPlaceholderNames() []string {
 	return []string{
 		"prNumber",
-		valueRepo,
-		colOwner,
+		constant.ValueRepo,
+		constant.ColOwner,
 		"ownerWithRepo",
 		"prURL",
 		"prRef",
-		colTitle,
+		constant.ColTitle,
 	}
 }
 
-func defaultReviewPromptTemplate(_ reviewProvider) string {
+func defaultReviewPromptTemplate(_ ReviewProvider) string {
 	return `Perform a comprehensive code review of PR #{prNumber} in {ownerWithRepo}.
 
 The PR branch is checked out.
@@ -64,29 +65,29 @@ Focus on: correctness, edge cases, error handling, performance, readability, and
 Be thorough but concise.`
 }
 
-func reviewPromptTemplate(cfg *Config, provider reviewProvider) string {
+func reviewPromptTemplate(cfg *Config, provider ReviewProvider) string {
 	if cfg != nil {
 		switch provider {
-		case reviewProviderClaude:
+		case ReviewProviderClaude:
 			if cfg.TUI.Review.Providers.Claude.Prompt != "" {
 				return cfg.TUI.Review.Providers.Claude.Prompt
 			}
-		case reviewProviderCodex:
+		case ReviewProviderCodex:
 			if cfg.TUI.Review.Providers.Codex.Prompt != "" {
 				return cfg.TUI.Review.Providers.Codex.Prompt
 			}
-		case reviewProviderGemini:
+		case ReviewProviderGemini:
 			if cfg.TUI.Review.Providers.Gemini.Prompt != "" {
 				return cfg.TUI.Review.Providers.Gemini.Prompt
 			}
-		case reviewProviderUnknown:
-			return defaultReviewPromptTemplate(defaultReviewProvider)
+		case ReviewProviderUnknown:
+			return defaultReviewPromptTemplate(DefaultReviewProvider)
 		}
 	}
 	return defaultReviewPromptTemplate(provider)
 }
 
-func reviewPrompt(pr github.PullRequest, cfg *Config, provider reviewProvider) string {
+func ReviewPrompt(pr github.PullRequest, cfg *Config, provider ReviewProvider) string {
 	prompt, err := renderReviewPrompt(reviewPromptTemplate(cfg, provider), pr)
 	if err == nil {
 		return prompt
@@ -128,15 +129,15 @@ func renderReviewPrompt(template string, pr github.PullRequest) (string, error) 
 		return "", err
 	}
 
-	owner, repo := prOwnerRepo(pr)
+	owner, repo := github.OwnerRepo(pr)
 	values := map[string]string{
-		"prNumber":      fmt.Sprintf("%d", pr.Number),
-		valueRepo:       repo,
-		colOwner:        owner,
-		"ownerWithRepo": pr.Repository.NameWithOwner,
-		"prURL":         pr.URL,
-		"prRef":         pr.Ref(),
-		colTitle:        pr.Title,
+		"prNumber":         fmt.Sprintf("%d", pr.Number),
+		constant.ValueRepo: repo,
+		constant.ColOwner:  owner,
+		"ownerWithRepo":    pr.Repository.NameWithOwner,
+		"prURL":            pr.URL,
+		"prRef":            pr.Ref(),
+		constant.ColTitle:  pr.Title,
 	}
 
 	rendered := aiReviewPromptPlaceholderPattern.ReplaceAllStringFunc(

@@ -12,6 +12,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/picker"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
@@ -82,11 +83,8 @@ const (
 	filterRowReview
 )
 
-// filterChoice represents a single choice for a filter option in the overlay.
-type filterChoice struct {
-	label string // display text in overlay
-	value string // canonical internal value
-}
+// filterChoice is one selectable value in a filter overlay row.
+type filterChoice = config.Choice
 
 // filterOptionDef defines a filter option row in the overlay.
 type filterOptionDef struct {
@@ -98,39 +96,60 @@ type filterOptionDef struct {
 // Bots value represents NoBot (true=hide). Archived value represents Archived flag (true=show).
 var filterOptionDefs = [...]filterOptionDef{
 	{"State", []filterChoice{
-		{constant.ValueOpen, constant.ValueOpen},
-		{constant.ValueClosed, constant.ValueClosed},
-		{constant.ValueMerged, constant.ValueMerged},
-		{constant.ValueReady, constant.ValueReady},
-		{constant.ValueAll, constant.ValueAll},
+		{Label: constant.ValueOpen, Value: constant.ValueOpen},
+		{Label: constant.ValueClosed, Value: constant.ValueClosed},
+		{Label: constant.ValueMerged, Value: constant.ValueMerged},
+		{Label: constant.ValueReady, Value: constant.ValueReady},
+		{Label: constant.ValueAll, Value: constant.ValueAll},
 	}},
-	{"Stacks", []filterChoice{{tuiHelpShow, filterChoiceTrue}, {valueHide, filterChoiceFalse}}},
+	{
+		"Stacks",
+		[]filterChoice{
+			{Label: tuiHelpShow, Value: filterChoiceTrue},
+			{Label: valueHide, Value: filterChoiceFalse},
+		},
+	},
 	{
 		"Drafts",
-		[]filterChoice{{tuiHelpShow, ""}, {valueHide, filterChoiceFalse}},
+		[]filterChoice{
+			{Label: tuiHelpShow, Value: ""},
+			{Label: valueHide, Value: filterChoiceFalse},
+		},
 	},
-	{"Bots", []filterChoice{{tuiHelpShow, filterChoiceFalse}, {valueHide, filterChoiceTrue}}},
-	{"Archived", []filterChoice{{tuiHelpShow, filterChoiceTrue}, {valueHide, filterChoiceFalse}}},
+	{
+		"Bots",
+		[]filterChoice{
+			{Label: tuiHelpShow, Value: filterChoiceFalse},
+			{Label: valueHide, Value: filterChoiceTrue},
+		},
+	},
+	{
+		"Archived",
+		[]filterChoice{
+			{Label: tuiHelpShow, Value: filterChoiceTrue},
+			{Label: valueHide, Value: filterChoiceFalse},
+		},
+	},
 	{
 		"CI",
 		[]filterChoice{
 			{
-				github.CIStatusSuccess,
-				github.CIStatusSuccess,
+				Label: github.CIStatusSuccess,
+				Value: github.CIStatusSuccess,
 			},
-			{github.CIStatusFailure, github.CIStatusFailure},
-			{github.CIStatusPending, github.CIStatusPending},
-			{github.CIFilterNotFailing, github.CIFilterNotFailing},
-			{constant.ValueAll, ""},
+			{Label: github.CIStatusFailure, Value: github.CIStatusFailure},
+			{Label: github.CIStatusPending, Value: github.CIStatusPending},
+			{Label: github.CIFilterNotFailing, Value: github.CIFilterNotFailing},
+			{Label: constant.ValueAll, Value: ""},
 		},
 	},
 	{"Review", []filterChoice{
-		{constant.ReviewFilterRequired, constant.ReviewFilterRequired},
-		{"self-required", constant.ReviewFilterSelfRequired},
-		{constant.ReviewFilterApproved, constant.ReviewFilterApproved},
-		{"changes", constant.ReviewFilterChanges},
-		{constant.ReviewFilterNone, constant.ReviewFilterNone},
-		{constant.ValueAll, ""},
+		{Label: constant.ReviewFilterRequired, Value: constant.ReviewFilterRequired},
+		{Label: "self-required", Value: constant.ReviewFilterSelfRequired},
+		{Label: constant.ReviewFilterApproved, Value: constant.ReviewFilterApproved},
+		{Label: "changes", Value: constant.ReviewFilterChanges},
+		{Label: constant.ReviewFilterNone, Value: constant.ReviewFilterNone},
+		{Label: constant.ValueAll, Value: ""},
 	}},
 }
 
@@ -182,7 +201,7 @@ func (m tuiModel) currentFilterValues() []int {
 
 // selectedFilterValue returns the canonical value string for the given filter row.
 func (m tuiModel) selectedFilterValue(row filterRow) string {
-	return m.filterChoices(row)[m.optionsPicker.Values[row]].value
+	return m.filterChoices(row)[m.optionsPicker.Values[row]].Value
 }
 
 // filterChoices returns the overlay choices for a row. The CI row gains an
@@ -195,24 +214,24 @@ func (m tuiModel) filterChoices(row filterRow) []filterChoice {
 	}
 	current := m.cli.CIFilter().String()
 	if current == "" || slices.ContainsFunc(choices, func(c filterChoice) bool {
-		return c.value == current
+		return c.Value == current
 	}) {
 		return choices
 	}
-	return append(slices.Clone(choices), filterChoice{current, current})
+	return append(slices.Clone(choices), filterChoice{Label: current, Value: current})
 }
 
 func choiceLabels(choices []filterChoice) []string {
 	labels := make([]string, len(choices))
 	for i, c := range choices {
-		labels[i] = c.label
+		labels[i] = c.Label
 	}
 	return labels
 }
 
 func filterChoiceIndex(row filterRow, value string) int {
 	for i, c := range filterOptionDefs[row].choices {
-		if c.value == value {
+		if c.Value == value {
 			return i
 		}
 	}
@@ -464,9 +483,9 @@ func (m tuiModel) applyFilterChange() (tea.Model, tea.Cmd) {
 // presets available to the search, with "no preset" after the last one. An
 // unknown or unavailable active preset counts as "no preset".
 func (m tuiModel) cyclePreset(dir int) (tea.Model, tea.Cmd) {
-	presets := availablePresets(m.cfg, m.searchesSelf())
+	presets := config.AvailablePresets(m.cfg, m.searchesSelf())
 	n := len(presets) + 1 // the extra slot is "no preset"
-	idx := slices.IndexFunc(presets, func(p TUIPresetConfig) bool {
+	idx := slices.IndexFunc(presets, func(p config.TUIPresetConfig) bool {
 		return p.Name == m.cli.preset
 	})
 	if idx < 0 {
@@ -484,8 +503,8 @@ func (m tuiModel) selectPreset(name string) (tea.Model, tea.Cmd) {
 	m.presetMenu.open = false
 	m.cli.preset = name
 	m.cfg.TUI.Filters.Preset = m.cli.preset
-	if err := saveTUIState(m.cfg); err != nil {
-		warnStateSaveErr(err, "filter settings")
+	if err := config.SaveTUIState(m.cfg); err != nil {
+		config.WarnStateSaveErr(err, "filter settings")
 	}
 	// Presets apply when rows are shown, so no refetch is needed.
 	m.resyncCursorAndOffset()
@@ -496,7 +515,7 @@ func (m tuiModel) selectPreset(name string) (tea.Model, tea.Cmd) {
 // filter, active preset and time range - parsed once per pass over the rows.
 type displayFilter struct {
 	ci        github.CIFilter
-	preset    presetFilter
+	preset    config.PresetFilter
 	selfScope bool
 	cutoff    time.Time
 	timeField string
@@ -509,13 +528,13 @@ func (m tuiModel) displayFilter() displayFilter {
 	selfScope := m.searchesSelf()
 	_, filter, _ := m.activePreset(selfScope)
 	df := displayFilter{ci: m.cli.CIFilter(), preset: filter, selfScope: selfScope}
-	if preset, ok := timePresetByName(m.cfg, m.cli.timePreset); ok {
-		if age, err := parseTimePresetAge(preset.MaxAge); err == nil {
+	if preset, ok := config.TimePresetByName(m.cfg, m.cli.timePreset); ok {
+		if age, err := config.ParseTimePresetAge(preset.MaxAge); err == nil {
 			df.cutoff = time.Now().Add(-age)
 			if m.resumeTimeCutoff != nil {
 				df.cutoff = *m.resumeTimeCutoff
 			}
-			df.timeField = configuredTimeField(m.cfg)
+			df.timeField = config.ConfiguredTimeField(m.cfg)
 		}
 	}
 	return df
@@ -524,14 +543,14 @@ func (m tuiModel) displayFilter() displayFilter {
 // activePreset returns the active preset and its parsed filter when the search
 // makes it available. An unavailable one stays saved, and applies again in a
 // search that suits it.
-func (m tuiModel) activePreset(selfScope bool) (TUIPresetConfig, presetFilter, bool) {
-	preset, ok := presetByName(m.cfg, m.cli.preset)
-	if !ok || !presetAvailable(preset, selfScope) {
-		return TUIPresetConfig{}, nil, false
+func (m tuiModel) activePreset(selfScope bool) (config.TUIPresetConfig, config.PresetFilter, bool) {
+	preset, ok := config.PresetByName(m.cfg, m.cli.preset)
+	if !ok || !config.PresetAvailable(preset, selfScope) {
+		return config.TUIPresetConfig{}, nil, false
 	}
-	filter, err := parsePresetFilter(preset.Filter)
+	filter, err := config.ParsePresetFilter(preset.Filter)
 	if err != nil {
-		return TUIPresetConfig{}, nil, false
+		return config.TUIPresetConfig{}, nil, false
 	}
 	return preset, filter, true
 }
@@ -553,7 +572,7 @@ func (m tuiModel) searchesSelf() bool {
 		return false
 	}
 	for _, author := range authors {
-		if !strings.EqualFold(author, valueAtMe) &&
+		if !strings.EqualFold(author, constant.ValueAtMe) &&
 			(m.login == "" || !strings.EqualFold(author, m.login)) {
 			return false
 		}
@@ -579,9 +598,9 @@ func (m tuiModel) shows(df displayFilter, item PRRowModel) bool {
 	if df.ci.Active() && !df.ci.Matches(pr) {
 		return false
 	}
-	return df.preset == nil || df.preset.Matches(pr, presetContext{
-		own:       m.isCurrentUserPR(pr) || pr.ViewerIsAuthor,
-		selfScope: df.selfScope,
+	return df.preset == nil || df.preset.Matches(pr, config.PresetContext{
+		Own:       m.isCurrentUserPR(pr) || pr.ViewerIsAuthor,
+		SelfScope: df.selfScope,
 	})
 }
 
@@ -610,8 +629,8 @@ func (m tuiModel) persistFilterState() {
 	if !m.cli.archivedExplicit {
 		f.Archived, _ = m.persistedFilterValue(filterRowArchived).(*bool)
 	}
-	if err := saveTUIState(m.cfg); err != nil {
-		warnStateSaveErr(err, "filter settings")
+	if err := config.SaveTUIState(m.cfg); err != nil {
+		config.WarnStateSaveErr(err, "filter settings")
 	}
 }
 
@@ -813,7 +832,7 @@ func (m tuiModel) filterLayer() bloom.LayerNode {
 		width+box.GetHorizontalFrameSize(), visible+gap+footH+box.GetVerticalFrameSize())
 }
 
-func initialTUISearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
+func initialTUISearchQuery(cli *CLI, cfg *config.Config) (*SearchParams, error) {
 	applyTUIFilterDefaults(cli, cfg)
 	params, err := buildSearchQuery(cli, cfg)
 	if err != nil || len(params.PRRefs) == 0 {
@@ -838,7 +857,7 @@ func clearNamedPRPostFilters(cli *CLI) {
 	cli.ClosedBy, cli.MergedBy = CSVFlag{}, CSVFlag{}
 }
 
-func applyTUIFilterDefaults(cli *CLI, cfg *Config) bool {
+func applyTUIFilterDefaults(cli *CLI, cfg *config.Config) bool {
 	f := cfg.TUI.Filters
 	changed := false
 	if !cli.stateExplicit && f.State != "" {
@@ -868,10 +887,10 @@ func applyTUIFilterDefaults(cli *CLI, cfg *Config) bool {
 		changed = true
 	}
 	// Presets filter locally, so restoring one needs no new search.
-	if _, ok := presetFilterByName(cfg, f.Preset); ok {
+	if _, ok := config.PresetFilterByName(cfg, f.Preset); ok {
 		cli.preset = f.Preset
 	}
-	if _, ok := timePresetByName(cfg, f.Time); ok {
+	if _, ok := config.TimePresetByName(cfg, f.Time); ok {
 		cli.timePreset = f.Time
 	}
 	return changed

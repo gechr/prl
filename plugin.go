@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xmaps "github.com/gechr/x/maps"
 	xslices "github.com/gechr/x/slices"
@@ -66,7 +68,7 @@ type pluginDiscoveryResult struct {
 
 // discoverPlugin finds the plugin binary. It checks the config first,
 // then looks for any prl-plugin-* binary on PATH. Results are cached per config+PATH.
-func discoverPlugin(cfg *Config) (*Plugin, error) {
+func discoverPlugin(cfg *config.Config) (*Plugin, error) {
 	key := pluginCacheKey{pathEnv: os.Getenv("PATH")}
 	if cfg != nil {
 		key.configured = cfg.Plugin
@@ -95,7 +97,7 @@ func normalizeDiscoveredPlugin(plug *Plugin, err error) (*Plugin, error) {
 	return plug, err
 }
 
-func discoverPluginUncached(cfg *Config) (*Plugin, error) {
+func discoverPluginUncached(cfg *config.Config) (*Plugin, error) {
 	// 1. Explicit config
 	if cfg != nil && cfg.Plugin != "" {
 		path, err := resolveConfiguredPluginPath(cfg.Plugin)
@@ -232,7 +234,7 @@ func (p *Plugin) Resolve(kind, value string) ([]string, error) {
 
 // ResolveTeam resolves a team name to GitHub usernames.
 // Tries the plugin first, then falls back to config teams.
-func (p *Plugin) ResolveTeam(team string, cfg *Config) ([]string, error) {
+func (p *Plugin) ResolveTeam(team string, cfg *config.Config) ([]string, error) {
 	members, err := p.Resolve("team", team)
 	if err != nil {
 		return nil, err
@@ -420,7 +422,7 @@ func parseSlackSendMessages(stdout []byte, rawLines []string) []slackSendMessage
 }
 
 // pluginSlackSend marshals PRs as JSON and sends them to Slack via the plugin.
-func pluginSlackSend(cfg *Config, sendTo string, prs []github.PullRequest) error {
+func pluginSlackSend(cfg *config.Config, sendTo string, prs []github.PullRequest) error {
 	prsJSON, err := json.Marshal(prs)
 	if err != nil {
 		return fmt.Errorf("marshalling PRs: %w", err)
@@ -448,7 +450,7 @@ func parsePluginLines(output string) []string {
 	}
 
 	var lines []string
-	for line := range strings.SplitSeq(output, nl) {
+	for line := range strings.SplitSeq(output, constant.Newline) {
 		if line != "" {
 			lines = append(lines, line)
 		}

@@ -14,7 +14,7 @@ func TestShouldDeferInitialWatchEnrichment(t *testing.T) {
 	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{}, false))
 	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{Quick: true}, true))
 
-	output := outputJSON
+	output := constant.OutputJSON
 	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{Output: &output}, true))
 
 	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{State: constant.ValueReady}, true))

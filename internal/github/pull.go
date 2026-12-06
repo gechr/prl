@@ -404,3 +404,13 @@ func ParseCIFilter(s string) (CIFilter, bool) {
 	}
 	return f, true
 }
+
+// OwnerRepo splits NameWithOwner into owner and repo.
+func OwnerRepo(pr PullRequest) (string, string) {
+	const numParts = 2
+	parts := strings.SplitN(pr.Repository.NameWithOwner, "/", numParts)
+	if len(parts) == numParts {
+		return parts[0], parts[1]
+	}
+	return "", pr.Repository.Name
+}

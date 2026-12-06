@@ -19,6 +19,8 @@ import (
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
@@ -156,7 +158,7 @@ func TestConfirmDragMovesButtonsAndReopeningCentersDialog(t *testing.T) {
 			no := h.Locate(reel.Contains(" No "))
 			h.LeftDrag(border.X, border.Y, border.X+9, border.Y+3)
 			h.WaitFor(reel.ScreenFunc(func(screen string) bool {
-				line := strings.Split(screen, nl)[label.Y+3]
+				line := strings.Split(screen, constant.Newline)[label.Y+3]
 				return ansi.Cut(line, label.X+9, label.X+9+len(prompt)) == prompt
 			}))
 			no.LeftClick().Assert(prompt)
@@ -256,7 +258,7 @@ func TestMovedFormFitsAfterResizeAndKeepsDraft(t *testing.T) {
 
 func TestConfirmButtonHover(t *testing.T) {
 	for _, light := range []bool{false, true} {
-		for _, mode := range []IconMode{IconUnicode, IconNerd} {
+		for _, mode := range []config.IconMode{config.IconUnicode, config.IconNerd} {
 			t.Run(fmt.Sprintf("light=%t/%s", light, mode), func(t *testing.T) {
 				oldLight, oldIcons := paletteIsLight, activeIcons
 				initPalette(light)
@@ -276,7 +278,7 @@ func TestConfirmButtonHover(t *testing.T) {
 				requireScreenColor(t, cellStyle(h, no).Bg, colorDanger)
 				requireScreenColor(t, cellStyle(h, yes).Fg, colorOK)
 				require.NotEqual(t, defaultYes.Bg, cellStyle(h, yes).Bg)
-				if mode == IconNerd {
+				if mode == config.IconNerd {
 					requireScreenColor(t, cellStyle(h, no.Offset(-2, 0)).Fg, colorDanger)
 				}
 				no.Offset(0, -1).Hover()
@@ -310,14 +312,14 @@ func TestPlainConfirmDialogRendersPromptAndButtons(t *testing.T) {
 
 func TestNerdConfirmDialogsRenderPillCapsWithoutShifting(t *testing.T) {
 	previous := activeIcons
-	useIcons(iconsFor(IconNerd))
+	useIcons(iconsFor(config.IconNerd))
 	t.Cleanup(func() { useIcons(previous) })
 	assertCaps := func(t *testing.T, h *steep.Harness, label string) {
 		t.Helper()
 		at := h.Locate(
 			reel.Contains(activeIcons.PillLeft + " " + label + " " + activeIcons.PillRight),
 		)
-		line := strings.Split(h.View(), nl)[at.Y]
+		line := strings.Split(h.View(), constant.Newline)[at.Y]
 		require.Equal(t, 1, strings.Count(line, activeIcons.PillLeft))
 		require.Equal(t, 1, strings.Count(line, activeIcons.PillRight))
 	}
@@ -382,7 +384,7 @@ func TestInputConfirmDialogSeparatesAndAccentsField(t *testing.T) {
 	top := "╭ Comment (optional) " + strings.Repeat("─", 48) + "╮"
 	border := h.Locate(reel.Contains(top))
 	require.Equal(t, prompt.Y+2, border.Y)
-	gap := strings.Split(h.View(), nl)[prompt.Y+1]
+	gap := strings.Split(h.View(), constant.Newline)[prompt.Y+1]
 	require.Empty(t, strings.TrimSpace(ansi.Cut(gap, border.X, border.X+ansi.StringWidth(top))))
 	for _, at := range []steep.Location{border, border.Offset(2, 0)} {
 		style := cellStyle(h, at)
@@ -454,15 +456,15 @@ func TestReviewConfirmDialogUpdatesDependentFields(t *testing.T) {
 	m = m.prepareAIReviewConfirm(testReviewPullRequest(), 0)
 	m.syncConfirmDialog()
 	h := newTUIHarness(t, m)
-	for _, provider := range []reviewProvider{reviewProviderGemini, reviewProviderClaude} {
-		model := defaultReviewModel(nil, provider)
+	for _, provider := range []config.ReviewProvider{config.ReviewProviderGemini, config.ReviewProviderClaude} {
+		model := config.DefaultReviewModel(nil, provider)
 		h.KeyRight().
-			Wait([]string{string(provider), model, defaultReviewEffort(nil, provider, model)})
+			Wait([]string{string(provider), model, config.DefaultReviewEffort(nil, provider, model)})
 	}
 }
 
 func TestReviewConfirmDialogClickChevrons(t *testing.T) {
-	for _, mode := range []IconMode{IconUnicode, IconNerd} {
+	for _, mode := range []config.IconMode{config.IconUnicode, config.IconNerd} {
 		t.Run(fmt.Sprint(mode), func(t *testing.T) {
 			old := activeIcons
 			useIcons(iconsFor(mode))
@@ -476,7 +478,7 @@ func TestReviewConfirmDialogClickChevrons(t *testing.T) {
 			const left, right = "❮", "❯"
 			for i, def := range m.confirmOptions {
 				row := h.Locate(reel.Contains(def.label))
-				line := strings.Split(h.View(), nl)[row.Y]
+				line := strings.Split(h.View(), constant.Newline)[row.Y]
 				require.Equal(t, []string{def.label, left, m.selectedConfirmOptionValue(i), right},
 					strings.Fields(strings.Trim(strings.TrimSpace(line), "│")))
 			}
@@ -500,14 +502,14 @@ func TestReviewConfirmDialogClickChevrons(t *testing.T) {
 			at.LeftClick().Wait(left + " " + reviewYoloYes + " " + right)
 			selector(reviewYoloYes).LeftClick().Wait(left + " " + reviewYoloNo + " " + right)
 
-			provider := string(defaultReviewProvider)
+			provider := string(config.DefaultReviewProvider)
 			selector(provider).Offset(3+len(provider), 0).LeftClick().
-				Wait(left + " " + string(reviewProviderGemini) + " " + right).
-				Assert(defaultReviewModel(nil, reviewProviderGemini))
+				Wait(left + " " + string(config.ReviewProviderGemini) + " " + right).
+				Assert(config.DefaultReviewModel(nil, config.ReviewProviderGemini))
 			selector(
-				string(reviewProviderGemini),
+				string(config.ReviewProviderGemini),
 			).LeftClick().
-				Wait(defaultReviewModel(nil, defaultReviewProvider))
+				Wait(config.DefaultReviewModel(nil, config.DefaultReviewProvider))
 			h.KeyRight().Wait(left + " " + reviewYoloYes + " " + right)
 
 			h.Key("ctrl+x").Paste("example text").Wait("example text").KeyLeft()
@@ -523,7 +525,10 @@ func TestReviewConfirmDialogWrappedChevron(t *testing.T) {
 	m.width, m.height = 28, 20
 	m = m.prepareAIReviewConfirm(pr, 0)
 	h := newTUIHarness(t, openPlainConfirm(t, m))
-	model := strings.TrimPrefix(defaultReviewModel(nil, defaultReviewProvider), "gpt-")
+	model := strings.TrimPrefix(
+		config.DefaultReviewModel(nil, config.DefaultReviewProvider),
+		"gpt-",
+	)
 	end := h.Locate(reel.Contains(model+" ❯")).Offset(len(model)+1, 0)
 	require.Greater(t, end.Y, h.Locate(reel.Contains("Model")).Y)
 	end.LeftClick().WaitNot(model + " ❯")
@@ -533,14 +538,20 @@ func TestReviewConfirmDialogWrappedChevron(t *testing.T) {
 func TestReviewChevronKeepsFocusWhenEffortRowDisappears(t *testing.T) {
 	pr := testReviewPullRequest()
 	m := approvalTestModel("", pr)
-	m.cfg = &Config{}
-	m.cfg.TUI.Review.Providers.Codex.Models = []string{codexReviewModel62Astra, "example/model"}
+	m.cfg = &config.Config{}
+	m.cfg.TUI.Review.Providers.Codex.Models = []string{
+		config.CodexReviewModel62Astra,
+		"example/model",
+	}
 	m.width, m.height = 100, 36
 	m = m.prepareAIReviewConfirm(pr, 0)
 	h := newTUIHarness(t, openPlainConfirm(t, m))
 	h.Locate(reel.Contains("YOLO")).LeftClick()
-	h.Locate(reel.Contains(codexReviewModel62Astra+" ❯")).Offset(len(codexReviewModel62Astra)+1, 0).
-		LeftClick().Wait("example/model").AssertNot("Effort")
+	h.Locate(reel.Contains(config.CodexReviewModel62Astra+" ❯")).
+		Offset(len(config.CodexReviewModel62Astra)+1, 0).
+		LeftClick().
+		Wait("example/model").
+		AssertNot("Effort")
 	h.KeyRight().Wait("❮ yes ❯")
 }
 

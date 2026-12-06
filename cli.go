@@ -11,6 +11,7 @@ import (
 	"github.com/gechr/conductor"
 	cli "github.com/gechr/conductor/cli/kong"
 	"github.com/gechr/forge"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xfilepath "github.com/gechr/x/filepath"
@@ -26,13 +27,9 @@ func formatCSV(values []string) string {
 	return strings.Join(values, ",")
 }
 
-func normalizeReviewFilterValue(value string) string {
-	return strings.ReplaceAll(strings.ToLower(value), "-", "_")
-}
-
 var userAliases = map[string]string{
 	valueCopilot: copilotReviewer,
-	"me":         valueAtMe,
+	"me":         constant.ValueAtMe,
 }
 
 func normalizeUserAlias(value string) string {
@@ -148,8 +145,8 @@ type CLI struct {
 	preset     string `kong:"-"`
 	timePreset string `kong:"-"`
 
-	prl *prl    `kong:"-"`
-	cfg *Config `kong:"-"`
+	prl *prl           `kong:"-"`
+	cfg *config.Config `kong:"-"`
 }
 
 // ConductorFlags implements [conductor.FlagSource].
@@ -183,7 +180,7 @@ func (c *CLI) validateApprovalUpdate() error {
 
 // Validate checks for mutually exclusive options.
 func (c *CLI) Validate() error {
-	c.Review = normalizeReviewFilterValue(c.Review)
+	c.Review = config.NormalizeReviewFilterValue(c.Review)
 
 	// Resolve repository URLs and filesystem paths to owner/repo.
 	for i, v := range c.Repo.Values {
@@ -385,7 +382,7 @@ func (c *CLI) Validate() error {
 
 	// Validate enum values
 	if c.Output != nil {
-		if _, ok := parseOutputFormat(*c.Output); !ok {
+		if _, ok := config.ParseOutputFormat(*c.Output); !ok {
 			return fmt.Errorf(
 				"invalid --output value %q (valid: table/t, url/u, bullet/b, json/j, repo/r)",
 				*c.Output,
@@ -433,7 +430,7 @@ func (c *CLI) Validate() error {
 	}
 	if c.Match != "" {
 		switch c.Match {
-		case colTitle, keyBody, "comments":
+		case constant.ColTitle, constant.KeyBody, "comments":
 			// valid
 		default:
 			return fmt.Errorf(
@@ -446,7 +443,7 @@ func (c *CLI) Validate() error {
 }
 
 // Normalize applies post-parse normalization.
-func (c *CLI) Normalize(cfg *Config) {
+func (c *CLI) Normalize(cfg *config.Config) {
 	// Normalize "any" -> "all" for author
 	if c.Author != nil {
 		for i, v := range c.Author.Values {
@@ -555,7 +552,7 @@ func (c *CLI) Normalize(cfg *Config) {
 	// --send is restricted to your own PRs, so default to @me rather than the
 	// configured default authors when --author wasn't given explicitly.
 	if c.Author == nil && (c.Send || c.SendTo != "") {
-		c.Author = &CSVFlag{Values: []string{valueAtMe}}
+		c.Author = &CSVFlag{Values: []string{constant.ValueAtMe}}
 		clog.Debug().Msg("--send implied --author=@me")
 	}
 	if c.Author == nil {
@@ -577,7 +574,7 @@ func (c *CLI) Normalize(cfg *Config) {
 	c.columnsExplicit = len(c.Columns.Values) > 0
 	if c.columnsExplicit {
 		if !c.outputExplicit {
-			c.setOutput(valueTable)
+			c.setOutput(constant.ValueTable)
 		}
 	} else if len(cfg.Default.Columns) > 0 {
 		c.Columns.Values = slices.Clone(cfg.Default.Columns)
@@ -586,9 +583,9 @@ func (c *CLI) Normalize(cfg *Config) {
 	// Team alias resolution
 	for i, t := range c.Team.Values {
 		if positive, negative := splitNegated([]string{t}); len(negative) > 0 {
-			c.Team.Values[i] = "!" + cfg.resolveTeamAlias(negative[0])
+			c.Team.Values[i] = "!" + cfg.ResolveTeamAlias(negative[0])
 		} else {
-			c.Team.Values[i] = cfg.resolveTeamAlias(positive[0])
+			c.Team.Values[i] = cfg.ResolveTeamAlias(positive[0])
 		}
 	}
 }
@@ -648,13 +645,13 @@ func looksLikeSlackRecipientID(recipient string) bool {
 }
 
 // OutputFormat returns the parsed output format.
-func (c *CLI) OutputFormat() OutputFormat {
+func (c *CLI) OutputFormat() config.OutputFormat {
 	if c.Output == nil {
-		return OutputTable
+		return config.OutputTable
 	}
-	f, ok := parseOutputFormat(*c.Output)
+	f, ok := config.ParseOutputFormat(*c.Output)
 	if !ok {
-		return OutputTable
+		return config.OutputTable
 	}
 	return f
 }
@@ -704,7 +701,7 @@ func (c *CLI) LimitValue() int {
 			// small table default. Bounded by GitHub's 1000-result search cap.
 			return maxGroupResults
 		}
-		return defaultLimit
+		return constant.DefaultLimit
 	}
 	return *c.Limit
 }
@@ -758,18 +755,18 @@ func quoteIfNeeded(s string) string {
 // ApplyOutputOverrides adjusts output mode based on action flags.
 func (c *CLI) ApplyOutputOverrides() {
 	if c.Open {
-		c.setOutput(valueURL)
+		c.setOutput(constant.ValueURL)
 	}
 	if c.HasAction() || c.Clone {
 		if c.IsInteractive() {
-			c.setOutput(valueTable)
+			c.setOutput(constant.ValueTable)
 		} else {
-			c.setOutput(valueURL)
+			c.setOutput(constant.ValueURL)
 		}
 	}
 	// --columns defaults to table output (re-check after overrides)
 	if c.columnsExplicit && !c.outputExplicit {
-		c.setOutput(valueTable)
+		c.setOutput(constant.ValueTable)
 	}
 
 	// --send-to implies --send
@@ -782,9 +779,9 @@ func (c *CLI) ApplyOutputOverrides() {
 	// --send: table for interactive selection; url for non-interactive (--yes)
 	if c.Send {
 		if c.IsInteractive() {
-			c.setOutput(valueTable)
+			c.setOutput(constant.ValueTable)
 		} else {
-			c.setOutput(valueURL)
+			c.setOutput(constant.ValueURL)
 		}
 		// --send implies --no-draft unless draft was explicitly set
 		if !c.draftExplicit {

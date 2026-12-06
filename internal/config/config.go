@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"fmt"
@@ -26,7 +26,7 @@ import (
 
 const envPrefix = "PRL_"
 
-func configPath() (string, error) {
+func Path() (string, error) {
 	dir, err := shell.ConfigDir()
 	if err != nil {
 		return "", err
@@ -161,13 +161,13 @@ type TUIReviewConfig struct {
 	Providers TUIReviewProvidersConfig `koanf:"providers"`
 }
 
-func (c TUIReviewConfig) providerConfig(provider reviewProvider) TUIReviewProviderConfig {
+func (c TUIReviewConfig) providerConfig(provider ReviewProvider) TUIReviewProviderConfig {
 	switch provider {
-	case reviewProviderCodex:
+	case ReviewProviderCodex:
 		return c.Providers.Codex
-	case reviewProviderGemini:
+	case ReviewProviderGemini:
 		return c.Providers.Gemini
-	case reviewProviderClaude, reviewProviderUnknown:
+	case ReviewProviderClaude, ReviewProviderUnknown:
 		return c.Providers.Claude
 	}
 	return c.Providers.Claude
@@ -240,16 +240,16 @@ type Config struct {
 func defaultConfig() map[string]any {
 	return map[string]any{
 		keyAuthors:            map[string]string{},
-		keyIcons:              valueAuto,
-		keyVCS:                vcsGit,
-		keyDefaultAuthors:     []string{valueAtMe},
+		keyIcons:              constant.ValueAuto,
+		keyVCS:                constant.VCSGit,
+		keyDefaultAuthors:     []string{constant.ValueAtMe},
 		keyDefaultBots:        true,
 		keyDefaultColumns:     []string{},
-		keyDefaultLimit:       defaultLimit,
-		keyDefaultMatch:       colTitle,
+		keyDefaultLimit:       constant.DefaultLimit,
+		keyDefaultMatch:       constant.ColTitle,
 		keyDefaultMergeMethod: "squash",
 		keyDefaultOwners:      []string{},
-		keyDefaultOutput:      valueTable,
+		keyDefaultOutput:      constant.ValueTable,
 		keyDefaultReverse:     false,
 		keyDefaultSort:        constant.ValueName,
 		keyDefaultState:       constant.ValueOpen,
@@ -258,18 +258,18 @@ func defaultConfig() map[string]any {
 		keyIgnoredOwners:      []string{},
 		keyTeamAliases:        map[string]string{},
 		keyTeams:              map[string][]string{},
-		keySpinnerStyle:       defaultSpinner,
+		keySpinnerStyle:       DefaultSpinner,
 		keyTUIAutoRefresh:     true,
-		keyTUIReviewDefaultEff: defaultReviewEffort(
+		keyTUIReviewDefaultEff: DefaultReviewEffort(
 			nil,
-			defaultReviewProvider,
-			defaultReviewModel(nil, defaultReviewProvider),
+			DefaultReviewProvider,
+			DefaultReviewModel(nil, DefaultReviewProvider),
 		),
-		keyTUIReviewDefaultProv:  string(defaultReviewProvider),
-		keyTUIReviewDefaultModel: defaultReviewModel(nil, defaultReviewProvider),
-		keyTUIReviewClaudePrompt: defaultReviewPromptTemplate(reviewProviderClaude),
-		keyTUIReviewCodexPrompt:  defaultReviewPromptTemplate(reviewProviderCodex),
-		keyTUIReviewGeminiPrompt: defaultReviewPromptTemplate(reviewProviderGemini),
+		keyTUIReviewDefaultProv:  string(DefaultReviewProvider),
+		keyTUIReviewDefaultModel: DefaultReviewModel(nil, DefaultReviewProvider),
+		keyTUIReviewClaudePrompt: defaultReviewPromptTemplate(ReviewProviderClaude),
+		keyTUIReviewCodexPrompt:  defaultReviewPromptTemplate(ReviewProviderCodex),
+		keyTUIReviewGeminiPrompt: defaultReviewPromptTemplate(ReviewProviderGemini),
 		keyTUIAnimationsEnabled:  true,
 		keyTUIScreenRepair:       false,
 		keyTUIFilterArchived:     nil,
@@ -286,11 +286,11 @@ func defaultConfig() map[string]any {
 	}
 }
 
-// loadConfig loads configuration with the following priority:
+// Load loads configuration with the following priority:
 // 1. Hardcoded defaults
 // 2. YAML file at ~/.config/prl/config.yaml (optional)
 // 3. PRL_* env vars
-func loadConfig() (*Config, error) {
+func Load() (*Config, error) {
 	k := koanf.New(".")
 
 	// userK holds only the file and env layers, so a key's presence there
@@ -303,7 +303,7 @@ func loadConfig() (*Config, error) {
 	}
 
 	// 2. YAML config file (optional)
-	if cp, cpErr := configPath(); cpErr != nil {
+	if cp, cpErr := Path(); cpErr != nil {
 		clog.Debug().Err(cpErr).Msg("Failed to determine config path")
 	} else if ok, _ := xos.Exists(cp); ok {
 		if err := k.Load(file.Provider(cp), koanfyaml.Parser()); err != nil {
@@ -328,7 +328,7 @@ func loadConfig() (*Config, error) {
 		clog.Warn().Msg(
 			"default.output=slack has been removed; using \"table\" (use `--send` to post via plugin)",
 		)
-		if err := k.Set(keyDefaultOutput, valueTable); err != nil {
+		if err := k.Set(keyDefaultOutput, constant.ValueTable); err != nil {
 			return nil, fmt.Errorf("migrating default.output: %w", err)
 		}
 	}
@@ -347,7 +347,7 @@ func loadConfig() (*Config, error) {
 	if cfg.Default.Limit <= 0 {
 		return nil, fmt.Errorf("default.limit must be > 0, got %d", cfg.Default.Limit)
 	}
-	if _, ok := parseOutputFormat(cfg.Default.Output); !ok {
+	if _, ok := ParseOutputFormat(cfg.Default.Output); !ok {
 		return nil, fmt.Errorf("invalid default.output %q", cfg.Default.Output)
 	}
 	if _, ok := github.ParseSortField(cfg.Default.Sort); !ok {
@@ -356,7 +356,7 @@ func loadConfig() (*Config, error) {
 	if _, ok := github.ParseState(cfg.Default.State); !ok {
 		return nil, fmt.Errorf("invalid default.state %q", cfg.Default.State)
 	}
-	cfg.Default.Columns = normalizeColumns(cfg.Default.Columns)
+	cfg.Default.Columns = NormalizeColumns(cfg.Default.Columns)
 	for _, col := range cfg.Default.Columns {
 		if !knownColumn(col) {
 			return nil, fmt.Errorf("invalid default.columns entry %q", col)
@@ -364,7 +364,7 @@ func loadConfig() (*Config, error) {
 	}
 	if cfg.Default.Match != "" {
 		switch cfg.Default.Match {
-		case colTitle, keyBody, "comments":
+		case constant.ColTitle, constant.KeyBody, "comments":
 		default:
 			return nil, fmt.Errorf(
 				"invalid default.match %q (expected title, body, or comments)",
@@ -395,7 +395,7 @@ func loadConfig() (*Config, error) {
 		}
 	}
 	if cfg.TUI.Filters.Review != "" {
-		cfg.TUI.Filters.Review = normalizeReviewFilterValue(cfg.TUI.Filters.Review)
+		cfg.TUI.Filters.Review = NormalizeReviewFilterValue(cfg.TUI.Filters.Review)
 		switch cfg.TUI.Filters.Review {
 		case constant.ReviewFilterNone,
 			constant.ReviewFilterRequired,
@@ -409,26 +409,26 @@ func loadConfig() (*Config, error) {
 	if len(cfg.TUI.Review.Enabled) > 0 {
 		normalized := make([]string, 0, len(cfg.TUI.Review.Enabled))
 		for _, raw := range cfg.TUI.Review.Enabled {
-			provider := normalizeReviewProvider(raw)
-			if provider == reviewProviderUnknown {
+			provider := NormalizeReviewProvider(raw)
+			if provider == ReviewProviderUnknown {
 				return nil, fmt.Errorf("invalid tui.review.enabled provider %q", raw)
 			}
 			normalized = append(normalized, string(provider))
 		}
 		cfg.TUI.Review.Enabled = xslices.Unique(normalized)
 	}
-	provider := normalizeReviewProvider(cfg.TUI.Review.Default.Provider)
-	if provider == reviewProviderUnknown {
+	provider := NormalizeReviewProvider(cfg.TUI.Review.Default.Provider)
+	if provider == ReviewProviderUnknown {
 		return nil, fmt.Errorf(
 			"invalid tui.review.default.provider %q",
 			cfg.TUI.Review.Default.Provider,
 		)
 	}
-	if !isChoiceValue(reviewProviderChoices(&cfg), string(provider)) &&
-		cfg.TUI.Review.Default.Provider == string(defaultReviewProvider) {
-		provider = configuredReviewProvider(&cfg)
+	if !IsChoiceValue(ReviewProviderChoices(&cfg), string(provider)) &&
+		cfg.TUI.Review.Default.Provider == string(DefaultReviewProvider) {
+		provider = ConfiguredReviewProvider(&cfg)
 	}
-	if !isChoiceValue(reviewProviderChoices(&cfg), string(provider)) {
+	if !IsChoiceValue(ReviewProviderChoices(&cfg), string(provider)) {
 		return nil, fmt.Errorf(
 			"invalid tui.review.default.provider %q",
 			cfg.TUI.Review.Default.Provider,
@@ -436,10 +436,10 @@ func loadConfig() (*Config, error) {
 	}
 	cfg.TUI.Review.Default.Provider = string(provider)
 
-	for _, provider := range []reviewProvider{
-		reviewProviderClaude,
-		reviewProviderCodex,
-		reviewProviderGemini,
+	for _, provider := range []ReviewProvider{
+		ReviewProviderClaude,
+		ReviewProviderCodex,
+		ReviewProviderGemini,
 	} {
 		pc := cfg.TUI.Review.providerConfig(provider)
 		if len(pc.Models) == 1 && pc.Models[0] == "" {
@@ -449,29 +449,29 @@ func loadConfig() (*Config, error) {
 			pc.Efforts = nil
 		}
 		switch provider {
-		case reviewProviderClaude:
+		case ReviewProviderClaude:
 			cfg.TUI.Review.Providers.Claude.Models = pc.Models
 			cfg.TUI.Review.Providers.Claude.Efforts = pc.Efforts
-		case reviewProviderCodex:
+		case ReviewProviderCodex:
 			cfg.TUI.Review.Providers.Codex.Models = pc.Models
 			cfg.TUI.Review.Providers.Codex.Efforts = pc.Efforts
-		case reviewProviderGemini:
+		case ReviewProviderGemini:
 			cfg.TUI.Review.Providers.Gemini.Models = pc.Models
 			cfg.TUI.Review.Providers.Gemini.Efforts = pc.Efforts
-		case reviewProviderUnknown:
+		case ReviewProviderUnknown:
 			// The provider list above excludes unknown values.
 		}
 	}
 
 	model := cfg.TUI.Review.Default.Model
 	if model == "" {
-		model = defaultReviewModel(&cfg, provider)
+		model = DefaultReviewModel(&cfg, provider)
 	}
-	if !isValidReviewModel(&cfg, provider, model) &&
-		model == defaultReviewModel(nil, defaultReviewProvider) {
-		model = defaultReviewModel(&cfg, provider)
+	if !IsValidReviewModel(&cfg, provider, model) &&
+		model == DefaultReviewModel(nil, DefaultReviewProvider) {
+		model = DefaultReviewModel(&cfg, provider)
 	}
-	if !isValidReviewModel(&cfg, provider, model) {
+	if !IsValidReviewModel(&cfg, provider, model) {
 		return nil, fmt.Errorf(
 			"invalid tui.review.default.model %q for provider %q",
 			cfg.TUI.Review.Default.Model,
@@ -482,17 +482,17 @@ func loadConfig() (*Config, error) {
 
 	effort := cfg.TUI.Review.Default.Effort
 	if effort == "" {
-		effort = defaultReviewEffort(&cfg, provider, model)
+		effort = DefaultReviewEffort(&cfg, provider, model)
 	}
-	if effort != "" && !isValidReviewEffort(&cfg, provider, model, effort) &&
-		effort == defaultReviewEffort(
+	if effort != "" && !IsValidReviewEffort(&cfg, provider, model, effort) &&
+		effort == DefaultReviewEffort(
 			nil,
-			defaultReviewProvider,
-			defaultReviewModel(nil, defaultReviewProvider),
+			DefaultReviewProvider,
+			DefaultReviewModel(nil, DefaultReviewProvider),
 		) {
-		effort = defaultReviewEffort(&cfg, provider, model)
+		effort = DefaultReviewEffort(&cfg, provider, model)
 	}
-	if effort != "" && !isValidReviewEffort(&cfg, provider, model, effort) {
+	if effort != "" && !IsValidReviewEffort(&cfg, provider, model, effort) {
 		return nil, fmt.Errorf(
 			"invalid tui.review.default.effort %q for provider %q model %q",
 			cfg.TUI.Review.Default.Effort,
@@ -513,12 +513,12 @@ func loadConfig() (*Config, error) {
 	}
 
 	// Validate icons and VCS
-	iconMode, ok := parseIconMode(cfg.Icons)
+	iconMode, ok := ParseIconMode(cfg.Icons)
 	if !ok {
 		return nil, fmt.Errorf(
 			"invalid icons %q (expected %q, %q, or %q)",
 			cfg.Icons,
-			valueAuto,
+			constant.ValueAuto,
 			valueUnicode,
 			valueNerd,
 		)
@@ -526,10 +526,15 @@ func loadConfig() (*Config, error) {
 	cfg.Icons = iconMode.String()
 
 	switch strings.ToLower(cfg.VCS) {
-	case vcsGit, vcsJJ:
+	case constant.VCSGit, constant.VCSJJ:
 		cfg.VCS = strings.ToLower(cfg.VCS)
 	default:
-		return nil, fmt.Errorf("invalid vcs %q (expected %q or %q)", cfg.VCS, vcsGit, vcsJJ)
+		return nil, fmt.Errorf(
+			"invalid vcs %q (expected %q or %q)",
+			cfg.VCS,
+			constant.VCSGit,
+			constant.VCSJJ,
+		)
 	}
 
 	return &cfg, nil
@@ -538,7 +543,7 @@ func loadConfig() (*Config, error) {
 // saveConfigKey reads the config file, sets a dotted key (e.g. "tui.refresh.enabled")
 // to the given value, and writes it back preserving comments and formatting.
 func saveConfigKey(key string, value any) error {
-	cp, err := configPath()
+	cp, err := Path()
 	if err != nil {
 		return err
 	}
@@ -606,11 +611,11 @@ func saveConfigKey(key string, value any) error {
 	if mErr != nil {
 		return fmt.Errorf("marshalling new key: %w", mErr)
 	}
-	base := strings.TrimRight(f.String(), nl)
-	sectionBody := strings.TrimRight(string(section), nl)
+	base := strings.TrimRight(f.String(), constant.Newline)
+	sectionBody := strings.TrimRight(string(section), constant.Newline)
 	out := sectionBody
 	if base != "" {
-		out = base + nl + nl + sectionBody
+		out = base + constant.Newline + constant.Newline + sectionBody
 	}
 
 	//nolint:gosec // config file, not sensitive
@@ -622,7 +627,7 @@ func marshalYAMLValue(value any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimRight(string(encoded), nl), nil
+	return strings.TrimRight(string(encoded), constant.Newline), nil
 }
 
 func indentBlock(content string, indent int) string {
@@ -703,7 +708,7 @@ func mergeIntoAncestor(f *goyamlast.File, key string, value any) bool {
 	return false
 }
 
-var defaultConfigYAML = func() string {
+var DefaultYAML = func() string {
 	const promptBlockIndent = 10
 
 	return fmt.Sprintf(`# prl configuration
@@ -984,24 +989,24 @@ teams: {}
 #     be: my-org/backend
 team_aliases: {}
 `,
-		valueAtMe,
-		defaultLimit,
-		valueTable,
+		constant.ValueAtMe,
+		constant.DefaultLimit,
+		constant.ValueTable,
 		constant.ValueName,
 		constant.ValueOpen,
-		vcsGit,
-		defaultSpinner,
-		`"`+strings.Join(defaultSpinnerColorsDark, `", "`)+`"`,
-		indentBlock(defaultReviewPromptTemplate(reviewProviderClaude), promptBlockIndent),
+		constant.VCSGit,
+		DefaultSpinner,
+		`"`+strings.Join(DefaultSpinnerColorsDark, `", "`)+`"`,
+		indentBlock(defaultReviewPromptTemplate(ReviewProviderClaude), promptBlockIndent),
 		"`{prNumber}`, `{repo}`, `{owner}`, `{ownerWithRepo}`, `{prURL}`, `{prRef}`, `{title}`",
-		indentBlock(defaultReviewPromptTemplate(reviewProviderCodex), promptBlockIndent),
-		indentBlock(defaultReviewPromptTemplate(reviewProviderGemini), promptBlockIndent),
-		valueAuto,
+		indentBlock(defaultReviewPromptTemplate(ReviewProviderCodex), promptBlockIndent),
+		indentBlock(defaultReviewPromptTemplate(ReviewProviderGemini), promptBlockIndent),
+		constant.ValueAuto,
 	)
 }()
 
-func initConfig() error {
-	cp, err := configPath()
+func Init() error {
+	cp, err := Path()
 	if err != nil {
 		return fmt.Errorf("determining config path: %w", err)
 	}
@@ -1018,7 +1023,7 @@ func initConfig() error {
 		return fmt.Errorf("creating config directory: %w", err)
 	}
 
-	if err := os.WriteFile(cp, []byte(defaultConfigYAML), 0o600); err != nil {
+	if err := os.WriteFile(cp, []byte(DefaultYAML), 0o600); err != nil {
 		return fmt.Errorf("writing config: %w", err)
 	}
 
@@ -1026,8 +1031,8 @@ func initConfig() error {
 	return nil
 }
 
-// resolveTeamAlias resolves a team alias to its full name.
-func (c *Config) resolveTeamAlias(team string) string {
+// ResolveTeamAlias resolves a team alias to its full name.
+func (c *Config) ResolveTeamAlias(team string) string {
 	lower := strings.ToLower(team)
 	if full, ok := c.TeamAliases[lower]; ok {
 		return full

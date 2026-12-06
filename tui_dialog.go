@@ -11,6 +11,8 @@ import (
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/pill"
 	"github.com/gechr/primer/prompt"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 )
 
 var reviewChevrons = pill.Chevrons{Left: "❮", Right: "❯"}
@@ -59,7 +61,7 @@ func (m *tuiModel) syncConfirmDialog() {
 			values[i] = m.selectedConfirmOptionValue(i)
 		}
 		if m.confirmAction == tuiActionReview && len(values) > 0 {
-			d.provider = normalizeReviewProvider(values[0])
+			d.provider = config.NormalizeReviewProvider(values[0])
 		}
 		input := m.confirmInputValue
 		if draft, ok := m.confirmDraft(); ok {
@@ -112,7 +114,7 @@ func (m *tuiModel) newConfirmFormModel(
 		Optional:  m.confirmAction != tuiActionUnapprove,
 	})
 	return form.New(form.Config{
-		Title:  m.confirmPrompt + nl,
+		Title:  m.confirmPrompt + constant.Newline,
 		Fields: fields,
 		Width:  m.confirmInputWidth(),
 		Styles: form.Styles{
@@ -137,11 +139,11 @@ func (m *tuiModel) newConfirmFormModel(
 func reviewProviderValueStyles() map[string]lg.Style {
 	ld := lg.LightDark(!paletteIsLight)
 	return map[string]lg.Style{
-		string(reviewProviderClaude): lg.NewStyle().
+		string(config.ReviewProviderClaude): lg.NewStyle().
 			Foreground(ld(lg.Color("#c15f3c"), lg.Color("#da7756"))),
-		string(reviewProviderCodex): lg.NewStyle().
+		string(config.ReviewProviderCodex): lg.NewStyle().
 			Foreground(ld(lg.Color("#7a55c8"), lg.Color("#9b77dc"))),
-		string(reviewProviderGemini): lg.NewStyle().
+		string(config.ReviewProviderGemini): lg.NewStyle().
 			Foreground(ld(lg.Color("#1a73e8"), lg.Color("#4796e3"))),
 	}
 }
@@ -149,14 +151,14 @@ func reviewProviderValueStyles() map[string]lg.Style {
 func reviewEffortValueStyles() map[string]lg.Style {
 	ld := lg.LightDark(!paletteIsLight)
 	return map[string]lg.Style{
-		claudeReviewEffortLow:    lg.NewStyle().Foreground(lg.Color("2")),
-		claudeReviewEffortMedium: lg.NewStyle().Foreground(lg.Color("3")),
-		claudeReviewEffortHigh: lg.NewStyle().
+		config.ClaudeReviewEffortLow:    lg.NewStyle().Foreground(lg.Color("2")),
+		config.ClaudeReviewEffortMedium: lg.NewStyle().Foreground(lg.Color("3")),
+		config.ClaudeReviewEffortHigh: lg.NewStyle().
 			Foreground(ld(lg.Color("#cc7000"), lg.Color("#ff8c00"))),
-		claudeReviewEffortXHigh: lg.NewStyle().Foreground(lg.Color("1")),
-		claudeReviewEffortMax: lg.NewStyle().
+		config.ClaudeReviewEffortXHigh: lg.NewStyle().Foreground(lg.Color("1")),
+		config.ClaudeReviewEffortMax: lg.NewStyle().
 			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
-		codexReviewEffortUltra: lg.NewStyle().Bold(true).
+		config.CodexReviewEffortUltra: lg.NewStyle().Bold(true).
 			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
 	}
 }
@@ -174,25 +176,27 @@ func reviewYoloValueStyles() map[string]lg.Style {
 func reviewModelValueStyles() map[string]lg.Style {
 	ld := lg.LightDark(!paletteIsLight)
 	return map[string]lg.Style{
-		claudeReviewModelSonnet:    lg.NewStyle().Foreground(lg.Color("2")),
-		claudeReviewModelOpus:      lg.NewStyle().Foreground(lg.Color("3")),
-		claudeReviewModelFable:     lg.NewStyle().Foreground(lg.Color("1")),
-		codexReviewModel62Sol:      lg.NewStyle().Foreground(lg.Color("1")),
-		codexReviewModel62Astra:    lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
-		codexReviewModel61Terra:    lg.NewStyle().Foreground(ld(lg.Color("130"), lg.Color("208"))),
-		codexReviewModel56Luna:     lg.NewStyle().Foreground(lg.Color("3")),
-		codexReviewModel56Terra:    lg.NewStyle().Foreground(ld(lg.Color("130"), lg.Color("208"))),
-		codexReviewModel56Sol:      lg.NewStyle().Foreground(lg.Color("1")),
-		codexReviewModel6Sol:       lg.NewStyle().Foreground(lg.Color("1")),
-		codexReviewModel6Luna:      lg.NewStyle().Foreground(lg.Color("3")),
-		codexReviewModel61Sol:      lg.NewStyle().Foreground(lg.Color("1")),
-		codexReviewModel6Astra:     lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
-		geminiReviewModel36Flash:   lg.NewStyle().Foreground(lg.Color("2")),
-		geminiReviewModel37Flash:   lg.NewStyle().Foreground(lg.Color("2")),
-		geminiReviewModel4Hydrogen: lg.NewStyle().Foreground(lg.Color("2")),
-		geminiReviewModel4Carbon:   lg.NewStyle().Foreground(lg.Color("1")),
-		geminiReviewModel4Neon:     lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
-		geminiReviewModel31Pro:     lg.NewStyle().Foreground(lg.Color("1")),
+		config.ClaudeReviewModelSonnet: lg.NewStyle().Foreground(lg.Color("2")),
+		config.ClaudeReviewModelOpus:   lg.NewStyle().Foreground(lg.Color("3")),
+		config.ClaudeReviewModelFable:  lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel62Sol:   lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel62Astra: lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
+		config.CodexReviewModel61Terra: lg.NewStyle().
+			Foreground(ld(lg.Color("130"), lg.Color("208"))),
+		config.CodexReviewModel56Luna: lg.NewStyle().Foreground(lg.Color("3")),
+		config.CodexReviewModel56Terra: lg.NewStyle().
+			Foreground(ld(lg.Color("130"), lg.Color("208"))),
+		config.CodexReviewModel56Sol:      lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel6Sol:       lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel6Luna:      lg.NewStyle().Foreground(lg.Color("3")),
+		config.CodexReviewModel61Sol:      lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel6Astra:     lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
+		config.GeminiReviewModel36Flash:   lg.NewStyle().Foreground(lg.Color("2")),
+		config.GeminiReviewModel37Flash:   lg.NewStyle().Foreground(lg.Color("2")),
+		config.GeminiReviewModel4Hydrogen: lg.NewStyle().Foreground(lg.Color("2")),
+		config.GeminiReviewModel4Carbon:   lg.NewStyle().Foreground(lg.Color("1")),
+		config.GeminiReviewModel4Neon:     lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
+		config.GeminiReviewModel31Pro:     lg.NewStyle().Foreground(lg.Color("1")),
 	}
 }
 
@@ -223,7 +227,7 @@ func confirmValueRenderer(label string) func(string) string {
 func confirmChoiceLabels(choices []filterChoice) []string {
 	labels := make([]string, len(choices))
 	for i, choice := range choices {
-		labels[i] = choice.label
+		labels[i] = choice.Label
 	}
 	return labels
 }
@@ -234,14 +238,14 @@ func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
 		return
 	}
 	fm := d.form
-	provider := normalizeReviewProvider(fm.Value(0))
-	if provider == reviewProviderUnknown {
-		provider = configuredReviewProvider(m.cfg)
+	provider := config.NormalizeReviewProvider(fm.Value(0))
+	if provider == config.ReviewProviderUnknown {
+		provider = config.ConfiguredReviewProvider(m.cfg)
 	}
-	model := normalizeReviewModel(m.cfg, provider, fm.Value(1))
+	model := config.NormalizeReviewModel(m.cfg, provider, fm.Value(1))
 	effort := ""
 	if row := reviewOptionRow(d.options, reviewEffortOptionLabel); row >= 0 {
-		effort = normalizeReviewEffort(m.cfg, provider, model, fm.Value(row))
+		effort = config.NormalizeReviewEffort(m.cfg, provider, model, fm.Value(row))
 	}
 	// Yolo never persisted: carry across rebuilds only.
 	yolo := reviewYoloNo
@@ -252,21 +256,21 @@ func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
 	// here even if this one is cancelled. Explicit config keys still win when
 	// the state is re-applied on startup.
 	if m.cfg != nil {
-		m.cfg.TUI.Review.Default = TUIReviewDefaultConfig{
+		m.cfg.TUI.Review.Default = config.TUIReviewDefaultConfig{
 			Provider: string(provider),
 			Model:    model,
 			Effort:   effort,
 		}
-		if err := saveTUIState(m.cfg); err != nil {
-			warnStateSaveErr(err, "review defaults")
+		if err := config.SaveTUIState(m.cfg); err != nil {
+			config.WarnStateSaveErr(err, "review defaults")
 		}
 	}
 	next := reviewConfirmOptions(m.cfg, provider, model)
 	promptValue := d.field.input.Value()
 	if m.confirmReviewPR != nil {
-		oldPrompt := reviewPrompt(*m.confirmReviewPR, m.cfg, d.provider)
+		oldPrompt := config.ReviewPrompt(*m.confirmReviewPR, m.cfg, d.provider)
 		if promptValue == oldPrompt {
-			promptValue = reviewPrompt(*m.confirmReviewPR, m.cfg, provider)
+			promptValue = config.ReviewPrompt(*m.confirmReviewPR, m.cfg, provider)
 		}
 	}
 	if d.field.input.Value() != promptValue {
@@ -317,7 +321,7 @@ func (m *tuiModel) stepReviewOption(label, direction string) {
 		delta = -1
 	}
 	next := prompt.StepChoice(current, len(choices), delta, true)
-	d.form.SetValue(row, choices[next].label)
+	d.form.SetValue(row, choices[next].Label)
 	m.syncReviewDialogForm(d)
 }
 
@@ -543,8 +547,8 @@ func (d *confirmDialog) submission() confirmSubmission {
 
 func confirmChoiceValue(choices []filterChoice, label string) string {
 	for _, choice := range choices {
-		if choice.label == label {
-			return choice.value
+		if choice.Label == label {
+			return choice.Value
 		}
 	}
 	return label

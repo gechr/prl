@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	xmaps "github.com/gechr/x/maps"
 	xslices "github.com/gechr/x/slices"
@@ -19,7 +21,7 @@ func completionValue(line string) string {
 }
 
 // handleComplete handles --complete=<kind> --shell=<shell> and prints completions to stdout.
-func (p *prl) handleComplete(shell, kind string, cfg *Config) error {
+func (p *prl) handleComplete(shell, kind string, cfg *config.Config) error {
 	if shell != "fish" {
 		return fmt.Errorf("unsupported shell %q (supported: fish)", shell)
 	}
@@ -27,11 +29,11 @@ func (p *prl) handleComplete(shell, kind string, cfg *Config) error {
 	var results []string
 
 	switch kind {
-	case colAuthor:
+	case constant.ColAuthor:
 		results = completeAuthors(cfg)
 	case "team":
 		results = completeTeams(cfg)
-	case valueRepo:
+	case constant.ValueRepo:
 		results = completeRepositories(cfg)
 	case "topic":
 		results = completeTopics(cfg)
@@ -51,11 +53,11 @@ func (p *prl) handleComplete(shell, kind string, cfg *Config) error {
 
 // completeAuthors returns author completions as "username\tDisplay Name" lines.
 // Tries plugin first, falls back to config authors.
-func completeAuthors(cfg *Config) []string {
+func completeAuthors(cfg *config.Config) []string {
 	bots := discoverBotAuthors(cfg)
 
 	results := []string{
-		valueAtMe + tab + "Current user",
+		constant.ValueAtMe + tab + "Current user",
 		"all" + tab + "All authors",
 	}
 
@@ -83,7 +85,7 @@ func completeAuthors(cfg *Config) []string {
 
 // completeTeams returns team name completions.
 // Tries plugin first, falls back to config teams + team_aliases.
-func completeTeams(cfg *Config) []string {
+func completeTeams(cfg *config.Config) []string {
 	if cfg == nil {
 		return nil
 	}
@@ -104,7 +106,7 @@ func completeTeams(cfg *Config) []string {
 }
 
 // completeRepositories returns repository name completions from the plugin.
-func completeRepositories(cfg *Config) []string {
+func completeRepositories(cfg *config.Config) []string {
 	if cfg == nil {
 		return nil
 	}
@@ -112,7 +114,7 @@ func completeRepositories(cfg *Config) []string {
 }
 
 // completeTopics returns topic completions from the plugin.
-func completeTopics(cfg *Config) []string {
+func completeTopics(cfg *config.Config) []string {
 	if cfg == nil {
 		return nil
 	}
@@ -120,7 +122,7 @@ func completeTopics(cfg *Config) []string {
 }
 
 // completeSlackRecipients returns Slack recipient completions from the plugin.
-func completeSlackRecipients(cfg *Config) []string {
+func completeSlackRecipients(cfg *config.Config) []string {
 	if cfg == nil {
 		return nil
 	}
@@ -128,7 +130,7 @@ func completeSlackRecipients(cfg *Config) []string {
 	return tryPluginComplete(cfg, "slack-recipients")
 }
 
-func tryPluginComplete(cfg *Config, kind string) []string {
+func tryPluginComplete(cfg *config.Config, kind string) []string {
 	plug, err := discoverPlugin(cfg)
 	if err != nil {
 		clog.Debug().Err(err).Str("kind", kind).Msg("Skipping plugin completions")

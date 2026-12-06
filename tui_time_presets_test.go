@@ -13,6 +13,7 @@ import (
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/clib/theme"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
@@ -45,16 +46,16 @@ func TestTimePresetMenuFiltersUpdatedAndPersists(t *testing.T) {
 	h.Locate(reel.Contains("10 minutes")).LeftClick().
 		Wait(strings.Repeat("─", 51) + "┤ 10 minutes ▾ │ All PRs ▾ ├─").
 		Assert(recent.Title).AssertNot(stale.Title)
-	st, err := loadTUIState()
+	st, err := config.LoadTUIState()
 	require.NoError(t, err)
-	cfg := &Config{}
-	applyTUIState(cfg, st)
+	cfg := &config.Config{}
+	config.ApplyTUIState(cfg, st)
 	cli := testCLI()
 	applyTUIFilterDefaults(cli, cfg)
 	require.Equal(t, "10 minutes", cli.timePreset)
 	h.Locate(reel.Contains("10 minutes ▾")).LeftClick().Wait("✓ 10 minutes")
 	h.Locate(reel.Contains("All Time")).LeftClick().Wait("All Time ▾").Assert(stale.Title)
-	st, err = loadTUIState()
+	st, err = config.LoadTUIState()
 	require.NoError(t, err)
 	require.Empty(t, st.Filters.Time)
 }
@@ -80,9 +81,9 @@ func TestTimePresetUsesConfiguredFieldAndBoundary(t *testing.T) {
 	pr := approvalTestPR(1)
 	pr.CreatedAt, pr.UpdatedAt = now.Add(-2*time.Hour), now
 	m := approvalTestModel("", pr)
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	m.cfg.TUI.Presets.Time.Field = "created"
-	m.cfg.TUI.Presets.Time.Filters = []TUITimePresetConfig{{Name: "Recent", MaxAge: "1h"}}
+	m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{{Name: "Recent", MaxAge: "1h"}}
 	m.cli.timePreset = "Recent"
 	require.Empty(t, m.visibleIndices())
 	require.Equal(t, "Recent", m.timeTagLabel())
@@ -109,7 +110,7 @@ func TestTimePresetMenuKeyboardScrollAndResize(t *testing.T) {
 func TestLoadConfigTimePresets(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	cp, err := configPath()
+	cp, err := config.Path()
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(cp), 0o755))
 	require.NoError(t, os.WriteFile(cp, []byte(`tui:
@@ -123,45 +124,28 @@ func TestLoadConfigTimePresets(t *testing.T) {
           max_age: 2w
           color: blue
 `), 0o600))
-	cfg, err := loadConfig()
+	cfg, err := config.Load()
 	require.NoError(t, err)
-	require.Equal(t, "created", configuredTimeField(cfg))
+	require.Equal(t, "created", config.ConfiguredTimeField(cfg))
 	require.Equal(
 		t,
-		[]TUITimePresetConfig{{Name: "Fortnight", MaxAge: "2w", Color: "blue"}},
-		configuredTimePresets(cfg),
+		[]config.TUITimePresetConfig{{Name: "Fortnight", MaxAge: "2w", Color: "blue"}},
+		config.ConfiguredTimePresets(cfg),
 	)
 	cli := testCLI()
 	applyTUIFilterDefaults(cli, cfg)
 	require.Equal(t, "Fortnight", cli.timePreset)
 }
 
-func TestValidateTimePresets(t *testing.T) {
-	require.NoError(t, validateTimePresets(TUITimePresetsConfig{}))
-	require.NoError(t, validateTimePresets(TUITimePresetsConfig{Filters: defaultTimePresets}))
-	for _, cfg := range []TUITimePresetsConfig{
-		{Field: "merged"},
-		{Filters: []TUITimePresetConfig{{Name: "", MaxAge: "1w"}}},
-		{Filters: []TUITimePresetConfig{{Name: allTimeLabel, MaxAge: "1w"}}},
-		{Filters: []TUITimePresetConfig{{Name: "Same", MaxAge: "1w"}, {Name: "Same", MaxAge: "1d"}}},
-		{Filters: []TUITimePresetConfig{{Name: "Bad", MaxAge: "0"}}},
-		{Filters: []TUITimePresetConfig{{Name: "Bad", MaxAge: "-1w"}}},
-		{Filters: []TUITimePresetConfig{{Name: "Bad", MaxAge: "invalid"}}},
-		{Filters: []TUITimePresetConfig{{Name: "Bad", MaxAge: "1w", Color: "invalid"}}},
-	} {
-		require.Error(t, validateTimePresets(cfg))
-	}
-}
-
 func TestTimePresetColoursFollowTableTheme(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1))
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	p := *testPRL
 	p.theme = theme.Dark()
 	m.p = &p
-	for _, preset := range defaultTimePresets {
+	for _, preset := range config.DefaultTimePresets {
 		t.Run(preset.Name, func(t *testing.T) {
-			age, err := parseTimePresetAge(preset.MaxAge)
+			age, err := config.ParseTimePresetAge(preset.MaxAge)
 			require.NoError(t, err)
 			tableTime := p.theme.RenderTimeAgo(time.Now().Add(-age), true)
 			expected := strings.Replace(tableTime, ansi.Strip(tableTime), preset.Name, 1)
@@ -179,13 +163,13 @@ func TestTimePresetColoursFollowTableTheme(t *testing.T) {
 			)
 		})
 	}
-	custom := TUITimePresetConfig{Name: "Custom", MaxAge: "1w", Color: "blue"}
+	custom := config.TUITimePresetConfig{Name: "Custom", MaxAge: "1w", Color: "blue"}
 	require.Equal(t, lg.Color("4"), m.timePresetStyle(custom).GetForeground())
 }
 
 func TestTimePresetHitboxesFollowLabels(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1))
-	m.cfg = &Config{}
+	m.cfg = &config.Config{}
 	for _, width := range []int{24, 40, 80} {
 		m.width = width
 		for _, preset := range []string{"", "Needs your review"} {
@@ -195,11 +179,15 @@ func TestTimePresetHitboxesFollowLabels(t *testing.T) {
 			start, end := testControlBounds(m, timePresetID)
 			prStart, prEnd := testControlBounds(m, prPresetID)
 			if start != end {
-				require.Equal(t, allTimeLabel+presetControlSuffix, ansi.Cut(line, start, end))
-				require.Equal(t, timePresetSeparator, ansi.Cut(line, end, prStart))
+				require.Equal(
+					t,
+					config.AllTimeLabel+presetControlSuffix,
+					ansi.Cut(line, start, end),
+				)
+				require.Equal(t, config.TimePresetSeparator, ansi.Cut(line, end, prStart))
 				require.Equal(t, timePresetID, hitID(m.screen.root, start, m.listSeparatorY()))
 			}
-			label := noPresetLabel
+			label := config.NoPresetLabel
 			if preset != "" {
 				label = preset
 			}
@@ -213,18 +201,20 @@ func TestCycleTimePresets(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1))
 	m.cli.preset = "Needs your review"
 	h := newTUIHarness(t, m)
-	for _, preset := range defaultTimePresets {
+	for _, preset := range config.DefaultTimePresets {
 		h.Key("t").Wait(preset.Name + " ▾ │ Needs your review ▾")
 	}
 	h.Key("t").Wait("All Time ▾").Key("T").Wait("1 year ▾")
-	st, err := loadTUIState()
+	st, err := config.LoadTUIState()
 	require.NoError(t, err)
 	require.Equal(t, "1 year", st.Filters.Time)
 	h.Close()
 
 	custom := listTUIModel(approvalTestPR(1))
 	custom.cli.timePreset = "1 year"
-	custom.cfg.TUI.Presets.Time.Filters = []TUITimePresetConfig{{Name: "Fortnight", MaxAge: "2w"}}
+	custom.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{
+		{Name: "Fortnight", MaxAge: "2w"},
+	}
 	h = newTUIHarness(t, custom)
 	h.Key("t").Wait("Fortnight ▾").Key("T").Wait("All Time ▾")
 }
@@ -246,7 +236,7 @@ func TestClearFilterPresets(t *testing.T) {
 				Wait(pr.Title).
 				Assert("bots:hide │ All Time ▾ │ All PRs ▾").
 				AssertNot("✓ 10 minutes")
-			st, err := loadTUIState()
+			st, err := config.LoadTUIState()
 			require.NoError(t, err)
 			require.Empty(t, st.Filters.Preset)
 			require.Empty(t, st.Filters.Time)
@@ -311,8 +301,8 @@ func TestTimePresetLabelsCompressBeforePRLabel(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := approvalTestModel("", approvalTestPR(1))
-			m.cfg = &Config{}
-			m.cfg.TUI.Presets.Time.Filters = []TUITimePresetConfig{
+			m.cfg = &config.Config{}
+			m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{
 				{Name: tc.name, MaxAge: "1h"},
 			}
 			m.cli.preset, m.cli.timePreset = "Needs your review", tc.name
@@ -341,8 +331,8 @@ func TestTimePresetLabelsCompressBeforePRLabel(t *testing.T) {
 
 func TestCustomTimePresetLabelKeepsItsName(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1))
-	m.cfg = &Config{}
-	m.cfg.TUI.Presets.Time.Filters = []TUITimePresetConfig{
+	m.cfg = &config.Config{}
+	m.cfg.TUI.Presets.Time.Filters = []config.TUITimePresetConfig{
 		{Name: "Last 10 minutes", MaxAge: "10m"},
 	}
 	m.cli.preset, m.cli.timePreset = "Needs your review", "Last 10 minutes"

@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/constant"
 )
 
 const (
@@ -182,11 +183,11 @@ func newConfirmTextField(placeholder, value string) *scrollableInput {
 
 func (d *confirmDialog) textFieldFocused() bool {
 	top, _, ok := d.form.FocusRegion()
-	return ok && top >= strings.Count(d.form.Body(), nl)-confirmTextRows-3
+	return ok && top >= strings.Count(d.form.Body(), constant.Newline)-confirmTextRows-3
 }
 
 func (d *confirmDialog) focusTextField() {
-	d.form.FocusAt(0, strings.Count(d.form.Body(), nl)-confirmTextBorders)
+	d.form.FocusAt(0, strings.Count(d.form.Body(), constant.Newline)-confirmTextBorders)
 }
 
 func (d *confirmDialog) syncTextFieldFocus() {

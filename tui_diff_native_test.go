@@ -13,17 +13,19 @@ import (
 	"getsteep.dev/steep"
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func nativeDiffModel(t *testing.T, width int, cfg TUIDiffConfig) tuiModel {
+func nativeDiffModel(t *testing.T, width int, cfg config.TUIDiffConfig) tuiModel {
 	t.Helper()
 	pr := testReviewPullRequest()
 	m := diffTestModel(pr)
-	m.cfg = &Config{TUI: TUIConfig{Diff: cfg}}
+	m.cfg = &config.Config{TUI: config.TUIConfig{Diff: cfg}}
 	var body strings.Builder
 	body.WriteString(
 		"diff --git a/sample.txt b/sample.txt\n--- a/sample.txt\n+++ b/sample.txt\n@@ -1,42 +1,42 @@\n",
@@ -34,7 +36,7 @@ func nativeDiffModel(t *testing.T, width int, cfg TUIDiffConfig) tuiModel {
 	}
 	raw := body.String()
 	m.applyWindowSize(width, 16)
-	patch := cfg.parse(raw, pr.URL)
+	patch := parseDiff(cfg, raw, pr.URL)
 	require.NotNil(t, patch)
 	m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: patch})
 	// Capture OSC 52 in Steep.
@@ -44,7 +46,7 @@ func nativeDiffModel(t *testing.T, width int, cfg TUIDiffConfig) tuiModel {
 
 func TestNativeDiffClipboardAndResize(t *testing.T) {
 	const width = 170
-	m := nativeDiffModel(t, width, TUIDiffConfig{})
+	m := nativeDiffModel(t, width, config.TUIDiffConfig{})
 	h := newTUIHarness(t, m)
 	old := h.Locate(reel.Contains("old version"))
 	fresh := h.Locate(reel.Contains("new version"))
@@ -88,7 +90,7 @@ func TestNativeDiffClipboardAndResize(t *testing.T) {
 	)
 	h.Key(" ").WaitNot("new version")
 	first := h.Locate(reel.Contains("line "))
-	before := strings.TrimSpace(strings.Split(h.View(), nl)[first.Y])
+	before := strings.TrimSpace(strings.Split(h.View(), constant.Newline)[first.Y])
 	_, label, found := strings.Cut(before, "line ")
 	require.True(t, found)
 	h.Resize(width, 16).Wait("line " + strings.TrimSpace(label))
@@ -98,26 +100,26 @@ func TestNativeDiffClipboardAndResize(t *testing.T) {
 
 func TestNativeDiffEdgeAndGapLabels(t *testing.T) {
 	for _, width := range []int{90, 170} {
-		for _, theme := range []string{themeDark, themeLight} {
+		for _, theme := range []string{config.ThemeDark, config.ThemeLight} {
 			t.Run(fmt.Sprintf("%s/%d", theme, width), func(t *testing.T) {
-				cfg := TUIDiffConfig{Theme: theme}
+				cfg := config.TUIDiffConfig{Theme: theme}
 				m := nativeDiffModel(t, width, cfg)
 				raw := "diff --git a/notes.txt b/notes.txt\n--- a/notes.txt\n+++ b/notes.txt\n@@ -2 +2 @@\n-short\n+" + strings.Repeat(
 					"x",
 					width*16,
 				) + "\n"
 				m.setDiffContent(
-					diffFetchedMsg{key: m.diffKey, diff: raw, patch: cfg.parse(raw, "")},
+					diffFetchedMsg{key: m.diffKey, diff: raw, patch: parseDiff(cfg, raw, "")},
 				)
 				h := newTUIHarness(t, m)
 				const gapLabel = "⋯ 1 unchanged line ⋯"
 				gap := h.Locate(reel.Contains(gapLabel))
 				opening := cellStyle(h, gap)
 				closing := cellStyle(h, gap.Offset(lg.Width(gapLabel)-1, 0))
-				requireScreenColor(t, opening.Bg, cfg.options().Gap.GetBackground())
+				requireScreenColor(t, opening.Bg, diffOptions(cfg).Gap.GetBackground())
 				header := h.Locate(reel.Contains("@@"))
 				require.NotEqual(t, cellStyle(h, header).Bg, opening.Bg)
-				requireScreenColor(t, opening.Fg, cfg.options().Header.GetForeground())
+				requireScreenColor(t, opening.Fg, diffOptions(cfg).Header.GetForeground())
 				require.Equal(t, opening, closing)
 				require.Zero(t, opening.Attrs&vt.AttrItalic)
 				require.NotZero(t, cellStyle(h, gap.Offset(2, 0)).Attrs&vt.AttrItalic)
@@ -154,11 +156,11 @@ func TestNativeDiffTheme(t *testing.T) {
 			previous := paletteIsLight
 			initPalette(tc.terminalLight)
 			t.Cleanup(func() { initPalette(previous) })
-			m := nativeDiffModel(t, 100, TUIDiffConfig{Theme: tc.theme})
+			m := nativeDiffModel(t, 100, config.TUIDiffConfig{Theme: tc.theme})
 			p := *m.p
-			p.terminalTheme = themeDark
+			p.terminalTheme = config.ThemeDark
 			if tc.terminalLight {
-				p.terminalTheme = themeLight
+				p.terminalTheme = config.ThemeLight
 			}
 			m.p = &p
 			m.diffView = nil
@@ -179,10 +181,12 @@ func TestNativeDiffCopiesOnlySourceLines(t *testing.T) {
 	raw := first + " begin\n-" + strings.Repeat("q", 130) + "\n+short\n \n done\n" + next
 	for _, layout := range []string{"split", "unified"} {
 		t.Run(layout, func(t *testing.T) {
-			cfg := TUIDiffConfig{Layout: layout}
+			cfg := config.TUIDiffConfig{Layout: layout}
 			m := nativeDiffModel(t, 90, cfg)
 			m.applyWindowSize(90, 24)
-			m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: cfg.parse(raw, "")})
+			m.setDiffContent(
+				diffFetchedMsg{key: m.diffKey, diff: raw, patch: parseDiff(cfg, raw, "")},
+			)
 			m.diffView.root = bloom.New(bloom.WithWidthMethod(m.reviewWidthMethod()))
 			h := newTUIHarness(t, m)
 			begin := h.Locate(reel.Nth(-1, reel.Contains("begin")))
@@ -226,7 +230,7 @@ func TestNativeDiffCopiesOnlySourceLines(t *testing.T) {
 
 func TestNativeDiffDragScrollAndScrollbarGap(t *testing.T) {
 	const width = 90
-	m := nativeDiffModel(t, width, TUIDiffConfig{})
+	m := nativeDiffModel(t, width, config.TUIDiffConfig{})
 	h := newTUIHarness(t, m)
 	track := h.Locate(reel.Contains("╵"))
 	track.Offset(-1, 0).LeftClick().Assert("new version")
@@ -254,7 +258,7 @@ func TestNativeDiffDragScrollAndScrollbarGap(t *testing.T) {
 func TestNativeDiffClipsAndPansLongLines(t *testing.T) {
 	for _, layout := range []string{"split", "unified"} {
 		t.Run(layout, func(t *testing.T) {
-			cfg := TUIDiffConfig{Layout: layout, WordWrap: new(false)}
+			cfg := config.TUIDiffConfig{Layout: layout, WordWrap: new(false)}
 			m := nativeDiffModel(t, 84, cfg)
 			const start = "diff --git a/sample.txt b/sample.txt\n--- a/sample.txt\n+++ b/sample.txt\n@@ -1,2 +1,2 @@\n"
 			raw := start + "-before " + strings.Repeat(
@@ -264,7 +268,9 @@ func TestNativeDiffClipsAndPansLongLines(t *testing.T) {
 				"b",
 				110,
 			) + " new-end\n next row\n"
-			m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: cfg.parse(raw, "")})
+			m.setDiffContent(
+				diffFetchedMsg{key: m.diffKey, diff: raw, patch: parseDiff(cfg, raw, "")},
+			)
 			m.diffView.root = bloom.New(bloom.WithWidthMethod(m.reviewWidthMethod()))
 			h := newTUIHarness(t, m)
 			first := h.Locate(reel.Contains("before "))
@@ -296,17 +302,19 @@ func TestNativeDiffClipsAndPansLongLines(t *testing.T) {
 
 func TestNativeDiffNewFileHeading(t *testing.T) {
 	const raw = "diff --git a/sample.txt b/sample.txt\nnew file mode 100755\n--- /dev/null\n+++ b/sample.txt\n@@ -0,0 +1 @@\n+example\n"
-	for _, theme := range []string{themeLight, themeDark} {
+	for _, theme := range []string{config.ThemeLight, config.ThemeDark} {
 		t.Run(theme, func(t *testing.T) {
-			cfg := TUIDiffConfig{Theme: theme}
+			cfg := config.TUIDiffConfig{Theme: theme}
 			m := nativeDiffModel(t, 90, cfg)
-			m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: cfg.parse(raw, "")})
+			m.setDiffContent(
+				diffFetchedMsg{key: m.diffKey, diff: raw, patch: parseDiff(cfg, raw, "")},
+			)
 			h := newTUIHarness(t, m)
 			name := h.Locate(reel.Contains("sample.txt"))
 			marker := h.Locate(reel.Contains("(new)"))
 			mode := h.Locate(reel.Contains("100755"))
 			stats := h.Locate(reel.Contains("+1"))
-			palette := cfg.options()
+			palette := diffOptions(cfg)
 			for _, at := range []steep.Location{name, marker, mode} {
 				requireScreenColor(t, cellStyle(h, at).Fg, palette.FileTitle.GetForeground())
 			}
@@ -322,10 +330,10 @@ func TestNativeDiffNewFileHeading(t *testing.T) {
 }
 
 func TestNativeDiffFileHeaderBackground(t *testing.T) {
-	for _, theme := range []string{themeLight, themeDark} {
+	for _, theme := range []string{config.ThemeLight, config.ThemeDark} {
 		t.Run(theme, func(t *testing.T) {
 			const width = 174
-			cfg := TUIDiffConfig{Theme: theme}
+			cfg := config.TUIDiffConfig{Theme: theme}
 			m := nativeDiffModel(t, width, cfg)
 			const first = "diff --git a/one.txt b/one.txt\n--- a/one.txt\n+++ b/one.txt\n@@ -1 +1 @@\n-old\n+new\n"
 			const second = "diff --git a/two.txt b/two.txt\n--- a/two.txt\n+++ b/two.txt\n@@ -1 +1 @@\n-left\n+right\n"
@@ -333,15 +341,15 @@ func TestNativeDiffFileHeaderBackground(t *testing.T) {
 				diffFetchedMsg{
 					key:   m.diffKey,
 					diff:  first + second,
-					patch: cfg.parse(first+second, ""),
+					patch: parseDiff(cfg, first+second, ""),
 				},
 			)
 			h := newTUIHarness(t, m)
 			file := h.Locate(reel.Contains("two.txt"))
 			screen := h.Session().Screen()
-			panel := cfg.options().Panel.GetBackground()
+			panel := diffOptions(cfg).Panel.GetBackground()
 			length := width - diffScrollbarGap - tuiScrollbarWidth
-			rule := strings.Split(h.View(), nl)[file.Y-1]
+			rule := strings.Split(h.View(), constant.Newline)[file.Y-1]
 			require.Equal(t, strings.Repeat("─", length), strings.TrimSpace(rule))
 			require.NotZero(t, cellStyle(h, file.Offset(0, -1)).Attrs&vt.AttrFaint)
 			for x := range width - diffScrollbarGap - tuiScrollbarWidth {
@@ -354,7 +362,7 @@ func TestNativeDiffFileHeaderBackground(t *testing.T) {
 func TestNativeDiffClickFileHeader(t *testing.T) {
 	for _, width := range []int{88, 174} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			cfg := TUIDiffConfig{}
+			cfg := config.TUIDiffConfig{}
 			m := nativeDiffModel(t, width, cfg)
 			var raw strings.Builder
 			for _, name := range []string{"one", "two"} {
@@ -370,7 +378,7 @@ func TestNativeDiffClickFileHeader(t *testing.T) {
 			}
 			patch := raw.String()
 			m.setDiffContent(
-				diffFetchedMsg{key: m.diffKey, diff: patch, patch: cfg.parse(patch, "")},
+				diffFetchedMsg{key: m.diffKey, diff: patch, patch: parseDiff(cfg, patch, "")},
 			)
 			h := newTUIHarness(t, m)
 			first := h.Locate(reel.Contains("one.txt"))
@@ -394,7 +402,7 @@ func TestNativeDiffClickFileHeader(t *testing.T) {
 }
 
 func TestNativeDiffFileJumpOnRelease(t *testing.T) {
-	m := nativeDiffModel(t, 100, TUIDiffConfig{})
+	m := nativeDiffModel(t, 100, config.TUIDiffConfig{})
 	v := m.diffView
 	v.resetInput()
 	v.setOffset(10)
@@ -412,13 +420,13 @@ func TestNativeDiffFileJumpOnRelease(t *testing.T) {
 func TestNativeDiffCopyUpToPinnedHeader(t *testing.T) {
 	for _, width := range []int{88, 174} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			m := nativeDiffModel(t, width, TUIDiffConfig{})
+			m := nativeDiffModel(t, width, config.TUIDiffConfig{})
 			m.diffView.setOffset(10)
 			h := newTUIHarness(t, m)
 			pinned := h.Locate(reel.Contains("sample.txt"))
 			first := h.Locate(reel.Contains("line "))
 			require.Equal(t, pinned.Y+1, first.Y)
-			lines := strings.Split(h.View(), nl)
+			lines := strings.Split(h.View(), constant.Newline)
 			label := func(y int) string {
 				s := lines[y]
 				i := strings.Index(s, "line ")
@@ -439,12 +447,12 @@ func TestNativeDiffCopyUpToPinnedHeader(t *testing.T) {
 }
 
 func TestNativeDiffPagingShowsEveryRow(t *testing.T) {
-	m := nativeDiffModel(t, 88, TUIDiffConfig{})
+	m := nativeDiffModel(t, 88, config.TUIDiffConfig{})
 	h := newTUIHarness(t, m)
 	for _, key := range []string{" ", "ctrl+b"} {
 		seen := map[string]bool{}
 		for range 7 {
-			for row := range strings.SplitSeq(h.View(), nl) {
+			for row := range strings.SplitSeq(h.View(), constant.Newline) {
 				if i := strings.Index(row, "line "); i >= 0 {
 					seen[row[i:i+len("line 00")]] = true
 				}
@@ -464,7 +472,7 @@ func TestNativeDiffPagingShowsEveryRow(t *testing.T) {
 }
 
 func TestNativeDiffCopyAfterScrollingSelection(t *testing.T) {
-	m := nativeDiffModel(t, 88, TUIDiffConfig{})
+	m := nativeDiffModel(t, 88, config.TUIDiffConfig{})
 	h := newTUIHarness(t, m)
 	first := h.Locate(reel.Contains("line 00"))
 	last := h.Locate(reel.Contains("line 02"))
@@ -480,15 +488,15 @@ func TestNativeDiffEmptyPaneBackground(t *testing.T) {
 	const width = 170
 	const patch = "diff --git a/fresh.txt b/fresh.txt\nnew file mode 100644\n--- /dev/null\n+++ b/fresh.txt\n@@ -0,0 +1 @@\n+arrival\n" +
 		"diff --git a/past.txt b/past.txt\ndeleted file mode 100644\n--- a/past.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-departure\n"
-	for _, theme := range []string{themeDark, themeLight} {
+	for _, theme := range []string{config.ThemeDark, config.ThemeLight} {
 		t.Run(theme, func(t *testing.T) {
-			cfg := TUIDiffConfig{Theme: theme}
+			cfg := config.TUIDiffConfig{Theme: theme}
 			m := nativeDiffModel(t, width, cfg)
 			m.setDiffContent(
-				diffFetchedMsg{key: m.diffKey, diff: patch, patch: cfg.parse(patch, "")},
+				diffFetchedMsg{key: m.diffKey, diff: patch, patch: parseDiff(cfg, patch, "")},
 			)
 			h := newTUIHarness(t, m)
-			rows := strings.Split(h.View(), nl)
+			rows := strings.Split(h.View(), constant.Newline)
 			require.Equal(
 				t,
 				[]string{"fresh.txt", "(new)", "+1", "-0"},
@@ -499,7 +507,7 @@ func TestNativeDiffEmptyPaneBackground(t *testing.T) {
 				[]string{"past.txt", "-1"},
 				strings.Fields(rows[h.Locate(reel.Contains("past.txt")).Y]),
 			)
-			background := cfg.options().Header.GetBackground()
+			background := diffOptions(cfg).Header.GetBackground()
 			contentWidth := width - diffScrollbarGap - tuiScrollbarWidth
 			split := contentWidth / 2
 			for _, side := range []struct {
@@ -518,7 +526,7 @@ func TestNativeDiffEmptyPaneBackground(t *testing.T) {
 
 func TestInlineSelectionSurvivesThreadRefresh(t *testing.T) {
 	for _, grapheme := range []bool{false, true} {
-		m := inlineDiffModel(t, 170, themeLight, nil)
+		m := inlineDiffModel(t, 170, config.ThemeLight, nil)
 		if grapheme {
 			m.p = m.p.withGraphemeWidth()
 			m.syncDiffView()
@@ -554,14 +562,14 @@ func TestDiffScrollbarCaps(t *testing.T) {
 	previous := activeIcons
 	useIcons(iconsNerd)
 	t.Cleanup(func() { useIcons(previous) })
-	cfg := TUIDiffConfig{Layout: "unified", WordWrap: new(false)}
+	cfg := config.TUIDiffConfig{Layout: "unified", WordWrap: new(false)}
 	m := nativeDiffModel(t, 64, cfg)
 	raw := "diff --git a/sample.txt b/sample.txt\n--- a/sample.txt\n+++ b/sample.txt\n@@ -1,36 +1,36 @@\n-old\n+new\n" +
 		strings.Repeat(
 			" "+strings.Repeat("wide ", 28)+"end\n",
 			35,
 		)
-	m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: cfg.parse(raw, "")})
+	m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: parseDiff(cfg, raw, "")})
 	h := newTUIHarness(t, m)
 	h.Wait("╻").Assert("╵").Assert("╺━")
 	top := h.Locate(reel.Contains("╻"))

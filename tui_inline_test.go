@@ -15,6 +15,7 @@ import (
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
@@ -28,7 +29,7 @@ func inlineDiffModel(
 	transport githubtest.RoundTripFunc,
 ) tuiModel {
 	t.Helper()
-	m := nativeDiffModel(t, width, TUIDiffConfig{Theme: theme})
+	m := nativeDiffModel(t, width, config.TUIDiffConfig{Theme: theme})
 	m.applyWindowSize(width, 24)
 	m.actions = testActionRunner(t, transport)
 	m.diffCache = map[github.PRKey]diffFetchedMsg{
@@ -48,7 +49,7 @@ func inlineDiffModel(
 
 func TestInlineGutterAndComposerGeometry(t *testing.T) {
 	const width = 171
-	for _, theme := range []string{themeDark, themeLight} {
+	for _, theme := range []string{config.ThemeDark, config.ThemeLight} {
 		t.Run(theme, func(t *testing.T) {
 			m := inlineDiffModel(t, width, theme, func(req *http.Request) (*http.Response, error) {
 				return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
@@ -66,7 +67,7 @@ func TestInlineGutterAndComposerGeometry(t *testing.T) {
 				code.Hover().Wait("[+]")
 				badge := h.Locate(reel.Contains("[+]"))
 				h.Assert("1[+]" + target.text)
-				want := m.diffConfig().options().Comment
+				want := diffOptions(m.diffConfig()).Comment
 				for x := range 3 {
 					style := cellStyle(h, badge.Offset(x, 0))
 					requireScreenColor(t, style.Fg, want.GetForeground())
@@ -85,7 +86,7 @@ func TestInlineGutterAndComposerGeometry(t *testing.T) {
 					requireScreenColor(
 						t,
 						screen[title.Y][x].Style.Bg,
-						m.diffConfig().options().Panel.GetBackground(),
+						diffOptions(m.diffConfig()).Panel.GetBackground(),
 					)
 				}
 				body := h.Locate(reel.Contains("Write a comment"))
@@ -111,7 +112,7 @@ func TestInlineGutterAndComposerGeometry(t *testing.T) {
 func TestInlineRangeDraftAndPost(t *testing.T) {
 	var posts atomic.Int32
 	submitted := make(chan string, 1)
-	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 170, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodGet {
 			return githubtest.JSONResponse(
 				req,
@@ -163,14 +164,19 @@ func TestInlineRangeDraftAndPost(t *testing.T) {
 
 func TestInlineKeyboardAndReply(t *testing.T) {
 	replied := make(chan string, 1)
-	m := inlineDiffModel(t, 170, themeLight, func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodPost &&
-			strings.HasSuffix(req.URL.Path, "/comments/93/replies") {
-			replied <- githubtest.ReadBody(t, req.Body)
-			return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
-		}
-		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
-	})
+	m := inlineDiffModel(
+		t,
+		170,
+		config.ThemeLight,
+		func(req *http.Request) (*http.Response, error) {
+			if req.Method == http.MethodPost &&
+				strings.HasSuffix(req.URL.Path, "/comments/93/replies") {
+				replied <- githubtest.ReadBody(t, req.Body)
+				return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
+			}
+			return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
+		},
+	)
 	at := diff.Anchor{Path: "sample.txt", Line: 2}
 	m.threadCache = map[github.PRKey]*threadCacheEntry{
 		m.diffKey: {
@@ -216,7 +222,7 @@ func TestInlineKeyboardAndReply(t *testing.T) {
 
 func TestFoldInlineThreads(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 170, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	first := diff.Anchor{Path: "sample.txt", Line: 1}
@@ -292,7 +298,7 @@ func TestFoldStackedThreadsKeepsScroll(t *testing.T) {
 			m := inlineDiffModel(
 				t,
 				120,
-				themeDark,
+				config.ThemeDark,
 				func(req *http.Request) (*http.Response, error) {
 					return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 				},
@@ -343,7 +349,7 @@ func TestFoldStackedThreadsKeepsScroll(t *testing.T) {
 }
 
 func TestRefreshPreservesThreadFolds(t *testing.T) {
-	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 100, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	key := m.diffKey
@@ -375,7 +381,7 @@ func TestRefreshPreservesThreadFolds(t *testing.T) {
 }
 
 func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
-	m := inlineDiffModel(t, 120, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 120, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	hints := func(previous, next bool) {
@@ -483,7 +489,7 @@ func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 
 func TestInlinePostKeepsScrollPosition(t *testing.T) {
 	for _, width := range []int{80, 170} {
-		m := inlineDiffModel(t, width, themeDark, nil)
+		m := inlineDiffModel(t, width, config.ThemeDark, nil)
 		m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {}}
 		m.diffView.setOffset(18)
 		a := diff.Anchor{Path: "sample.txt", Line: 24}
@@ -514,7 +520,7 @@ func TestInlinePostKeepsScrollPosition(t *testing.T) {
 }
 
 func TestInlineRefusesChangedHead(t *testing.T) {
-	m := inlineDiffModel(t, 90, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 90, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, http.MethodGet, req.Method)
 		return githubtest.JSONResponse(req, http.StatusOK, `{"head":{"sha":"revised-head"}}`), nil
 	})
@@ -537,9 +543,14 @@ func TestInlineRefusesChangedHead(t *testing.T) {
 func TestInlineDragClaimsSelectionAndShowsRail(t *testing.T) {
 	const width = 172
 	for _, old := range []bool{false, true} {
-		m := inlineDiffModel(t, width, themeDark, func(req *http.Request) (*http.Response, error) {
-			return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
-		})
+		m := inlineDiffModel(
+			t,
+			width,
+			config.ThemeDark,
+			func(req *http.Request) (*http.Response, error) {
+				return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
+			},
+		)
 		h := newTUIHarness(t, m)
 		word, railX := "new version", (width-2)/2
 		if old {
@@ -550,7 +561,7 @@ func TestInlineDragClaimsSelectionAndShowsRail(t *testing.T) {
 		code.LeftDrag(code.Offset(4, 0))
 		badge := code.Offset(-3, 0)
 		end := code.Offset(5, 1)
-		cfg := m.diffConfig().options()
+		cfg := diffOptions(m.diffConfig())
 		rail := code.Offset(railX-code.X, 0)
 		lastRail := rail.Offset(0, 1)
 		unselected := cellStyle(h, lastRail)
@@ -574,7 +585,7 @@ func TestInlineDragClaimsSelectionAndShowsRail(t *testing.T) {
 }
 
 func TestInlineSwitchDraftFromAnotherComposer(t *testing.T) {
-	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 170, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	h := newTUIHarness(t, m)
@@ -587,7 +598,7 @@ func TestInlineSwitchDraftFromAnotherComposer(t *testing.T) {
 	requireScreenColor(
 		t,
 		cellStyle(h, marker).Bg,
-		m.diffConfig().options().DraftMark.GetBackground(),
+		diffOptions(m.diffConfig()).DraftMark.GetBackground(),
 	)
 	marker.LeftClick().Wait("First draft").AssertNot("Second draft")
 	h.KeyEsc().Wait("2 drafts").Key(inlineDraftKey).Wait("First draft")
@@ -595,7 +606,7 @@ func TestInlineSwitchDraftFromAnotherComposer(t *testing.T) {
 }
 
 func TestInlineComposerResumesAfterDialog(t *testing.T) {
-	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 100, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	a := diff.Anchor{Path: "sample.txt", Line: 1}
@@ -609,7 +620,7 @@ func TestInlineComposerResumesAfterDialog(t *testing.T) {
 
 func TestInlineUnifiedMixedRange(t *testing.T) {
 	posted := make(chan string, 1)
-	m := inlineDiffModel(t, 94, themeLight, func(r *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 94, config.ThemeLight, func(r *http.Request) (*http.Response, error) {
 		if r.Method == http.MethodGet {
 			return githubtest.JSONResponse(
 				r,
@@ -637,7 +648,7 @@ func TestInlineUnifiedMixedRange(t *testing.T) {
 }
 
 func TestInlineConversationMarkdownReflows(t *testing.T) {
-	m := inlineDiffModel(t, 170, themeDark, func(r *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 170, config.ThemeDark, func(r *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(r, http.StatusNotFound, "{}"), nil
 	})
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
@@ -693,12 +704,12 @@ func TestInlineThreadPresentation(t *testing.T) {
 		"prl-plugin-people",
 		"#!/bin/sh\nprintf 'reader\\tRiver Finch\\n'\n",
 	)
-	resolver := NewAuthorResolver(&Config{Plugin: plugin})
+	resolver := NewAuthorResolver(&config.Config{Plugin: plugin})
 	for _, tc := range []struct {
 		theme string
 		width int
-		icons IconMode
-	}{{themeDark, 170, IconNerd}, {themeLight, 90, IconUnicode}} {
+		icons config.IconMode
+	}{{config.ThemeDark, 170, config.IconNerd}, {config.ThemeLight, 90, config.IconUnicode}} {
 		t.Run(tc.theme, func(t *testing.T) {
 			previous := activeIcons
 			useIcons(iconsFor(tc.icons))
@@ -764,7 +775,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 			body := h.Locate(reel.Contains("One observation"))
 			reply := h.Locate(reel.Contains("Reply"))
 			next := h.Locate(reel.Contains("· resolved"))
-			palette := m.diffConfig().options()
+			palette := diffOptions(m.diffConfig())
 			for part, fg := range map[string]color.Color{
 				"· R1 · outdated": palette.ThreadLine,
 				"· outdated":      palette.ThreadOutdated,
@@ -896,7 +907,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 			waitCellStyle(t, h, reply, func(s reel.CellStyle) bool { return s.Bg == normal.Bg })
 			h.AssertNot("Write a reply")
 			edge := reply.Offset(-1, 0)
-			if tc.icons == IconNerd {
+			if tc.icons == config.IconNerd {
 				h.Assert(iconsNerd.PillLeft + " Reply " + iconsNerd.PillRight)
 				edge = reply.Offset(-2, 0)
 			}
@@ -937,7 +948,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 }
 
 func TestInlineReplyClosesThreadOnShortTerminal(t *testing.T) {
-	m := inlineDiffModel(t, 170, themeDark, func(r *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 170, config.ThemeDark, func(r *http.Request) (*http.Response, error) {
 		return githubtest.JSONResponse(r, http.StatusNotFound, "{}"), nil
 	})
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
@@ -960,7 +971,7 @@ func TestInlineReplyClosesThreadOnShortTerminal(t *testing.T) {
 
 func TestOpenReplyAfterDeletingThreadRoot(t *testing.T) {
 	var postedTo string
-	m := inlineDiffModel(t, 100, themeDark, func(r *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 100, config.ThemeDark, func(r *http.Request) (*http.Response, error) {
 		postedTo = r.URL.Path
 		return githubtest.JSONResponse(r, http.StatusCreated, "{}"), nil
 	})
@@ -997,19 +1008,28 @@ func TestEditInlineComment(t *testing.T) {
 	var attempts atomic.Int32
 	newModel := func(t *testing.T) tuiModel {
 		t.Helper()
-		m := inlineDiffModel(t, 110, themeDark, func(req *http.Request) (*http.Response, error) {
-			require.Equal(t, http.MethodPatch, req.Method)
-			require.Equal(t, "/repos/owner/repo/pulls/comments/202", req.URL.Path)
-			require.JSONEq(t, `{"body":"Second note revised"}`, githubtest.ReadBody(t, req.Body))
-			if attempts.Add(1) == 1 {
-				return githubtest.JSONResponse(
-					req,
-					http.StatusForbidden,
-					`{"message":"permission changed"}`,
-				), nil
-			}
-			return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
-		})
+		m := inlineDiffModel(
+			t,
+			110,
+			config.ThemeDark,
+			func(req *http.Request) (*http.Response, error) {
+				require.Equal(t, http.MethodPatch, req.Method)
+				require.Equal(t, "/repos/owner/repo/pulls/comments/202", req.URL.Path)
+				require.JSONEq(
+					t,
+					`{"body":"Second note revised"}`,
+					githubtest.ReadBody(t, req.Body),
+				)
+				if attempts.Add(1) == 1 {
+					return githubtest.JSONResponse(
+						req,
+						http.StatusForbidden,
+						`{"message":"permission changed"}`,
+					), nil
+				}
+				return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
+			},
+		)
 		at := diff.Anchor{Path: "sample.txt", Line: 1}
 		m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
 			head: "revision-one", threads: []diff.Thread{{
@@ -1079,7 +1099,7 @@ func TestEditInlineComment(t *testing.T) {
 
 func TestDeleteInlineComment(t *testing.T) {
 	var attempts atomic.Int32
-	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
+	m := inlineDiffModel(t, 100, config.ThemeDark, func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, http.MethodDelete, req.Method)
 		require.Equal(t, "/repos/owner/repo/pulls/comments/102", req.URL.Path)
 		if attempts.Add(1) == 1 {
@@ -1172,7 +1192,7 @@ func TestResolveInlineThread(t *testing.T) {
 			`{"data":{"repository":{"pullRequest":{"headRefOid":"revision-one","reviewThreads":{"nodes":[`+node+`]}}}}}`,
 		), nil
 	})
-	m := inlineDiffModel(t, 100, themeDark, transport)
+	m := inlineDiffModel(t, 100, config.ThemeDark, transport)
 	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	m.actions.gql = gql

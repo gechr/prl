@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
@@ -35,7 +36,7 @@ exit 0
 	resetPluginCacheForTest(t)
 	t.Setenv("PATH", dir)
 
-	plug, err := discoverPlugin(&Config{})
+	plug, err := discoverPlugin(&config.Config{})
 	require.Nil(t, plug)
 	require.EqualError(
 		t,

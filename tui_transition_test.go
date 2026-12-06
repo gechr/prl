@@ -15,6 +15,8 @@ import (
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/primer/scrollwheel"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
@@ -24,7 +26,7 @@ func TestStartInDiff(t *testing.T) {
 	first, hidden, last := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
 	for _, interactive := range []bool{false, true} {
 		m := approvalTestModel("", first, hidden, last)
-		m.cfg = &Config{}
+		m.cfg = &config.Config{}
 		m.cli.Diff, m.cli.Interactive = true, interactive
 		m.filterHidden = github.PRKeys{github.MakePRKey(hidden): true}
 		prior := m.toasts.push("Previous result", false, false)
@@ -36,7 +38,7 @@ func TestStartInDiff(t *testing.T) {
 		require.Empty(t, m.selected)
 		want := statusDiffing + " " + first.Ref()
 		require.Equal(t, want, ansi.Strip(m.toasts.latest().text))
-		screen := strings.Split(ansi.Strip(m.View().Content), nl)
+		screen := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 		label := "│ " + want + " │"
 		x := (m.width - ansi.StringWidth(label)) / 2
 		require.Equal(t, label, ansi.Cut(screen[(m.height-1)/2], x, x+ansi.StringWidth(label)))
@@ -99,7 +101,7 @@ func TestStartInDiffUsesArgumentOrder(t *testing.T) {
 			"owner/repo#4",
 			"owner/repo#1",
 		}
-		params, err := initialTUISearchQuery(m.cli, &Config{})
+		params, err := initialTUISearchQuery(m.cli, &config.Config{})
 		require.NoError(t, err)
 		if !interactive {
 			m.params = params
@@ -127,7 +129,7 @@ func TestStartInDiffSkipsFailedFetches(t *testing.T) {
 	first, last := approvalTestPR(1), approvalTestPR(2)
 	for _, interactive := range []bool{false, true} {
 		m := approvalTestModel("", first, last)
-		m.cfg = &Config{}
+		m.cfg = &config.Config{}
 		m.cli.Diff, m.cli.Interactive = true, interactive
 		require.True(t, m.startInDiff())
 		failure := fmt.Errorf("diff unavailable")
@@ -193,19 +195,23 @@ func TestDiffSlideKeepsFrameStationary(t *testing.T) {
 	const bodyWidth = 80
 	oldLine := strings.Repeat("A", bodyWidth)
 	newLine := "short"
-	m.diff = strings.Repeat(oldLine+nl, 30)
+	m.diff = strings.Repeat(oldLine+constant.Newline, 30)
 	m.applyWindowSize(bodyWidth+2, 12)
 	dest := github.MakePRKey(second)
 	m.diffCache = map[github.PRKey]diffFetchedMsg{
-		dest: {key: dest, diff: strings.Repeat(newLine+nl, 30), fetchedAt: time.Now()},
+		dest: {
+			key:       dest,
+			diff:      strings.Repeat(newLine+constant.Newline, 30),
+			fetchedAt: time.Now(),
+		},
 	}
 
 	m, _ = pressKey(t, m, tuiKeybindNext)
 	require.True(t, m.slide.progress.Animating())
 	m.slide.progress.Play(0.5, 1)
-	mid := strings.Split(ansi.Strip(m.View().Content), nl)
+	mid := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 	m.slide = prSlide{}
-	end := strings.Split(ansi.Strip(m.View().Content), nl)
+	end := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 
 	const bodyTop = 2 // diff header and separator
 	bodyEnd := bodyTop + m.diffView.height
@@ -222,7 +228,7 @@ func TestDetailNavigationFollowsFilteredList(t *testing.T) {
 	var firstReads, lastReads atomic.Int32
 	first.Title, hidden.Title, last.Title = "Visible A", "Hidden B", "Visible C"
 	m := listTUIModel(first, hidden, last)
-	m.sortColumn, m.sortAsc = colTitle, true
+	m.sortColumn, m.sortAsc = constant.ColTitle, true
 	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/repos/owner/repo/pulls/1":
@@ -608,7 +614,7 @@ func TestFailedDiffNavigationResumesStaleRefresh(t *testing.T) {
 }
 
 func TestFileJumpDurationAndInterruption(t *testing.T) {
-	m := nativeDiffModel(t, 100, TUIDiffConfig{})
+	m := nativeDiffModel(t, 100, config.TUIDiffConfig{})
 	v := m.diffView
 	v.animations = true
 	now := time.Unix(0, 0)

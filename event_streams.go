@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/cli/v2/pkg/cmd/event/client"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 )
@@ -55,8 +56,8 @@ var (
 	pullRequestEvents = slices.Concat(prStatusEvents, []string{eventReview})
 )
 
-func (c TUIDiffConfig) eventTypes() []string {
-	if c.reviewCommentsEnabled() {
+func diffEventTypes(c config.TUIDiffConfig) []string {
+	if c.ReviewCommentsEnabled() {
 		return pullRequestEvents
 	}
 	return prStatusEvents

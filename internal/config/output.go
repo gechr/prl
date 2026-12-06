@@ -1,21 +1,21 @@
-package main
+package config
 
 import "github.com/gechr/prl/internal/constant"
 
 // OutputFormat determines how results are rendered.
 type OutputFormat int
 
-func parseOutputFormat(s string) (OutputFormat, bool) {
+func ParseOutputFormat(s string) (OutputFormat, bool) {
 	switch s {
-	case valueTable, "t":
+	case constant.ValueTable, "t":
 		return OutputTable, true
-	case valueURL, "u":
+	case constant.ValueURL, "u":
 		return OutputURL, true
-	case valueBullet, "b":
+	case constant.ValueBullet, "b":
 		return OutputBullet, true
-	case outputJSON, "j":
+	case constant.OutputJSON, "j":
 		return OutputJSON, true
-	case valueRepo, "r":
+	case constant.ValueRepo, "r":
 		return OutputRepo, true
 	default:
 		return 0, false
@@ -25,15 +25,15 @@ func parseOutputFormat(s string) (OutputFormat, bool) {
 func (f OutputFormat) String() string {
 	switch f {
 	case OutputTable:
-		return valueTable
+		return constant.ValueTable
 	case OutputURL:
-		return valueURL
+		return constant.ValueURL
 	case OutputBullet:
 		return "bullet"
 	case OutputJSON:
-		return outputJSON
+		return constant.OutputJSON
 	case OutputRepo:
-		return valueRepo
+		return constant.ValueRepo
 	default:
 		return constant.ValueUnknown
 	}

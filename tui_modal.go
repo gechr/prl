@@ -19,6 +19,8 @@ import (
 	"github.com/gechr/primer/form"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/titlebox"
+	"github.com/gechr/prl/internal/config"
+	"github.com/gechr/prl/internal/constant"
 )
 
 const (
@@ -54,7 +56,7 @@ type confirmDialog struct {
 	form           *form.Model
 	field          *scrollableInput
 	options        []filterOptionDef
-	provider       reviewProvider
+	provider       config.ReviewProvider
 	pressed        bloom.ID
 	hovered        bloom.ID
 	position       *image.Point // nil centers a newly opened dialog
@@ -121,9 +123,9 @@ func (s *tuiScreen) focusFormAt(click tea.MouseClickMsg) {
 // Wrap long prompts and selector values while retaining Primer's logical row
 // coordinates for mouse input and for keeping the editor's caret in view.
 func (d *confirmDialog) wrapForm(width int, method ansi.Method) (string, []bloom.LayerNode) {
-	body := strings.TrimSuffix(d.form.Body(), nl)
+	body := strings.TrimSuffix(d.form.Body(), constant.Newline)
 	d.formRows = append(d.formRows[:0], 0)
-	lines := strings.Split(body, nl)
+	lines := strings.Split(body, constant.Newline)
 	var chevrons []bloom.LayerNode
 	focused, _, _ := d.form.FocusRegion()
 	option := 0
@@ -144,7 +146,7 @@ func (d *confirmDialog) wrapForm(width int, method ansi.Method) (string, []bloom
 				)...)
 			option++
 		}
-		d.formRows = append(d.formRows, d.formRows[i]+1+strings.Count(lines[i], nl))
+		d.formRows = append(d.formRows, d.formRows[i]+1+strings.Count(lines[i], constant.Newline))
 	}
 	// Primer draws the frame and handles focus. The shared editor paints its interior.
 	boxTop := len(lines) - confirmTextRows - confirmTextBorders
@@ -159,7 +161,7 @@ func (d *confirmDialog) wrapForm(width int, method ansi.Method) (string, []bloom
 				Place(image.Rect(titlebox.Inset, y, titlebox.Inset+fieldWidth, y+confirmTextRows)),
 		)
 	}
-	return strings.Join(lines, nl), chevrons
+	return strings.Join(lines, constant.Newline), chevrons
 }
 
 // A selector can wrap across several rows. Measure its two glyphs in the
@@ -172,7 +174,7 @@ func reviewChevronLayers(
 ) []bloom.LayerNode {
 	left, right := reviewChevrons.Left, reviewChevrons.Right
 	var layers []bloom.LayerNode
-	rows := strings.Split(line, nl)
+	rows := strings.Split(line, constant.Newline)
 	add := func(row int, prefix, glyph, direction string) {
 		x, w := method.StringWidth(prefix), method.StringWidth(glyph)
 		node := bloom.Text(glyph).
@@ -357,7 +359,7 @@ func (m tuiModel) formFooter(width int) bloom.Child {
 // stays outside the button, and hovering one line preserves the others.
 func formFooterHint(hint form.FooterHint, label string, width int) bloom.Child {
 	var lines []bloom.Child
-	for n, line := range strings.Split(lg.Wrap(label, width, ""), nl) {
+	for n, line := range strings.Split(lg.Wrap(label, width, ""), constant.Newline) {
 		var node bloom.Child = bloom.Text(line).NoWrap()
 		if hint.Enabled {
 			id := formHintID(hint) + bloom.ID("/"+strconv.Itoa(n))

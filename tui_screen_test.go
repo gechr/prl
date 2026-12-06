@@ -12,6 +12,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
@@ -32,7 +33,7 @@ func TestFilterFieldTracksCaretAcrossResize(t *testing.T) {
 	const query = "0123456789abcdefghij"
 	m, _ = updateModel(t, m, tea.PasteMsg{Content: query})
 	line := func() string {
-		return strings.Split(ansi.Strip(m.View().Content), nl)[m.listSeparatorY()-1]
+		return strings.Split(ansi.Strip(m.View().Content), constant.Newline)[m.listSeparatorY()-1]
 	}
 	require.Equal(t, "/cdefghij ", line())
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyHome})
@@ -62,7 +63,7 @@ func TestFilterFieldKeepsWideGraphemesAndEndCaret(t *testing.T) {
 		const sun = "\u2600\ufe0f"
 		query := strings.Repeat(sun, 20) + "END"
 		m, _ = updateModel(t, m, tea.PasteMsg{Content: query})
-		lines := strings.Split(ansi.Strip(m.View().Content), nl)
+		lines := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 		require.Equal(t, "/"+strings.Repeat(sun, count)+"END ", lines[m.listSeparatorY()-1])
 		require.Equal(t, query, m.filterInput.Value())
 	}

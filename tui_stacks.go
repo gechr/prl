@@ -6,6 +6,7 @@ import (
 
 	"bloomfx.dev/bloom/on"
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
 )
@@ -272,8 +273,8 @@ func (m tuiModel) persistStackFolds() {
 	}
 	xslices.SortNatural(keys)
 	m.cfg.TUI.FoldedStacks = keys
-	if err := saveTUIState(m.cfg); err != nil {
-		warnStateSaveErr(err, "folded stacks")
+	if err := config.SaveTUIState(m.cfg); err != nil {
+		config.WarnStateSaveErr(err, "folded stacks")
 	}
 }
 
