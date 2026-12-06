@@ -33,42 +33,6 @@ func RefreshEventFields(
 	return err
 }
 
-// Apply current lifecycle fields before computing readiness, including when a
-// previously closed PR reopens. A missing node leaves the published list intact.
-func applyEventState(prs []github.PullRequest, nodes []listMergeStatusNode) error {
-	byID := make(map[string]listMergeStatusNode, len(nodes))
-	for _, node := range nodes {
-		byID[node.ID] = node
-	}
-	for i := range prs {
-		pr := &prs[i]
-		node := byID[pr.NodeID]
-		if node.State == "" || node.UpdatedAt.IsZero() {
-			return fmt.Errorf("missing event refresh data for %s", github.MakePRKey(*pr))
-		}
-		pr.State = strings.ToLower(node.State)
-		pr.IsDraft = node.IsDraft
-		pr.UpdatedAt = node.UpdatedAt
-		pr.HeadSHA = node.HeadRefOID
-		pr.BaseRefName = node.BaseRefName
-		pr.Automerge = node.AutomergeRequest != nil
-		pr.AutomergeLoaded = true
-		pr.ReviewDecision = ""
-		if node.ReviewDecision != nil {
-			pr.ReviewDecision = *node.ReviewDecision
-		}
-		pr.ReviewDecisionLoaded = true
-		if pr.State != constant.ValueOpen {
-			pr.MergeStatus = github.MergeStatusUnknown
-			pr.AwaitingChecks = false
-			pr.Behind = false
-			pr.HeadValidated = node.HeadRefOID != ""
-			pr.StatusFetchedAt = time.Now()
-		}
-	}
-	return nil
-}
-
 func RefreshWatchEvents(
 	gql *api.GraphQLClient,
 	cli *cli.CLI,
@@ -110,6 +74,42 @@ func RefreshWatchEvents(
 		prs = append(prs, pr)
 	}
 	return applyFilters(cli, prs)
+}
+
+// Apply current lifecycle fields before computing readiness, including when a
+// previously closed PR reopens. A missing node leaves the published list intact.
+func applyEventState(prs []github.PullRequest, nodes []listMergeStatusNode) error {
+	byID := make(map[string]listMergeStatusNode, len(nodes))
+	for _, node := range nodes {
+		byID[node.ID] = node
+	}
+	for i := range prs {
+		pr := &prs[i]
+		node := byID[pr.NodeID]
+		if node.State == "" || node.UpdatedAt.IsZero() {
+			return fmt.Errorf("missing event refresh data for %s", github.MakePRKey(*pr))
+		}
+		pr.State = strings.ToLower(node.State)
+		pr.IsDraft = node.IsDraft
+		pr.UpdatedAt = node.UpdatedAt
+		pr.HeadSHA = node.HeadRefOID
+		pr.BaseRefName = node.BaseRefName
+		pr.Automerge = node.AutomergeRequest != nil
+		pr.AutomergeLoaded = true
+		pr.ReviewDecision = ""
+		if node.ReviewDecision != nil {
+			pr.ReviewDecision = *node.ReviewDecision
+		}
+		pr.ReviewDecisionLoaded = true
+		if pr.State != constant.ValueOpen {
+			pr.MergeStatus = github.MergeStatusUnknown
+			pr.AwaitingChecks = false
+			pr.Behind = false
+			pr.HeadValidated = node.HeadRefOID != ""
+			pr.StatusFetchedAt = time.Now()
+		}
+	}
+	return nil
 }
 
 // The full search reconciles server-only qualifiers. Direct references skip

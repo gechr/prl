@@ -194,15 +194,6 @@ func SaveResultCacheAt(
 	return xos.AtomicWrite(path, data, ResultCacheFilePerm)
 }
 
-func loadListResultCache(
-	cli *cli.CLI,
-	params *Params,
-	maxAge time.Duration,
-) ([]github.PullRequest, bool, error) {
-	prs, checkedAt, err := LoadResultSnapshot(cli, params, maxAge)
-	return prs, !checkedAt.IsZero(), err
-}
-
 func LoadResultSnapshot(
 	cli *cli.CLI,
 	params *Params,
@@ -234,6 +225,20 @@ func LoadResultSnapshot(
 		prs[i] = pr.PullRequest()
 	}
 	return prs, cache.SavedAt, nil
+}
+
+func HashString(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
+}
+
+func loadListResultCache(
+	cli *cli.CLI,
+	params *Params,
+	maxAge time.Duration,
+) ([]github.PullRequest, bool, error) {
+	prs, checkedAt, err := LoadResultSnapshot(cli, params, maxAge)
+	return prs, !checkedAt.IsZero(), err
 }
 
 func listResultCachePath(cli *cli.CLI, params *Params) (string, string, error) {
@@ -292,9 +297,4 @@ func listResultCacheKey(cli *cli.CLI, params *Params) (string, error) {
 		return "", fmt.Errorf("marshalling list cache key: %w", err)
 	}
 	return HashString(string(data)), nil
-}
-
-func HashString(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return hex.EncodeToString(sum[:])
 }

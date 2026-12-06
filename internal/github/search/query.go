@@ -20,6 +20,28 @@ var (
 	operatorRe = regexp.MustCompile(`^([<>]=?)(.+)$`)
 )
 
+// FormatDrift returns a human-readable description of a drift filter.
+func FormatDrift(op string, threshold int64) string {
+	dur := formatDuration(threshold)
+	switch op {
+	case "<=":
+		return "updated within " + dur + " of creation"
+	case "<":
+		return "updated less than " + dur + " after creation"
+	case ">=":
+		return "updated at least " + dur + " after creation"
+	case ">":
+		return "updated more than " + dur + " after creation"
+	case "=", "==":
+		if threshold == 0 {
+			return "never updated after creation"
+		}
+		return "updated exactly " + dur + " after creation"
+	default:
+		return op + " " + dur
+	}
+}
+
 // flipOperator inverts comparison operators for relative dates.
 // "more than 2 weeks ago" (>) means the date is further in the past (<).
 func flipOperator(op string) string {
@@ -142,28 +164,6 @@ func parseDate(input string) (string, error) {
 		return op + t.Format("2006-01-02T15:04:05Z"), nil
 	}
 	return op + t.Format("2006-01-02"), nil
-}
-
-// FormatDrift returns a human-readable description of a drift filter.
-func FormatDrift(op string, threshold int64) string {
-	dur := formatDuration(threshold)
-	switch op {
-	case "<=":
-		return "updated within " + dur + " of creation"
-	case "<":
-		return "updated less than " + dur + " after creation"
-	case ">=":
-		return "updated at least " + dur + " after creation"
-	case ">":
-		return "updated more than " + dur + " after creation"
-	case "=", "==":
-		if threshold == 0 {
-			return "never updated after creation"
-		}
-		return "updated exactly " + dur + " after creation"
-	default:
-		return op + " " + dur
-	}
 }
 
 // formatDuration converts seconds into the largest fitting human-readable unit.

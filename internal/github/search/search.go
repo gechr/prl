@@ -523,6 +523,86 @@ func BuildQuery(opts *cli.CLI, cfg *config.Config) (*Params, error) {
 	}, nil
 }
 
+// ShouldShowAuthor returns true if the author column should be shown in table mode.
+func ShouldShowAuthor(cli *cli.CLI) bool {
+	if len(cli.Team.Values) > 0 {
+		return true
+	}
+	if len(cli.Author.Values) > 0 {
+		for _, v := range cli.Author.Values {
+			if strings.ToLower(v) == constant.ValueAll {
+				return true
+			}
+		}
+		if len(cli.Author.Values) > 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// ExecuteCount queries the GitHub Search Issues API and returns the total result count.
+// It fetches a single item to minimise data transfer.
+func ExecuteCount(rest *api.RESTClient, params *Params) (int, error) {
+	if len(params.PRRefs) > 0 {
+		return len(params.PRRefs), nil
+	}
+	path := fmt.Sprintf(
+		"search/issues?advanced_search=true&q=%s&per_page=1&page=1",
+		url.QueryEscape(params.Query),
+	)
+	if params.Sort != "" {
+		path += "&sort=" + params.Sort + "&order=" + params.Order
+	}
+
+	var resp searchResponse
+	if err := rest.Get(path, &resp); err != nil {
+		prs, fallbackErr := fallbackAuthorSearch(
+			rest, nil,
+			params,
+			0,
+			fmt.Errorf("search failed: %w", err),
+		)
+		return len(prs), fallbackErr
+	}
+
+	return resp.TotalCount, nil
+}
+
+// ExecuteWebSearch opens the GitHub search in the browser.
+func ExecuteWebSearch(params *Params) error {
+	if len(params.PRRefs) > 0 {
+		return desktop.OpenURL(xslices.Map(params.PRRefs, github.Ref.URL)...)
+	}
+	return desktop.OpenURL(URL(params.Query))
+}
+
+// URL returns the GitHub pull-request search page for query.
+func URL(query string) string {
+	return "https://github.com/search?q=" + url.QueryEscape(query) + "&type=pullrequests"
+}
+
+// RepoPullsURL returns a repository-local pull-request search page.
+func RepoPullsURL(repo, query string) string {
+	owner, name, ok := strings.Cut(repo, "/")
+	if !ok {
+		return URL(query)
+	}
+	return "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(name) +
+		"/pulls?q=" + url.QueryEscape(query)
+}
+
+// FilterAllValue removes "all" from a values slice (meaning "don't filter").
+func FilterAllValue(values []string) []string {
+	var result []string
+	for _, v := range values {
+		if strings.ToLower(v) != constant.ValueAll {
+			result = append(result, v)
+		}
+	}
+	return result
+}
+
 func resolveTopicReposForSearch(
 	topic string,
 	ownerVals []string,
@@ -574,24 +654,6 @@ func firstOwner(positiveOwners []string) string {
 		)
 	}
 	return positiveOwners[0]
-}
-
-// ShouldShowAuthor returns true if the author column should be shown in table mode.
-func ShouldShowAuthor(cli *cli.CLI) bool {
-	if len(cli.Team.Values) > 0 {
-		return true
-	}
-	if len(cli.Author.Values) > 0 {
-		for _, v := range cli.Author.Values {
-			if strings.ToLower(v) == constant.ValueAll {
-				return true
-			}
-		}
-		if len(cli.Author.Values) > 1 {
-			return true
-		}
-	}
-	return false
 }
 
 func toPullRequest(item searchItem) github.PullRequest {
@@ -862,66 +924,4 @@ func toPullRequestGraphQL(node graphQLSearchPRNode) github.PullRequest {
 
 		AutomergeLoaded: true,
 	}
-}
-
-// ExecuteCount queries the GitHub Search Issues API and returns the total result count.
-// It fetches a single item to minimise data transfer.
-func ExecuteCount(rest *api.RESTClient, params *Params) (int, error) {
-	if len(params.PRRefs) > 0 {
-		return len(params.PRRefs), nil
-	}
-	path := fmt.Sprintf(
-		"search/issues?advanced_search=true&q=%s&per_page=1&page=1",
-		url.QueryEscape(params.Query),
-	)
-	if params.Sort != "" {
-		path += "&sort=" + params.Sort + "&order=" + params.Order
-	}
-
-	var resp searchResponse
-	if err := rest.Get(path, &resp); err != nil {
-		prs, fallbackErr := fallbackAuthorSearch(
-			rest, nil,
-			params,
-			0,
-			fmt.Errorf("search failed: %w", err),
-		)
-		return len(prs), fallbackErr
-	}
-
-	return resp.TotalCount, nil
-}
-
-// ExecuteWebSearch opens the GitHub search in the browser.
-func ExecuteWebSearch(params *Params) error {
-	if len(params.PRRefs) > 0 {
-		return desktop.OpenURL(xslices.Map(params.PRRefs, github.Ref.URL)...)
-	}
-	return desktop.OpenURL(URL(params.Query))
-}
-
-// URL returns the GitHub pull-request search page for query.
-func URL(query string) string {
-	return "https://github.com/search?q=" + url.QueryEscape(query) + "&type=pullrequests"
-}
-
-// RepoPullsURL returns a repository-local pull-request search page.
-func RepoPullsURL(repo, query string) string {
-	owner, name, ok := strings.Cut(repo, "/")
-	if !ok {
-		return URL(query)
-	}
-	return "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(name) +
-		"/pulls?q=" + url.QueryEscape(query)
-}
-
-// FilterAllValue removes "all" from a values slice (meaning "don't filter").
-func FilterAllValue(values []string) []string {
-	var result []string
-	for _, v := range values {
-		if strings.ToLower(v) != constant.ValueAll {
-			result = append(result, v)
-		}
-	}
-	return result
 }

@@ -1,12 +1,15 @@
 package search
 
+const (
+	PRFieldsFragment = prFieldsFragment
+)
+
 // Exposed for black-box tests.
 var (
 	BuildExcludedOwnerQualifiers = buildExcludedOwnerQualifiers
 	BuildFilterQualifiers        = buildFilterQualifiers
 	BuildORQualifier             = buildORQualifier
 	BuildOwnerQualifier          = buildOwnerQualifier
-	CompactAuthorSearch          = compactAuthorSearch
 	ExecuteListSearch            = executeListSearch
 	ExecuteSearchGraphQL         = executeSearchGraphQL
 	GraphQLSearchQuery           = graphQLSearchQuery
@@ -20,15 +23,8 @@ var (
 
 type (
 	CommitStatusRollup  = commitStatusRollup
-	GraphQLPageInfo     = graphQLPageInfo
 	GraphQLSearchPRNode = graphQLSearchPRNode
 	ListCheckSuite      = listCheckSuite
 	ListCheckSuites     = listCheckSuites
 	ListResultCacheFile = listResultCacheFile
-	SearchWindow        = searchWindow
-)
-
-const (
-	CompactAuthorPage = compactAuthorPage
-	PRFieldsFragment  = prFieldsFragment
 )
