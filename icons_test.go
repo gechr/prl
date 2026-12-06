@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
 
@@ -34,7 +35,7 @@ func TestParseIconMode(t *testing.T) {
 }
 
 func TestIconModeStringUnknown(t *testing.T) {
-	require.Equal(t, valueUnknown, IconMode(-1).String())
+	require.Equal(t, constant.ValueUnknown, IconMode(-1).String())
 }
 
 func TestResolveIconMode(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 )
@@ -29,35 +30,35 @@ type listResultCacheFile struct {
 }
 
 type cachedPullRequest struct {
-	Automerge            bool       `json:"automerge"`
-	AutomergeLoaded      bool       `json:"automergeLoaded"`
-	Behind               bool       `json:"behind"`
-	Author               Author     `json:"author"`
-	CreatedAt            time.Time  `json:"createdAt"`
-	HeadSHA              string     `json:"headSha"`
-	HeadRefName          string     `json:"headRefName"`
-	BaseRefName          string     `json:"baseRefName"`
-	HeadRepoNWO          string     `json:"headRepoNWO"`
-	Stack                *PRStack   `json:"stack"`
-	StackPosition        int        `json:"stackPosition"`
-	IsDraft              bool       `json:"draft"`
-	Labels               []Label    `json:"labels"`
-	MergeStatus          int        `json:"mergeStatus"`
-	NodeID               string     `json:"nodeId"`
-	Number               int        `json:"number"`
-	Repository           Repository `json:"repository"`
-	RequestedRef         string     `json:"requestedRef,omitempty"`
-	ReviewDecision       string     `json:"reviewDecision"`
-	ReviewDecisionLoaded bool       `json:"reviewDecisionLoaded"`
-	State                string     `json:"state"`
-	Title                string     `json:"title"`
-	TitleRaw             string     `json:"titleRaw"`
-	UpdatedAt            time.Time  `json:"updatedAt"`
-	StatusFetchedAt      time.Time  `json:"statusFetchedAt"`
-	URL                  string     `json:"url"`
-	ViewerApprovalLoaded bool       `json:"viewerApprovalLoaded"`
-	ViewerApproved       bool       `json:"viewerApproved"`
-	ViewerIsAuthor       bool       `json:"viewerIsAuthor"`
+	Automerge            bool              `json:"automerge"`
+	AutomergeLoaded      bool              `json:"automergeLoaded"`
+	Behind               bool              `json:"behind"`
+	Author               github.Author     `json:"author"`
+	CreatedAt            time.Time         `json:"createdAt"`
+	HeadSHA              string            `json:"headSha"`
+	HeadRefName          string            `json:"headRefName"`
+	BaseRefName          string            `json:"baseRefName"`
+	HeadRepoNWO          string            `json:"headRepoNWO"`
+	Stack                *github.Stack     `json:"stack"`
+	StackPosition        int               `json:"stackPosition"`
+	IsDraft              bool              `json:"draft"`
+	Labels               []github.Label    `json:"labels"`
+	MergeStatus          int               `json:"mergeStatus"`
+	NodeID               string            `json:"nodeId"`
+	Number               int               `json:"number"`
+	Repository           github.Repository `json:"repository"`
+	RequestedRef         string            `json:"requestedRef,omitempty"`
+	ReviewDecision       string            `json:"reviewDecision"`
+	ReviewDecisionLoaded bool              `json:"reviewDecisionLoaded"`
+	State                string            `json:"state"`
+	Title                string            `json:"title"`
+	TitleRaw             string            `json:"titleRaw"`
+	UpdatedAt            time.Time         `json:"updatedAt"`
+	StatusFetchedAt      time.Time         `json:"statusFetchedAt"`
+	URL                  string            `json:"url"`
+	ViewerApprovalLoaded bool              `json:"viewerApprovalLoaded"`
+	ViewerApproved       bool              `json:"viewerApproved"`
+	ViewerIsAuthor       bool              `json:"viewerIsAuthor"`
 }
 
 type listResultCacheIdentity struct {
@@ -91,12 +92,12 @@ type listResultCacheLocalIdentity struct {
 	ViewerNeeds bool     `json:"viewerNeeds"`
 }
 
-func cachedPR(pr PullRequest) cachedPullRequest {
+func cachedPR(pr github.PullRequest) cachedPullRequest {
 	return cachedPullRequest{
 		Automerge:            pr.Automerge,
-		AutomergeLoaded:      pr.automergeLoaded,
+		AutomergeLoaded:      pr.AutomergeLoaded,
 		Author:               pr.Author,
-		Behind:               pr.behind,
+		Behind:               pr.Behind,
 		CreatedAt:            pr.CreatedAt,
 		HeadSHA:              pr.HeadSHA,
 		HeadRefName:          pr.HeadRefName,
@@ -105,28 +106,28 @@ func cachedPR(pr PullRequest) cachedPullRequest {
 		Stack:                pr.Stack,
 		StackPosition:        pr.StackPosition,
 		IsDraft:              pr.IsDraft,
-		Labels:               append([]Label(nil), pr.Labels...),
+		Labels:               append([]github.Label(nil), pr.Labels...),
 		MergeStatus:          int(pr.MergeStatus),
 		NodeID:               pr.NodeID,
 		Number:               pr.Number,
 		Repository:           pr.Repository,
-		RequestedRef:         pr.requestedRef,
+		RequestedRef:         pr.RequestedRef,
 		ReviewDecision:       pr.ReviewDecision,
-		ReviewDecisionLoaded: pr.reviewDecisionLoaded,
+		ReviewDecisionLoaded: pr.ReviewDecisionLoaded,
 		State:                pr.State,
 		Title:                pr.Title,
 		TitleRaw:             pr.TitleRaw,
 		UpdatedAt:            pr.UpdatedAt,
-		StatusFetchedAt:      pr.statusFetchedAt,
+		StatusFetchedAt:      pr.StatusFetchedAt,
 		URL:                  pr.URL,
-		ViewerApprovalLoaded: pr.viewerApprovalLoaded,
-		ViewerApproved:       pr.viewerApproved,
-		ViewerIsAuthor:       pr.viewerIsAuthor,
+		ViewerApprovalLoaded: pr.ViewerApprovalLoaded,
+		ViewerApproved:       pr.ViewerApproved,
+		ViewerIsAuthor:       pr.ViewerIsAuthor,
 	}
 }
 
-func (pr cachedPullRequest) pullRequest() PullRequest {
-	return PullRequest{
+func (pr cachedPullRequest) pullRequest() github.PullRequest {
+	return github.PullRequest{
 		Automerge:            pr.Automerge,
 		Author:               pr.Author,
 		CreatedAt:            pr.CreatedAt,
@@ -137,8 +138,8 @@ func (pr cachedPullRequest) pullRequest() PullRequest {
 		Stack:                pr.Stack,
 		StackPosition:        pr.StackPosition,
 		IsDraft:              pr.IsDraft,
-		Labels:               append([]Label(nil), pr.Labels...),
-		MergeStatus:          MergeStatus(pr.MergeStatus),
+		Labels:               append([]github.Label(nil), pr.Labels...),
+		MergeStatus:          github.MergeStatus(pr.MergeStatus),
 		NodeID:               pr.NodeID,
 		Number:               pr.Number,
 		Repository:           pr.Repository,
@@ -147,26 +148,26 @@ func (pr cachedPullRequest) pullRequest() PullRequest {
 		Title:                pr.Title,
 		TitleRaw:             pr.TitleRaw,
 		UpdatedAt:            pr.UpdatedAt,
-		requestedRef:         pr.RequestedRef,
-		statusFetchedAt:      pr.StatusFetchedAt,
+		RequestedRef:         pr.RequestedRef,
+		StatusFetchedAt:      pr.StatusFetchedAt,
 		URL:                  pr.URL,
-		automergeLoaded:      pr.AutomergeLoaded,
-		behind:               pr.Behind,
-		reviewDecisionLoaded: pr.ReviewDecisionLoaded,
-		viewerApprovalLoaded: pr.ViewerApprovalLoaded,
-		viewerApproved:       pr.ViewerApproved,
-		viewerIsAuthor:       pr.ViewerIsAuthor,
+		AutomergeLoaded:      pr.AutomergeLoaded,
+		Behind:               pr.Behind,
+		ReviewDecisionLoaded: pr.ReviewDecisionLoaded,
+		ViewerApprovalLoaded: pr.ViewerApprovalLoaded,
+		ViewerApproved:       pr.ViewerApproved,
+		ViewerIsAuthor:       pr.ViewerIsAuthor,
 	}
 }
 
-func saveListResultCache(cli *CLI, params *SearchParams, prs []PullRequest) error {
+func saveListResultCache(cli *CLI, params *SearchParams, prs []github.PullRequest) error {
 	return saveListResultCacheAt(cli, params, prs, time.Now())
 }
 
 func saveListResultCacheAt(
 	cli *CLI,
 	params *SearchParams,
-	prs []PullRequest,
+	prs []github.PullRequest,
 	membershipAt time.Time,
 ) error {
 	path, key, err := listResultCachePath(cli, params)
@@ -196,7 +197,7 @@ func loadListResultCache(
 	cli *CLI,
 	params *SearchParams,
 	maxAge time.Duration,
-) ([]PullRequest, bool, error) {
+) ([]github.PullRequest, bool, error) {
 	prs, checkedAt, err := loadListResultSnapshot(cli, params, maxAge)
 	return prs, !checkedAt.IsZero(), err
 }
@@ -205,7 +206,7 @@ func loadListResultSnapshot(
 	cli *CLI,
 	params *SearchParams,
 	maxAge time.Duration,
-) ([]PullRequest, time.Time, error) {
+) ([]github.PullRequest, time.Time, error) {
 	path, key, err := listResultCachePath(cli, params)
 	if err != nil {
 		return nil, time.Time{}, err
@@ -227,7 +228,7 @@ func loadListResultSnapshot(
 	if maxAge > 0 && (cache.SavedAt.IsZero() || time.Since(cache.SavedAt) > maxAge) {
 		return nil, time.Time{}, nil
 	}
-	prs := make([]PullRequest, len(cache.PRs))
+	prs := make([]github.PullRequest, len(cache.PRs))
 	for i, pr := range cache.PRs {
 		prs[i] = pr.pullRequest()
 	}
@@ -260,7 +261,7 @@ func listResultCacheKey(cli *CLI, params *SearchParams) (string, error) {
 	}
 	identity := listResultCacheIdentity{
 		Version: listResultCacheVersion,
-		Auth:    hashString(githubToken()),
+		Auth:    hashString(github.Token()),
 		Search: listResultCacheSearchIdentity{
 			// Older named snapshots lack the original reference for repository redirects.
 			Named:      len(params.PRRefs) > 0,

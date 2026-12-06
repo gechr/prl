@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,12 +23,12 @@ func TestTUIProgramStatus(t *testing.T) {
 		{name: "browsing", state: clog.ProgramStateIdle},
 		{name: "refresh", model: tuiModel{refreshing: true}, state: clog.ProgramStateWorking},
 		{name: "changed PR refresh", model: tuiModel{changedRefreshInFlight: true}, state: clog.ProgramStateWorking},
-		{name: "queued changes", model: tuiModel{changedPRs: prKeys{"example/repo#1": true}}, state: clog.ProgramStateIdle},
+		{name: "queued changes", model: tuiModel{changedPRs: github.PRKeys{"example/repo#1": true}}, state: clog.ProgramStateIdle},
 		{name: "error during changed PR refresh", model: tuiModel{toasts: failed, changedRefreshInFlight: true}, state: clog.ProgramStateError},
 		{name: "prompt during changed PR refresh", model: tuiModel{confirmAction: tuiActionInfo, changedRefreshInFlight: true}, state: clog.ProgramStateBlocked, kind: clog.ProgramStatusKindQuestion},
 		{name: "diff", model: tuiModel{diffLoading: true}, state: clog.ProgramStateWorking},
 		{name: "detail", model: tuiModel{detailLoading: true}, state: clog.ProgramStateWorking},
-		{name: "approval", model: tuiModel{pendingApprovals: map[prKey]pendingApproval{"example/repo#1": {}}}, state: clog.ProgramStateWorking},
+		{name: "approval", model: tuiModel{pendingApprovals: map[github.PRKey]pendingApproval{"example/repo#1": {}}}, state: clog.ProgramStateWorking},
 		{name: "action", model: tuiModel{actionsInFlight: 1}, state: clog.ProgramStateWorking},
 		{name: "background read", model: tuiModel{readsInFlight: 1}, state: clog.ProgramStateWorking},
 		{name: "error", model: tuiModel{toasts: failed}, state: clog.ProgramStateError},
@@ -77,13 +78,13 @@ func TestBackgroundReadStatusLifecycle(t *testing.T) {
 func TestBackgroundReadDispatchReportsWorking(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
-		start func(*tuiModel, prKey) tea.Cmd
+		start func(*tuiModel, github.PRKey) tea.Cmd
 	}{
-		{name: "diff prefetch", start: func(m *tuiModel, key prKey) tea.Cmd { return m.fetchDiffCmd(key) }},
-		{name: "PR status", start: func(m *tuiModel, key prKey) tea.Cmd { return m.statusCmd(key) }},
-		{name: "detail refresh", start: func(m *tuiModel, _ prKey) tea.Cmd { return m.refetchDetail() }},
-		{name: "head validation", start: func(m *tuiModel, _ prKey) tea.Cmd { return m.startHeadValidation(m.items) }},
-		{name: "detail checks", start: func(m *tuiModel, key prKey) tea.Cmd {
+		{name: "diff prefetch", start: func(m *tuiModel, key github.PRKey) tea.Cmd { return m.fetchDiffCmd(key) }},
+		{name: "PR status", start: func(m *tuiModel, key github.PRKey) tea.Cmd { return m.statusCmd(key) }},
+		{name: "detail refresh", start: func(m *tuiModel, _ github.PRKey) tea.Cmd { return m.refetchDetail() }},
+		{name: "head validation", start: func(m *tuiModel, _ github.PRKey) tea.Cmd { return m.startHeadValidation(m.items) }},
+		{name: "detail checks", start: func(m *tuiModel, key github.PRKey) tea.Cmd {
 			var cmd tea.Cmd
 			*m, cmd = updateModel(t, *m, detailRefreshTickMsg{key: key})
 			return cmd
@@ -95,7 +96,7 @@ func TestBackgroundReadDispatchReportsWorking(t *testing.T) {
 			m.actions = NewActionRunner(nil, &api.GraphQLClient{})
 			m.gql = m.actions.gql
 			m.view = tuiViewDetail
-			m.detailKey = makePRKey(pr)
+			m.detailKey = github.MakePRKey(pr)
 			require.NotNil(t, tt.start(&m, m.detailKey))
 			state, _ := m.programStatus()
 			require.Equal(t, clog.ProgramStateWorking, state)

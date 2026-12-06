@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,7 +46,7 @@ func TestSaveTUIStateMirrorsConfigSubtree(t *testing.T) {
 		AutoRefresh: TUIAutoRefreshConfig{Enabled: true},
 		Sort:        TUISortConfig{Key: "updated", Order: "desc"},
 		Filters: TUIFiltersConfig{
-			State:    valueOpen,
+			State:    constant.ValueOpen,
 			Bots:     new(false),
 			Archived: new(false),
 			Draft:    nil, // no draft filter -> null
@@ -121,7 +122,7 @@ func TestSaveLoadTUIStateRoundTrip(t *testing.T) {
 		AutoRefresh: TUIAutoRefreshConfig{Enabled: false},
 		Sort:        TUISortConfig{Key: "repo", Order: valueAsc},
 		Filters: TUIFiltersConfig{
-			State:    valueMerged,
+			State:    constant.ValueMerged,
 			Bots:     new(true),
 			Archived: nil,
 			CI:       "success",
@@ -136,7 +137,7 @@ func TestSaveLoadTUIStateRoundTrip(t *testing.T) {
 	require.False(t, st.Refresh.Enabled)
 	require.Equal(t, "repo", st.Sort.Key)
 	require.Equal(t, valueAsc, st.Sort.Order)
-	require.Equal(t, valueMerged, st.Filters.State)
+	require.Equal(t, constant.ValueMerged, st.Filters.State)
 	require.NotNil(t, st.Filters.Bots)
 	require.True(t, *st.Filters.Bots)
 	require.Nil(t, st.Filters.Archived)
@@ -150,7 +151,7 @@ func TestApplyTUIStateOverridesConfig(t *testing.T) {
 		AutoRefresh: TUIAutoRefreshConfig{Enabled: true},
 		Sort:        TUISortConfig{Key: "title", Order: valueAsc},
 		Filters: TUIFiltersConfig{
-			State:    valueMerged,
+			State:    constant.ValueMerged,
 			Draft:    new(true),
 			Bots:     new(false),
 			Archived: new(true),

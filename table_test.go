@@ -11,6 +11,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/x/ansi"
 	"github.com/gechr/x/terminal/emulator"
 	"github.com/stretchr/testify/require"
@@ -68,16 +70,16 @@ func TestMain(m *testing.M) {
 }
 
 // testPRs returns 3 PRs ordered oldest to newest by CreatedAt.
-func testPRs() []PullRequest {
+func testPRs() []github.PullRequest {
 	now := time.Now().UTC()
-	return []PullRequest{
+	return []github.PullRequest{
 		{
 			Number:     1,
 			Title:      "oldest PR",
 			URL:        "https://github.com/owner/alpha/pull/1",
 			State:      "open",
-			Repository: Repository{Name: "alpha", NameWithOwner: "owner/alpha"},
-			Author:     Author{Login: "alice"},
+			Repository: github.Repository{Name: "alpha", NameWithOwner: "owner/alpha"},
+			Author:     github.Author{Login: "alice"},
 			CreatedAt:  now.Add(-3 * time.Hour),
 			UpdatedAt:  now.Add(-1 * time.Hour),
 		},
@@ -86,8 +88,8 @@ func testPRs() []PullRequest {
 			Title:      "middle PR",
 			URL:        "https://github.com/owner/bravo/pull/2",
 			State:      "merged",
-			Repository: Repository{Name: "bravo", NameWithOwner: "owner/bravo"},
-			Author:     Author{Login: "bob"},
+			Repository: github.Repository{Name: "bravo", NameWithOwner: "owner/bravo"},
+			Author:     github.Author{Login: "bob"},
 			CreatedAt:  now.Add(-2 * time.Hour),
 			UpdatedAt:  now.Add(-2 * time.Hour),
 		},
@@ -96,8 +98,8 @@ func testPRs() []PullRequest {
 			Title:      "newest PR",
 			URL:        "https://github.com/owner/charlie/pull/3",
 			State:      "closed",
-			Repository: Repository{Name: "charlie", NameWithOwner: "owner/charlie"},
-			Author:     Author{Login: "carol"},
+			Repository: github.Repository{Name: "charlie", NameWithOwner: "owner/charlie"},
+			Author:     github.Author{Login: "carol"},
 			CreatedAt:  now.Add(-1 * time.Hour),
 			UpdatedAt:  now.Add(-3 * time.Hour),
 		},
@@ -110,7 +112,7 @@ func testModels(ownerFilter string) []PRRowModel {
 }
 
 // testModelsFrom builds PRRowModels from the given PRs with the given ownerFilter.
-func testModelsFrom(prs []PullRequest, ownerFilter string) []PRRowModel {
+func testModelsFrom(prs []github.PullRequest, ownerFilter string) []PRRowModel {
 	return buildPRRowModels(prs, ownerFilter, nil)
 }
 
@@ -239,15 +241,15 @@ func TestRender_Index_Reverse(t *testing.T) {
 func TestRender_IndexLeftPadding(t *testing.T) {
 	// With 10+ items, single-digit indices should be left-padded with spaces.
 	now := time.Now().UTC()
-	prs := make([]PullRequest, 12)
+	prs := make([]github.PullRequest, 12)
 	for i := range prs {
-		prs[i] = PullRequest{
+		prs[i] = github.PullRequest{
 			Number:     i + 1,
 			Title:      "title",
 			URL:        "https://github.com/owner/repo/pull/1",
 			State:      "open",
-			Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-			Author:     Author{Login: "user"},
+			Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+			Author:     github.Author{Login: "user"},
 			CreatedAt:  now.Add(-time.Duration(12-i) * time.Hour),
 			UpdatedAt:  now,
 		}
@@ -292,7 +294,7 @@ func TestNormalizeTUIDisplayTextPreservesEmojiPresentation(t *testing.T) {
 func TestTitleColumnPreservesEmojiVariationSelectorInTTY(t *testing.T) {
 	pr := testPRs()[0]
 	pr.Title = "⬆️ Bump tar from 7.5.7 to 7.5.11"
-	row := testModelsFrom([]PullRequest{pr}, "owner")[0]
+	row := testModelsFrom([]github.PullRequest{pr}, "owner")[0]
 	ctx := table.NewRenderContext(testPRL, ansi.New(ansi.WithTerminal(true)))
 
 	cell := testPRL.allColumnDefs(tableLayout{})[colTitle].Render(row, ctx)
@@ -304,7 +306,7 @@ func TestTitleColumnPreservesEmojiVariationSelectorInTTY(t *testing.T) {
 func TestTitleColumnKeepsSingleSpaceUnderGraphemeWidth(t *testing.T) {
 	pr := testPRs()[0]
 	pr.Title = "⬆️ Bump tar from 7.5.7 to 7.5.11"
-	row := testModelsFrom([]PullRequest{pr}, "owner")[0]
+	row := testModelsFrom([]github.PullRequest{pr}, "owner")[0]
 	ctx := table.NewRenderContext(testPRL, ansi.New(ansi.WithTerminal(true)))
 	graphemePRL := testPRL.withGraphemeWidth()
 
@@ -436,7 +438,7 @@ func TestRender_RefIncludesOwner_WhenNoOwnerFilter(t *testing.T) {
 }
 
 func TestRender_RefIncludesOwner_WhenOwnerFilterAll(t *testing.T) {
-	models := testModelsFrom(testPRs()[:1], valueAll)
+	models := testModelsFrom(testPRs()[:1], constant.ValueAll)
 	defs := testPRL.allColumnDefs(tableLayout{})
 	r := newTestRenderer([]Column{defs["ref"]})
 	rt := r.Render(models)
@@ -517,25 +519,25 @@ func TestRender_AuthorColumnPreservesColorAcrossRenderers(t *testing.T) {
 	p := New()
 	cli := &CLI{Columns: CSVFlag{Values: []string{"author"}}}
 
-	firstModels := testModelsFrom([]PullRequest{{
+	firstModels := testModelsFrom([]github.PullRequest{{
 		Number:     1,
 		Title:      "first",
 		URL:        "https://github.com/owner/repo/pull/1",
 		State:      "open",
-		Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		Author:     Author{Login: "alice"},
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		Author:     github.Author{Login: "alice"},
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}}, "")
 	first := p.newTableRenderer(cli, true, 0, table.WithReverse(false)).Render(firstModels)
 
-	secondModels := testModelsFrom([]PullRequest{{
+	secondModels := testModelsFrom([]github.PullRequest{{
 		Number:     2,
 		Title:      "second",
 		URL:        "https://github.com/owner/repo/pull/2",
 		State:      "open",
-		Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		Author:     Author{Login: "bob"},
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		Author:     github.Author{Login: "bob"},
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}, {
@@ -543,8 +545,8 @@ func TestRender_AuthorColumnPreservesColorAcrossRenderers(t *testing.T) {
 		Title:      "third",
 		URL:        "https://github.com/owner/repo/pull/3",
 		State:      "open",
-		Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		Author:     Author{Login: "alice"},
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		Author:     github.Author{Login: "alice"},
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}}, "")
@@ -557,14 +559,14 @@ func TestRender_AuthorColumnPreservesColorAcrossRenderers(t *testing.T) {
 }
 
 func TestRender_LabelsColumn(t *testing.T) {
-	prs := []PullRequest{{
+	prs := []github.PullRequest{{
 		Number:     1,
 		Title:      "test",
 		URL:        "https://github.com/owner/repo/pull/1",
 		State:      "open",
-		Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		Author:     Author{Login: "user"},
-		Labels:     []Label{{Name: "bug"}, {Name: "urgent"}},
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		Author:     github.Author{Login: "user"},
+		Labels:     []github.Label{{Name: "bug"}, {Name: "urgent"}},
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}}
@@ -586,126 +588,130 @@ func TestRender_StateColumn(t *testing.T) {
 }
 
 func TestRender_ReviewColumn(t *testing.T) {
-	prs := []PullRequest{{
+	prs := []github.PullRequest{{
 		Number:               1,
 		Title:                "test",
 		URL:                  "https://github.com/owner/repo/pull/1",
 		State:                "open",
-		Repository:           Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		Author:               Author{Login: "user"},
+		Repository:           github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		Author:               github.Author{Login: "user"},
 		CreatedAt:            time.Now().UTC(),
 		UpdatedAt:            time.Now().UTC(),
-		ReviewDecision:       valueReviewChanges,
-		reviewDecisionLoaded: true,
+		ReviewDecision:       constant.ReviewChanges,
+		ReviewDecisionLoaded: true,
 	}}
 	models := testModelsFrom(prs, "")
 	defs := testPRL.allColumnDefs(tableLayout{})
 	r := newTestRenderer([]Column{defs[colReview]})
 	rt := r.Render(models)
 
-	require.Equal(t, valueReviewFilterChanges, rt.Rows[0].Cells[0].Text)
+	require.Equal(t, constant.ReviewFilterChanges, rt.Rows[0].Cells[0].Text)
 }
 
 func TestDeriveReviewStatus(t *testing.T) {
 	tests := []struct {
 		name     string
-		pr       PullRequest
+		pr       github.PullRequest
 		expected string
 	}{
 		{
 			name: "approved",
-			pr: PullRequest{
-				State:                valueOpen,
-				ReviewDecision:       valueReviewApproved,
-				reviewDecisionLoaded: true,
+			pr: github.PullRequest{
+				State:                constant.ValueOpen,
+				ReviewDecision:       constant.ReviewApproved,
+				ReviewDecisionLoaded: true,
 			},
-			expected: valueReviewFilterApproved,
+			expected: constant.ReviewFilterApproved,
 		},
 		{
 			name: "changes requested",
-			pr: PullRequest{
-				State:                valueOpen,
-				ReviewDecision:       valueReviewChanges,
-				reviewDecisionLoaded: true,
+			pr: github.PullRequest{
+				State:                constant.ValueOpen,
+				ReviewDecision:       constant.ReviewChanges,
+				ReviewDecisionLoaded: true,
 			},
-			expected: valueReviewFilterChanges,
+			expected: constant.ReviewFilterChanges,
 		},
 		{
 			name: "review required",
-			pr: PullRequest{
-				State:                valueOpen,
-				ReviewDecision:       valueReviewRequired,
-				reviewDecisionLoaded: true,
+			pr: github.PullRequest{
+				State:                constant.ValueOpen,
+				ReviewDecision:       constant.ReviewRequired,
+				ReviewDecisionLoaded: true,
 			},
-			expected: valueReviewFilterRequired,
+			expected: constant.ReviewFilterRequired,
 		},
 		{
 			name: "dismissed",
-			pr: PullRequest{
-				State:                valueOpen,
-				ReviewDecision:       valueReviewDismissed,
-				reviewDecisionLoaded: true,
+			pr: github.PullRequest{
+				State:                constant.ValueOpen,
+				ReviewDecision:       constant.ReviewDismissed,
+				ReviewDecisionLoaded: true,
 			},
 			expected: "dismissed",
 		},
 		{
 			name:     "no reviewers requested",
-			pr:       PullRequest{State: valueOpen, reviewDecisionLoaded: true},
-			expected: valueReviewFilterNone,
+			pr:       github.PullRequest{State: constant.ValueOpen, ReviewDecisionLoaded: true},
+			expected: constant.ReviewFilterNone,
 		},
 		{
 			name:     "not hydrated",
-			pr:       PullRequest{State: valueOpen},
-			expected: valueUnknown,
+			pr:       github.PullRequest{State: constant.ValueOpen},
+			expected: constant.ValueUnknown,
 		},
 		{
 			name:     "merged PR has no review decision",
-			pr:       PullRequest{State: valueMerged, reviewDecisionLoaded: true},
+			pr:       github.PullRequest{State: constant.ValueMerged, ReviewDecisionLoaded: true},
 			expected: "",
 		},
 		{
 			name:     "closed PR has no review decision",
-			pr:       PullRequest{State: valueClosed},
+			pr:       github.PullRequest{State: constant.ValueClosed},
 			expected: "",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			require.Equal(t, tt.expected, deriveReviewStatus(tt.pr))
+			require.Equal(t, tt.expected, github.ReviewStatus(tt.pr))
 		})
 	}
 }
 
 func TestDeriveMergeReason_ChangesRequested(t *testing.T) {
-	blocked := PullRequest{
-		State:                valueOpen,
-		MergeStatus:          MergeStatusBlocked,
-		ReviewDecision:       valueReviewChanges,
-		reviewDecisionLoaded: true,
+	blocked := github.PullRequest{
+		State:                constant.ValueOpen,
+		MergeStatus:          github.MergeStatusBlocked,
+		ReviewDecision:       constant.ReviewChanges,
+		ReviewDecisionLoaded: true,
 	}
-	require.Equal(t, valueReviewFilterChanges, deriveMergeReason(blocked))
+	require.Equal(t, constant.ReviewFilterChanges, github.MergeReason(blocked))
 
-	awaiting := PullRequest{
-		State:                valueOpen,
-		MergeStatus:          MergeStatusBlocked,
-		ReviewDecision:       valueReviewRequired,
-		reviewDecisionLoaded: true,
+	awaiting := github.PullRequest{
+		State:                constant.ValueOpen,
+		MergeStatus:          github.MergeStatusBlocked,
+		ReviewDecision:       constant.ReviewRequired,
+		ReviewDecisionLoaded: true,
 	}
-	require.Equal(t, valueNeedsReview, deriveMergeReason(awaiting))
+	require.Equal(t, constant.ValueNeedsReview, github.MergeReason(awaiting))
 }
 
 func TestRenderMergeStatus_Draft(t *testing.T) {
-	for _, ms := range []MergeStatus{MergeStatusReady, MergeStatusBlocked} {
-		draft := PullRequest{State: valueOpen, MergeStatus: ms, IsDraft: true}
+	for _, ms := range []github.MergeStatus{github.MergeStatusReady, github.MergeStatusBlocked} {
+		draft := github.PullRequest{State: constant.ValueOpen, MergeStatus: ms, IsDraft: true}
 		require.Equal(t, valueDraft, testPRL.renderMergeStatus(draft))
 	}
 
-	ready := PullRequest{State: valueOpen, MergeStatus: MergeStatusReady, IsDraft: true}
-	require.Equal(t, valueReadyToMerge, deriveMergeReason(ready))
+	ready := github.PullRequest{
+		State:       constant.ValueOpen,
+		MergeStatus: github.MergeStatusReady,
+		IsDraft:     true,
+	}
+	require.Equal(t, constant.ValueReadyToMerge, github.MergeReason(ready))
 
-	nonDraft := PullRequest{State: valueOpen, MergeStatus: MergeStatusReady}
-	require.Equal(t, valueReady, testPRL.renderMergeStatus(nonDraft))
+	nonDraft := github.PullRequest{State: constant.ValueOpen, MergeStatus: github.MergeStatusReady}
+	require.Equal(t, constant.ValueReady, testPRL.renderMergeStatus(nonDraft))
 }
 
 func TestRender_URLColumn(t *testing.T) {
@@ -719,13 +725,13 @@ func TestRender_URLColumn(t *testing.T) {
 
 func TestRender_TitleTruncation(t *testing.T) {
 	longTitle := strings.Repeat("x", maxTitleLen+20)
-	prs := []PullRequest{{
+	prs := []github.PullRequest{{
 		Number:     1,
 		Title:      longTitle,
 		URL:        "https://github.com/owner/repo/pull/1",
 		State:      "open",
-		Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		Author:     Author{Login: "user"},
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		Author:     github.Author{Login: "user"},
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}}
@@ -946,10 +952,14 @@ func TestResolveColumns_ConfigDefaultBeatsAuthorInjection(t *testing.T) {
 }
 
 func TestCompactTimestampsKeepBothDatesAtExactFit(t *testing.T) {
-	cols := []string{valueUpdated, colRef, valueCreated}
+	cols := []string{constant.ValueUpdated, colRef, constant.ValueCreated}
 	const width = 7 + columnGap + 20 + columnGap + 7 // two compact dates around the PR ref
 	require.Empty(t, computeLayout(width, cols).hidden)
-	require.Equal(t, map[string]bool{valueCreated: true}, computeLayout(width-1, cols).hidden)
+	require.Equal(
+		t,
+		map[string]bool{constant.ValueCreated: true},
+		computeLayout(width-1, cols).hidden,
+	)
 }
 
 func testCLI() *CLI {
@@ -957,9 +967,9 @@ func testCLI() *CLI {
 	cli.Normalize(&Config{
 		Default: Defaults{
 			Limit:  defaultLimit,
-			State:  valueOpen,
+			State:  constant.ValueOpen,
 			Output: valueTable,
-			Sort:   valueName,
+			Sort:   constant.ValueName,
 			Match:  "title",
 		},
 	})
@@ -1001,13 +1011,13 @@ func TestRender_WideTerminal_LongTime(t *testing.T) {
 func TestRender_FlexTruncation(t *testing.T) {
 	// The flex column (title) should be truncated to fit within terminal width.
 	longTitle := strings.Repeat("x", maxTitleLen)
-	prs := []PullRequest{{
+	prs := []github.PullRequest{{
 		Number:     1,
 		Title:      longTitle,
 		URL:        "https://github.com/owner/repo/pull/1",
 		State:      "open",
-		Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		Author:     Author{Login: "user"},
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		Author:     github.Author{Login: "user"},
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}}
@@ -1027,13 +1037,13 @@ func TestRender_FlexTruncation(t *testing.T) {
 func TestRender_FlexNoTruncationWhenWide(t *testing.T) {
 	// On a wide terminal, title should not be truncated beyond maxTitleLen.
 	longTitle := strings.Repeat("x", maxTitleLen+20)
-	prs := []PullRequest{{
+	prs := []github.PullRequest{{
 		Number:     1,
 		Title:      longTitle,
 		URL:        "https://github.com/owner/repo/pull/1",
 		State:      "open",
-		Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		Author:     Author{Login: "user"},
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		Author:     github.Author{Login: "user"},
 		CreatedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}}
@@ -1065,7 +1075,7 @@ func TestComputeLayout_HidesCreatedBeforeUpdated(t *testing.T) {
 	var foundWidth int
 	for w := 80; w > 30; w-- {
 		layout := computeLayout(w, cols)
-		if layout.hidden[valueCreated] && !layout.hidden[valueUpdated] {
+		if layout.hidden[constant.ValueCreated] && !layout.hidden[constant.ValueUpdated] {
 			foundWidth = w
 			break
 		}
@@ -1080,7 +1090,7 @@ func TestComputeLayout_HidesUpdatedBeforeTitle(t *testing.T) {
 	var foundWidth int
 	for w := 80; w > 20; w-- {
 		layout := computeLayout(w, cols)
-		if layout.hidden[valueUpdated] && !layout.hidden[colTitle] {
+		if layout.hidden[constant.ValueUpdated] && !layout.hidden[colTitle] {
 			foundWidth = w
 			break
 		}
@@ -1106,10 +1116,10 @@ func TestComputeLayout_HideOrder(t *testing.T) {
 
 	for w := 200; w > 10; w-- {
 		layout := computeLayout(w, cols)
-		if layout.hidden[valueCreated] && createdHiddenAt == 0 {
+		if layout.hidden[constant.ValueCreated] && createdHiddenAt == 0 {
 			createdHiddenAt = w
 		}
-		if layout.hidden[valueUpdated] && updatedHiddenAt == 0 {
+		if layout.hidden[constant.ValueUpdated] && updatedHiddenAt == 0 {
 			updatedHiddenAt = w
 		}
 		if layout.hidden[colTitle] && titleHiddenAt == 0 {
@@ -1143,9 +1153,9 @@ func TestRender_VeryNarrow_HidesColumns(t *testing.T) {
 	cli.Normalize(&Config{
 		Default: Defaults{
 			Limit:  defaultLimit,
-			State:  valueOpen,
+			State:  constant.ValueOpen,
 			Output: valueTable,
-			Sort:   valueName,
+			Sort:   constant.ValueName,
 			Match:  "title",
 		},
 	})
@@ -1247,14 +1257,14 @@ func TestSortRows_UnknownColumn(t *testing.T) {
 func TestSortRows_Stable(t *testing.T) {
 	// Create PRs with same repo name to test stability.
 	now := time.Now().UTC()
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{
 			Number:     1,
 			Title:      "first",
 			URL:        "u",
 			State:      "open",
-			Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-			Author:     Author{Login: "a"},
+			Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+			Author:     github.Author{Login: "a"},
 			CreatedAt:  now.Add(-3 * time.Hour),
 			UpdatedAt:  now,
 		},
@@ -1263,8 +1273,8 @@ func TestSortRows_Stable(t *testing.T) {
 			Title:      "second",
 			URL:        "u",
 			State:      "open",
-			Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-			Author:     Author{Login: "b"},
+			Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+			Author:     github.Author{Login: "b"},
 			CreatedAt:  now.Add(-2 * time.Hour),
 			UpdatedAt:  now,
 		},
@@ -1273,8 +1283,8 @@ func TestSortRows_Stable(t *testing.T) {
 			Title:      "third",
 			URL:        "u",
 			State:      "open",
-			Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
-			Author:     Author{Login: "c"},
+			Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+			Author:     github.Author{Login: "c"},
 			CreatedAt:  now.Add(-1 * time.Hour),
 			UpdatedAt:  now,
 		},

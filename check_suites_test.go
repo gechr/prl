@@ -7,6 +7,9 @@ import (
 	"testing"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,71 +24,74 @@ func TestPaginatedCheckSuites(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		lastSuite string
-		want      MergeStatus
+		want      github.MergeStatus
 	}{
-		{"startup failure", `{"conclusion":"STARTUP_FAILURE","checkRuns":{"totalCount":0}}`, MergeStatusCIError},
-		{"all green", pass, MergeStatusReady},
-		{"unreadable suite", "null", MergeStatusReady},
+		{"startup failure", `{"conclusion":"STARTUP_FAILURE","checkRuns":{"totalCount":0}}`, github.MergeStatusCIError},
+		{"all green", pass, github.MergeStatusReady},
+		{"unreadable suite", "null", github.MergeStatusReady},
 	} {
 		for _, view := range []string{"list", "events", "detail"} {
 			t.Run(tc.name+"/"+view, func(t *testing.T) {
 				calls := 0
 				gql, err := api.NewGraphQLClient(api.ClientOptions{
-					Host: githubHost, AuthToken: t.Name(),
-					Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-						calls++
-						body := decodeGraphQLBody(t, readBody(t, req.Body))
-						switch calls {
-						case 1:
-							if view == "detail" {
-								return jsonResponse(
+					Host:      github.Host,
+					AuthToken: t.Name(),
+					Transport: githubtest.RoundTripFunc(
+						func(req *http.Request) (*http.Response, error) {
+							calls++
+							body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+							switch calls {
+							case 1:
+								if view == "detail" {
+									return githubtest.JSONResponse(
+										req,
+										http.StatusOK,
+										`{"data":{"node":`+firstPage+`}}`,
+									), nil
+								}
+								return githubtest.JSONResponse(
 									req,
 									http.StatusOK,
-									`{"data":{"node":`+firstPage+`}}`,
+									`{"data":{"mergeNodes":[`+firstPage+`]}}`,
 								), nil
+							case 2:
+								// The PR may already point at a new head. The cursor belongs
+								// to the immutable commit returned by the first response.
+								require.Equal(
+									t,
+									map[string]any{"id0": "first-commit", "after0": "page-one"},
+									body.Variables,
+								)
+								require.Equal(
+									t,
+									"query CheckSuitePages($id0:ID!,$after0:String!){c0:node(id:$id0){... on Commit{checkSuites(first:100,after:$after0){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}}",
+									body.Query,
+								)
+								resp := `{"data":{"c0":{"checkSuites":{"totalCount":51,"nodes":[` + tc.lastSuite + `]}}}`
+								if tc.lastSuite == "null" {
+									resp += `,"errors":[{"type":"FORBIDDEN","path":["c0","checkSuites","nodes",0]}]`
+								}
+								return githubtest.JSONResponse(req, http.StatusOK, resp+"}"), nil
+							default:
+								return nil, errUnexpectedGraphQLCall
 							}
-							return jsonResponse(
-								req,
-								http.StatusOK,
-								`{"data":{"mergeNodes":[`+firstPage+`]}}`,
-							), nil
-						case 2:
-							// The PR may already point at a new head. The cursor belongs
-							// to the immutable commit returned by the first response.
-							require.Equal(
-								t,
-								map[string]any{"id0": "first-commit", "after0": "page-one"},
-								body.Variables,
-							)
-							require.Equal(
-								t,
-								"query CheckSuitePages($id0:ID!,$after0:String!){c0:node(id:$id0){... on Commit{checkSuites(first:100,after:$after0){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}}",
-								body.Query,
-							)
-							resp := `{"data":{"c0":{"checkSuites":{"totalCount":51,"nodes":[` + tc.lastSuite + `]}}}`
-							if tc.lastSuite == "null" {
-								resp += `,"errors":[{"type":"FORBIDDEN","path":["c0","checkSuites","nodes",0]}]`
-							}
-							return jsonResponse(req, http.StatusOK, resp+"}"), nil
-						default:
-							return nil, errUnexpectedGraphQLCall
-						}
-					}),
+						},
+					),
 				})
 				require.NoError(t, err)
-				var status MergeStatus
+				var status github.MergeStatus
 				if view == "detail" {
 					detail, detailErr := (&ActionRunner{gql: gql}).fetchPRDetailFirstPage("request")
 					require.NoError(t, detailErr)
 					status = detail.MergeStatus
 				} else {
-					prs := []PullRequest{{NodeID: "request", State: valueOpen}}
+					prs := []github.PullRequest{{NodeID: "request", State: constant.ValueOpen}}
 					req := listMetadataRequest{mergeStatus: true}
 					if view == "events" {
 						err = refreshEventFields(
 							gql,
 							prs,
-							prEvents{makePRKey(prs[0]): eventStatus},
+							prEvents{github.MakePRKey(prs[0]): eventStatus},
 							req,
 						)
 					} else {
@@ -117,14 +123,14 @@ func TestCheckSuitePagesBatchDifferentCursors(t *testing.T) {
 	failed.CheckSuites.Nodes[0] = testCheckSuite(new(valueCIFailure), 1)
 	calls := 0
 	gql, err := api.NewGraphQLClient(api.ClientOptions{
-		Host: githubHost, AuthToken: t.Name(),
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		Host: github.Host, AuthToken: t.Name(),
+		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			calls++
-			body := decodeGraphQLBody(t, readBody(t, req.Body))
+			body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			require.Equal(t, map[string]any{
 				"id0": "one", "after0": "one-cursor", "id1": "two", "after1": "two-cursor",
 			}, body.Variables)
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"c0":{"checkSuites":null},"c1":{"checkSuites":{"totalCount":2,"nodes":[{"conclusion":"SUCCESS","checkRuns":{"totalCount":1}}]}}},"errors":[{"type":"FORBIDDEN","path":["c0","checkSuites"]}]}`,

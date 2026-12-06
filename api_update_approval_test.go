@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -36,7 +38,7 @@ func TestApproveUpdatePinsBranchRequest(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pr := approvalTestPR(1)
-			pr.HeadSHA, pr.viewerApproved = tc.selected, tc.already
+			pr.HeadSHA, pr.ViewerApproved = tc.selected, tc.already
 			var writes []write
 			live := "selected"
 			const path = "/repos/owner/repo/pulls/1"
@@ -45,7 +47,7 @@ func TestApproveUpdatePinsBranchRequest(t *testing.T) {
 					if tc.updateOnly {
 						return nil, errors.New("unexpected standalone head lookup")
 					}
-					return jsonResponse(
+					return githubtest.JSONResponse(
 						req,
 						http.StatusOK,
 						fmt.Sprintf("{\"head\":{\"sha\":%q}}", live),
@@ -62,24 +64,31 @@ func TestApproveUpdatePinsBranchRequest(t *testing.T) {
 				case req.Method == http.MethodPost && req.URL.Path == path+"/reviews":
 					writes = append(writes, write{"approve", body["commit_id"]})
 					if tc.refuseReview {
-						return jsonResponse(req, http.StatusForbidden, "{}"), nil
+						return githubtest.JSONResponse(req, http.StatusForbidden, "{}"), nil
 					}
 					if tc.afterApproval != "" {
 						live = tc.afterApproval
 					}
-					return jsonResponse(req, http.StatusOK, "{}"), nil
+					return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
 				case req.Method == http.MethodPut && req.URL.Path == path+"/update-branch":
 					writes = append(writes, write{"update", body["expected_head_sha"]})
 					if tc.refuseUpdate {
-						return jsonResponse(req, http.StatusUnprocessableEntity, "{}"), nil
+						return githubtest.JSONResponse(
+							req,
+							http.StatusUnprocessableEntity,
+							"{}",
+						), nil
 					}
 					live = "updated"
-					return jsonResponse(req, http.StatusAccepted, "{}"), nil
+					return githubtest.JSONResponse(req, http.StatusAccepted, "{}"), nil
 				default:
 					return nil, fmt.Errorf("unexpected request %s %s", req.Method, req.URL.Path)
 				}
 			})
-			err := actions.Execute(&CLI{Approve: !tc.updateOnly, Update: true}, []PullRequest{pr})
+			err := actions.Execute(
+				&CLI{Approve: !tc.updateOnly, Update: true},
+				[]github.PullRequest{pr},
+			)
 			if tc.wantError {
 				require.Error(t, err)
 			} else {
@@ -100,7 +109,11 @@ func TestApproveUpdateRequiresSeparateMerge(t *testing.T) {
 		actions := testActionRunner(t, func(*http.Request) (*http.Response, error) {
 			return nil, errors.New("unexpected action before validation")
 		})
-		require.EqualError(t, actions.Execute(&cli, []PullRequest{approvalTestPR(1)}), message)
+		require.EqualError(
+			t,
+			actions.Execute(&cli, []github.PullRequest{approvalTestPR(1)}),
+			message,
+		)
 	}
 	for _, cli := range []CLI{
 		{Update: true, Approve: true},

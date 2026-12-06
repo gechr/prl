@@ -10,17 +10,18 @@ import (
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
 )
 
 // fetchDiffCmd shares a single outstanding read per PR across review queues.
-func (m *tuiModel) fetchDiffCmd(key prKey) tea.Cmd {
+func (m *tuiModel) fetchDiffCmd(key github.PRKey) tea.Cmd {
 	idx := m.resolveIndex(key, -1)
 	if idx < 0 || m.diffInFlight[key] {
 		return nil
 	}
 	if m.diffInFlight == nil {
-		m.diffInFlight = make(prKeys)
+		m.diffInFlight = make(github.PRKeys)
 	}
 	m.diffInFlight[key] = true
 	pr := m.rows[idx].Item.PR
@@ -66,12 +67,12 @@ func (m *tuiModel) fetchDiffCmd(key prKey) tea.Cmd {
 
 // Include folded stack members and use the command-line order for named PRs.
 func (m *tuiModel) startInDiff() bool {
-	var refs []prRef
+	var refs []github.Ref
 	if m.params != nil {
 		refs = m.params.PRRefs
 	} else {
 		// Resumed sessions can open from cached rows before rebuilding the search.
-		refs, _ = parsePRRefs(m.cli.Query)
+		refs, _ = github.ParseRefs(m.cli.Query)
 	}
 	keys := m.startupDiffKeys(refs)
 	if len(keys) == 0 {
@@ -82,20 +83,20 @@ func (m *tuiModel) startInDiff() bool {
 	return true
 }
 
-func (m tuiModel) startupDiffKeys(refs []prRef) []prKey {
+func (m tuiModel) startupDiffKeys(refs []github.Ref) []github.PRKey {
 	filter := m.displayFilter()
-	byRef := make(map[string]prKey, len(refs))
-	var keys []prKey
+	byRef := make(map[string]github.PRKey, len(refs))
+	var keys []github.PRKey
 	for i, row := range m.rows {
 		if m.rowHiddenBy(filter, i) {
 			continue
 		}
-		key := makePRKey(row.Item.PR)
+		key := github.MakePRKey(row.Item.PR)
 		if len(refs) == 0 {
 			keys = append(keys, key)
 			continue
 		}
-		ref := cmp.Or(row.Item.PR.requestedRef, string(key))
+		ref := cmp.Or(row.Item.PR.RequestedRef, string(key))
 		byRef[strings.ToLower(ref)] = key
 	}
 	if len(refs) == 0 {
@@ -109,7 +110,7 @@ func (m tuiModel) startupDiffKeys(refs []prRef) []prKey {
 	return xslices.Unique(keys)
 }
 
-func (m *tuiModel) openDiffQueue(keys []prKey, showResult bool) tea.Cmd {
+func (m *tuiModel) openDiffQueue(keys []github.PRKey, showResult bool) tea.Cmd {
 	m.clearDiffState()
 	if showResult {
 		m.diffOpenCount = len(keys)
@@ -123,7 +124,7 @@ func (m *tuiModel) openDiffQueue(keys []prKey, showResult bool) tea.Cmd {
 
 // Revisits show the last viewed diff while revalidating it. A speculative
 // prefetch must still match the known head before it is shown for the first time.
-func (m *tuiModel) openDiff(key prKey, from fx.Direction) tea.Cmd {
+func (m *tuiModel) openDiff(key github.PRKey, from fx.Direction) tea.Cmd {
 	pr := m.prForKey(key)
 	if pr == nil {
 		return nil
@@ -160,7 +161,7 @@ func (m *tuiModel) finishDiffToast(action, ref string, isErr bool) tea.Cmd {
 	return m.finishToast(id, m.toastResultText(action, ref, "", isErr), isErr)
 }
 
-func (m tuiModel) diffCurrent(pr PullRequest, cached diffFetchedMsg) bool {
+func (m tuiModel) diffCurrent(pr github.PullRequest, cached diffFetchedMsg) bool {
 	if cached.headGen != m.diffHeadGen[cached.key] || pr.BaseRefName != cached.baseRef {
 		return false
 	}
@@ -170,7 +171,7 @@ func (m tuiModel) diffCurrent(pr PullRequest, cached diffFetchedMsg) bool {
 	return pr.HeadSHA == cached.requestedHeadSHA || pr.HeadSHA == cached.headSHA
 }
 
-func (m *tuiModel) refreshCachedDiff(key prKey) tea.Cmd {
+func (m *tuiModel) refreshCachedDiff(key github.PRKey) tea.Cmd {
 	pr := m.prForKey(key)
 	if pr == nil {
 		return nil
@@ -250,7 +251,7 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 	}
 	if msg.err == nil && pr != nil {
 		if m.diffCache == nil {
-			m.diffCache = make(map[prKey]diffFetchedMsg)
+			m.diffCache = make(map[github.PRKey]diffFetchedMsg)
 		}
 		msg.fetchedAt = time.Now()
 		msg.visited = visible || m.diffCache[msg.key].visited
@@ -280,7 +281,11 @@ func (m tuiModel) handleDiffFetched(msg diffFetchedMsg) (tea.Model, tea.Cmd) {
 	return m, m.showDiff(msg, m.diffAwaitFrom)
 }
 
-func (m tuiModel) handleDiffOpenError(key prKey, err error, starting bool) (tea.Model, tea.Cmd) {
+func (m tuiModel) handleDiffOpenError(
+	key github.PRKey,
+	err error,
+	starting bool,
+) (tea.Model, tea.Cmd) {
 	grouped := m.diffOpenCount > 0
 	if grouped {
 		m.diffOpenErr = errors.Join(m.diffOpenErr, fmt.Errorf("%s: %w", key, err))

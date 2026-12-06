@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -68,7 +70,7 @@ const (
 )
 
 // presetFilter is a parsed preset filter.
-type presetFilter func(pr PullRequest, c presetContext) bool
+type presetFilter func(pr github.PullRequest, c presetContext) bool
 
 // parsePresetFilter parses a boolean expression of terms, as in GitHub search.
 // Terms separated by spaces, commas or AND must all match; OR binds more
@@ -168,7 +170,7 @@ func (p *presetParser) or() (presetFilter, error) {
 			return nil, err
 		}
 		l := left
-		left = func(pr PullRequest, c presetContext) bool { return l(pr, c) || right(pr, c) }
+		left = func(pr github.PullRequest, c presetContext) bool { return l(pr, c) || right(pr, c) }
 	}
 	return left, nil
 }
@@ -191,7 +193,7 @@ func (p *presetParser) and() (presetFilter, error) {
 			return nil, err
 		}
 		l := left
-		left = func(pr PullRequest, c presetContext) bool { return l(pr, c) && right(pr, c) }
+		left = func(pr github.PullRequest, c presetContext) bool { return l(pr, c) && right(pr, c) }
 	}
 }
 
@@ -238,7 +240,7 @@ func (p *presetParser) operand() (presetFilter, error) {
 	}
 	if negate {
 		inner := filter
-		filter = func(pr PullRequest, c presetContext) bool { return !inner(pr, c) }
+		filter = func(pr github.PullRequest, c presetContext) bool { return !inner(pr, c) }
 	}
 	return filter, nil
 }
@@ -246,65 +248,67 @@ func (p *presetParser) operand() (presetFilter, error) {
 func presetTermMatcher(name string) (presetFilter, error) {
 	switch name {
 	case presetTermMine:
-		return func(_ PullRequest, c presetContext) bool { return c.own }, nil
+		return func(_ github.PullRequest, c presetContext) bool { return c.own }, nil
 	case presetTermDraft:
-		return func(pr PullRequest, _ presetContext) bool { return pr.IsDraft }, nil
+		return func(pr github.PullRequest, _ presetContext) bool { return pr.IsDraft }, nil
 	case presetTermApproved:
-		return func(pr PullRequest, _ presetContext) bool { return isViewerApproved(pr) }, nil
+		return func(pr github.PullRequest, _ presetContext) bool { return github.IsViewerApproved(pr) }, nil
 	case presetTermApprovable:
 		// Awaiting review from someone else, not already approved by you,
 		// and CI passing.
-		return func(pr PullRequest, c presetContext) bool {
-			return !c.own && !isViewerApproved(pr) && needsReview(pr) && matchesCI(pr, CISuccess)
+		return func(pr github.PullRequest, c presetContext) bool {
+			return !c.own && !github.IsViewerApproved(pr) && github.NeedsReview(pr) &&
+				github.MatchesCI(pr, github.CISuccess)
 		}, nil
 	case presetTermMergeable:
 		// Open, not a draft, approved, CI passing and no conflicts.
-		return func(pr PullRequest, _ presetContext) bool {
-			return !pr.IsDraft && strings.EqualFold(pr.State, valueOpen) &&
-				pr.MergeStatus == MergeStatusReady
+		return func(pr github.PullRequest, _ presetContext) bool {
+			return !pr.IsDraft && strings.EqualFold(pr.State, constant.ValueOpen) &&
+				pr.MergeStatus == github.MergeStatusReady
 		}, nil
 	case presetTermConflict:
-		return func(pr PullRequest, _ presetContext) bool { return pr.MergeStatus == MergeStatusConflict }, nil
+		return func(pr github.PullRequest, _ presetContext) bool { return pr.MergeStatus == github.MergeStatusConflict }, nil
 	case presetTermBroken:
 		// Something the author must fix: failing CI or merge conflicts.
-		return func(pr PullRequest, _ presetContext) bool {
-			return matchesCI(pr, CIFailure) || pr.MergeStatus == MergeStatusConflict
+		return func(pr github.PullRequest, _ presetContext) bool {
+			return github.MatchesCI(pr, github.CIFailure) ||
+				pr.MergeStatus == github.MergeStatusConflict
 		}, nil
 	case presetTermBlocked:
 		// Open, not a draft, and unmergeable until someone acts, as opposed to
 		// waiting on review or running CI.
-		return func(pr PullRequest, _ presetContext) bool {
-			return !pr.IsDraft && strings.EqualFold(pr.State, valueOpen) &&
-				(matchesCI(pr, CIFailure) ||
-					pr.MergeStatus == MergeStatusConflict ||
-					deriveReviewStatus(pr) == valueReviewFilterChanges)
+		return func(pr github.PullRequest, _ presetContext) bool {
+			return !pr.IsDraft && strings.EqualFold(pr.State, constant.ValueOpen) &&
+				(github.MatchesCI(pr, github.CIFailure) ||
+					pr.MergeStatus == github.MergeStatusConflict ||
+					github.ReviewStatus(pr) == constant.ReviewFilterChanges)
 		}, nil
 	case presetTermOutdated:
-		return func(pr PullRequest, _ presetContext) bool {
-			return !pr.IsDraft && strings.EqualFold(pr.State, valueOpen) && pr.behind
+		return func(pr github.PullRequest, _ presetContext) bool {
+			return !pr.IsDraft && strings.EqualFold(pr.State, constant.ValueOpen) && pr.Behind
 		}, nil
 	case presetTermReady:
-		return func(pr PullRequest, _ presetContext) bool { return pr.MergeStatus == MergeStatusReady }, nil
+		return func(pr github.PullRequest, _ presetContext) bool { return pr.MergeStatus == github.MergeStatusReady }, nil
 	}
 	if value, ok := strings.CutPrefix(name, presetPrefixScope); ok {
 		return presetScopeMatcher(value)
 	}
 	if value, ok := strings.CutPrefix(name, presetPrefixCI); ok {
-		ci, valid := parseCIStatus(value)
+		ci, valid := github.ParseCIStatus(value)
 		if !valid {
 			return nil, fmt.Errorf("unknown CI status %q", value)
 		}
-		return func(pr PullRequest, _ presetContext) bool { return matchesCI(pr, ci) }, nil
+		return func(pr github.PullRequest, _ presetContext) bool { return github.MatchesCI(pr, ci) }, nil
 	}
 	if value, ok := strings.CutPrefix(name, presetPrefixReview); ok {
 		review := normalizeReviewFilterValue(value)
 		switch review {
-		case valueReviewFilterRequired, valueReviewFilterApproved,
-			valueReviewFilterChanges, valueReviewFilterNone:
+		case constant.ReviewFilterRequired, constant.ReviewFilterApproved,
+			constant.ReviewFilterChanges, constant.ReviewFilterNone:
 		default:
 			return nil, fmt.Errorf("unknown review decision %q", value)
 		}
-		return func(pr PullRequest, _ presetContext) bool { return deriveReviewStatus(pr) == review }, nil
+		return func(pr github.PullRequest, _ presetContext) bool { return github.ReviewStatus(pr) == review }, nil
 	}
 	return nil, fmt.Errorf("unknown term %q", name)
 }
@@ -316,7 +320,7 @@ type presetContext struct {
 }
 
 // Matches reports whether pr satisfies the filter.
-func (f presetFilter) Matches(pr PullRequest, c presetContext) bool {
+func (f presetFilter) Matches(pr github.PullRequest, c presetContext) bool {
 	return f(pr, c)
 }
 
@@ -418,7 +422,7 @@ func presetScopeMatcher(value string) (presetFilter, error) {
 	if value != presetScopeSelf {
 		return nil, fmt.Errorf("unknown scope %q", value)
 	}
-	return func(_ PullRequest, c presetContext) bool { return c.selfScope }, nil
+	return func(_ github.PullRequest, c presetContext) bool { return c.selfScope }, nil
 }
 
 // availablePresets returns the presets whose when condition holds for the
@@ -434,5 +438,5 @@ func presetAvailable(preset TUIPresetConfig, selfScope bool) bool {
 		return true
 	}
 	when, err := parsePresetCondition(preset.When)
-	return err == nil && when(PullRequest{}, presetContext{selfScope: selfScope})
+	return err == nil && when(github.PullRequest{}, presetContext{selfScope: selfScope})
 }

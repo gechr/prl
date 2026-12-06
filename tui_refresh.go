@@ -6,13 +6,14 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/github"
 )
 
 // changedPRsMsg carries a batch of individual PR reads after actions or stream events.
 type changedPRsMsg struct {
 	items    []PRRowModel
 	events   prEvents
-	gens     map[prKey]int
+	gens     map[github.PRKey]int
 	queryGen int
 	err      error
 }
@@ -30,7 +31,7 @@ func (m *tuiModel) startPeriodicRefresh() tea.Cmd {
 func (m *tuiModel) recordChangedPRs(msg tea.Msg) {
 	var approvals []approvalResult
 	var failures []batchResult
-	changed := make(prKeys)
+	changed := make(github.PRKeys)
 	switch msg := msg.(type) {
 	case actionDoneMsg:
 		m.recordChangedPRs(msg.msg)
@@ -79,17 +80,17 @@ func (m *tuiModel) recordChangedPRs(msg tea.Msg) {
 	}
 }
 
-func (m *tuiModel) markPRChanged(key prKey) {
+func (m *tuiModel) markPRChanged(key github.PRKey) {
 	if m.itemForKey(key) == nil {
 		return
 	}
 	if m.changedPRs == nil {
-		m.changedPRs = make(prKeys)
+		m.changedPRs = make(github.PRKeys)
 	}
 	m.changedPRs[key] = true
 	m.bumpPRGeneration(key)
 	// In-flight list reads and cache writes predate this mutation.
-	m.invalidatePRMetadata(prKeys{key: true})
+	m.invalidatePRMetadata(github.PRKeys{key: true})
 	if m.refreshing && m.refreshCancellable {
 		m.queryGen++
 		m.refreshing = false
@@ -97,9 +98,9 @@ func (m *tuiModel) markPRChanged(key prKey) {
 	}
 }
 
-func (m *tuiModel) bumpPRGeneration(key prKey) {
+func (m *tuiModel) bumpPRGeneration(key github.PRKey) {
 	if m.prChangeGen == nil {
-		m.prChangeGen = make(map[prKey]int)
+		m.prChangeGen = make(map[github.PRKey]int)
 	}
 	m.prChangeGen[key]++
 }
@@ -112,15 +113,15 @@ func (m *tuiModel) refreshChangedPRs() tea.Cmd {
 		m.gql == nil {
 		return nil
 	}
-	var refs []prRef
-	gens := make(map[prKey]int)
+	var refs []github.Ref
+	gens := make(map[github.PRKey]int)
 	for _, item := range m.items {
-		key := makePRKey(item.PR)
+		key := github.MakePRKey(item.PR)
 		if !m.changedPRs[key] {
 			continue
 		}
 		owner, repo := prOwnerRepo(item.PR)
-		refs = append(refs, prRef{Owner: owner, Repo: repo, Number: item.PR.Number})
+		refs = append(refs, github.Ref{Owner: owner, Repo: repo, Number: item.PR.Number})
 		gens[key] = m.prChangeGen[key]
 	}
 	clear(m.changedPRs)
@@ -183,7 +184,7 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		)
 	}
 	for _, item := range msg.items {
-		key := makePRKey(item.PR)
+		key := github.MakePRKey(item.PR)
 		if msg.gens[key] != m.prChangeGen[key] {
 			continue // a later mutation already queued an authoritative read
 		}
@@ -199,15 +200,15 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 		if msg.events != nil && msg.events[key]&eventReviews == 0 {
 			// Status-only reads carry the viewer fields captured when the read began.
 			sameHead := item.PR.HeadSHA == pr.HeadSHA
-			item.PR.viewerApproved = sameHead && pr.viewerApproved
-			item.PR.viewerApprovalLoaded = sameHead && pr.viewerApprovalLoaded
-			item.PR.viewerIsAuthor = pr.viewerIsAuthor
+			item.PR.ViewerApproved = sameHead && pr.ViewerApproved
+			item.PR.ViewerApprovalLoaded = sameHead && pr.ViewerApprovalLoaded
+			item.PR.ViewerIsAuthor = pr.ViewerIsAuthor
 			if !sameHead {
 				m.requeueEvents(prEvents{key: eventReviews})
 			}
 		}
 		// Targeted reads use the canonical repository, even when the user named a redirect.
-		item.PR.requestedRef = pr.requestedRef
+		item.PR.RequestedRef = pr.RequestedRef
 		m.recordDirectLifecycle(key, item.PR)
 		*display = item
 		*pr = item.PR
@@ -219,9 +220,9 @@ func (m *tuiModel) applyChangedPRs(msg changedPRsMsg) tea.Cmd {
 			automerge:      msg.events != nil,
 		}, newTimelineActors())
 		if msg.events != nil {
-			if msg.events[key]&eventReviews != 0 && item.PR.viewerApprovalLoaded {
+			if msg.events[key]&eventReviews != 0 && item.PR.ViewerApprovalLoaded {
 				if m.diffStatus == nil {
-					m.diffStatus = make(map[prKey]reviewStamp)
+					m.diffStatus = make(map[github.PRKey]reviewStamp)
 				}
 				m.diffStatus[key] = reviewStamp{
 					reviewVersion: m.reviewVersion(display.PR),
@@ -307,9 +308,9 @@ func (m *tuiModel) syncVisibleEventStreams(msg tea.Msg) tea.Cmd {
 	return scheduleTick(eventAttachDelay, eventAttachMsg{gen: m.eventAttachGen})
 }
 
-func (m *tuiModel) invalidateDiffHead(key prKey) {
+func (m *tuiModel) invalidateDiffHead(key github.PRKey) {
 	if m.diffHeadGen == nil {
-		m.diffHeadGen = make(map[prKey]int)
+		m.diffHeadGen = make(map[github.PRKey]int)
 	}
 	m.diffHeadGen[key]++
 }
@@ -323,7 +324,7 @@ func (m *tuiModel) queueReviewEvents() tea.Cmd {
 	}
 	m.requeueEvents(changed)
 	if m.prEventGen == nil {
-		m.prEventGen = make(map[prKey]int)
+		m.prEventGen = make(map[github.PRKey]int)
 	}
 	for key, scope := range changed {
 		m.prEventGen[key]++
@@ -340,7 +341,7 @@ func (m *tuiModel) queueReviewEvents() tea.Cmd {
 	return nil
 }
 
-func (m tuiModel) eventReadPending(key prKey) bool {
+func (m tuiModel) eventReadPending(key github.PRKey) bool {
 	return m.pendingEvents[key] != 0 || m.readingEvents[key] != 0 || m.eventStreams.hasPending(key)
 }
 
@@ -413,7 +414,7 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 		m.actionsInFlight > 0 || m.gql == nil {
 		return nil
 	}
-	var reviewKey prKey
+	var reviewKey github.PRKey
 	switch m.view {
 	case tuiViewDiff:
 		reviewKey = m.diffKey
@@ -441,7 +442,7 @@ func (m *tuiModel) refreshFromEvents() tea.Cmd {
 		changed = prEvents{reviewKey: m.pendingEvents[reviewKey] | eventReviews}
 		delete(m.pendingEvents, reviewKey)
 	}
-	gens := make(map[prKey]int, len(changed))
+	gens := make(map[github.PRKey]int, len(changed))
 	for key := range changed {
 		gens[key] = m.prChangeGen[key]
 	}

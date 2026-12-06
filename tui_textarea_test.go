@@ -10,6 +10,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -32,16 +33,18 @@ func TestMultilineInputScrollAndSelection(t *testing.T) {
 			case "reply":
 				m = inlineDiffModel(t, 110, themeDark, nil)
 				line := diff.Anchor{Path: "sample.txt", Line: 1}
-				m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
-					head: "revision-one", threads: []diff.Thread{
-						{
-							ID:       "conversation",
-							Range:    diff.LineRange{Start: line, End: line},
-							CanReply: true,
-							Comments: []diff.Comment{{Body: "Original note"}},
+				m.threadCache = map[github.PRKey]*threadCacheEntry{
+					m.diffKey: {snapshot: &threadSnapshot{
+						head: "revision-one", threads: []diff.Thread{
+							{
+								ID:       "conversation",
+								Range:    diff.LineRange{Start: line, End: line},
+								CanReply: true,
+								Comments: []diff.Comment{{Body: "Original note"}},
+							},
 						},
-					},
-				}}}
+					}},
+				}
 				m.applyWindowSize(110, 30)
 				m.showInlineEditor(diff.LineRange{}, "conversation")
 				m.inline.input.SetValue(draft)

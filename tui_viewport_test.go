@@ -13,6 +13,7 @@ import (
 	"getsteep.dev/steep"
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -100,7 +101,7 @@ func TestSelectionScrollStopsOnReleaseOrPointerReturn(t *testing.T) {
 }
 
 func TestListScrollbarTracksVisiblePRs(t *testing.T) {
-	prs := make([]PullRequest, 40)
+	prs := make([]github.PullRequest, 40)
 	for i := range prs {
 		prs[i] = approvalTestPR(i + 1)
 		prs[i].Title = fmt.Sprintf("Change %02d", i+1)

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -19,34 +18,31 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
-
 var errUnexpectedGraphQLCall = errors.New("unexpected GraphQL call")
-
-func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
-	return f(req)
-}
 
 func TestMergeOrAutomergeBlockedStillTriesDirectMergeFirst(t *testing.T) {
 	t.Helper()
 
 	var restCalls atomic.Int32
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/graphql":
-			body := readBody(t, req.Body)
+			body := githubtest.ReadBody(t, req.Body)
 			switch {
 			case strings.Contains(body, "enqueuePullRequest"):
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"errors":[{"message":"No merge queue found for branch 'main'"}]}`,
 				), nil
 			case strings.Contains(body, "enablePullRequestAutoMerge"):
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"errors":[{"message":"automerge unavailable"}]}`,
@@ -57,13 +53,13 @@ func TestMergeOrAutomergeBlockedStillTriesDirectMergeFirst(t *testing.T) {
 			}
 		case "/repos/owner/repo/pulls/42/merge":
 			restCalls.Add(1)
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusMethodNotAllowed,
 				`{"message":"merge not allowed"}`,
 			), nil
 		default:
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 	})
 
@@ -82,8 +78,8 @@ func TestMergeOrAutomergeBlockedStillTriesDirectMergeFirst(t *testing.T) {
 	require.NoError(t, err)
 
 	actions := NewActionRunner(rest, gql)
-	pr := PullRequest{
-		MergeStatus: MergeStatusBlocked,
+	pr := github.PullRequest{
+		MergeStatus: github.MergeStatusBlocked,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
@@ -103,16 +99,16 @@ func TestMergeOrAutomergeReadyStillPrefersDirectMerge(t *testing.T) {
 	t.Helper()
 
 	var mergeCalls atomic.Int32
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/repos/owner/repo/pulls/42/merge":
 			mergeCalls.Add(1)
-			return jsonResponse(req, http.StatusOK, `{"merged":true}`), nil
+			return githubtest.JSONResponse(req, http.StatusOK, `{"merged":true}`), nil
 		case "/graphql":
-			t.Fatalf("unexpected GraphQL call for ready PR: %s", readBody(t, req.Body))
+			t.Fatalf("unexpected GraphQL call for ready PR: %s", githubtest.ReadBody(t, req.Body))
 			return nil, errUnexpectedGraphQLCall
 		default:
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 	})
 
@@ -131,8 +127,8 @@ func TestMergeOrAutomergeReadyStillPrefersDirectMerge(t *testing.T) {
 	require.NoError(t, err)
 
 	actions := NewActionRunner(rest, gql)
-	pr := PullRequest{
-		MergeStatus: MergeStatusReady,
+	pr := github.PullRequest{
+		MergeStatus: github.MergeStatusReady,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
@@ -146,19 +142,19 @@ func TestMergeOrAutomergeReadyStillPrefersDirectMerge(t *testing.T) {
 func TestMergeOrAutomergeBlockedFallsBackToAutoMergeWhenQueueUnavailable(t *testing.T) {
 	t.Helper()
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/graphql":
-			body := readBody(t, req.Body)
+			body := githubtest.ReadBody(t, req.Body)
 			switch {
 			case strings.Contains(body, "enablePullRequestAutoMerge"):
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"data":{"enablePullRequestAutoMerge":{"clientMutationId":"ok"}}}`,
 				), nil
 			case strings.Contains(body, "enqueuePullRequest"):
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"errors":[{"message":"merge queue unavailable"}]}`,
@@ -168,13 +164,13 @@ func TestMergeOrAutomergeBlockedFallsBackToAutoMergeWhenQueueUnavailable(t *test
 				return nil, errUnexpectedGraphQLCall
 			}
 		case "/repos/owner/repo/pulls/42/merge":
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusMethodNotAllowed,
 				`{"message":"merge not allowed"}`,
 			), nil
 		default:
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 	})
 
@@ -193,8 +189,8 @@ func TestMergeOrAutomergeBlockedFallsBackToAutoMergeWhenQueueUnavailable(t *test
 	require.NoError(t, err)
 
 	actions := NewActionRunner(rest, gql)
-	pr := PullRequest{
-		MergeStatus: MergeStatusBlocked,
+	pr := github.PullRequest{
+		MergeStatus: github.MergeStatusBlocked,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
@@ -211,20 +207,20 @@ func TestMergeOrAutomergeQueueTakesPriorityOverAutomerge(t *testing.T) {
 		mergeCalls atomic.Int32
 		autoCalls  atomic.Int32
 	)
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/graphql":
-			body := readBody(t, req.Body)
+			body := githubtest.ReadBody(t, req.Body)
 			switch {
 			case strings.Contains(body, "enqueuePullRequest"):
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"data":{"enqueuePullRequest":{"clientMutationId":"ok"}}}`,
 				), nil
 			case strings.Contains(body, "enablePullRequestAutoMerge"):
 				autoCalls.Add(1)
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"data":{"enablePullRequestAutoMerge":{"clientMutationId":"ok"}}}`,
@@ -235,13 +231,13 @@ func TestMergeOrAutomergeQueueTakesPriorityOverAutomerge(t *testing.T) {
 			}
 		case "/repos/owner/repo/pulls/42/merge":
 			mergeCalls.Add(1)
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusMethodNotAllowed,
 				`{"message":"merge queue required"}`,
 			), nil
 		default:
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 	})
 
@@ -260,8 +256,8 @@ func TestMergeOrAutomergeQueueTakesPriorityOverAutomerge(t *testing.T) {
 	require.NoError(t, err)
 
 	actions := NewActionRunner(rest, gql)
-	pr := PullRequest{
-		MergeStatus: MergeStatusBlocked,
+	pr := github.PullRequest{
+		MergeStatus: github.MergeStatusBlocked,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
@@ -276,19 +272,19 @@ func TestMergeOrAutomergeQueueTakesPriorityOverAutomerge(t *testing.T) {
 func TestMergeOrAutomergeIgnoresMissingMergeQueueInFinalError(t *testing.T) {
 	t.Helper()
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/graphql":
-			body := readBody(t, req.Body)
+			body := githubtest.ReadBody(t, req.Body)
 			switch {
 			case strings.Contains(body, "enablePullRequestAutoMerge"):
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"errors":[{"message":"User is not authorized for this protected branch"}]}`,
 				), nil
 			case strings.Contains(body, "enqueuePullRequest"):
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"errors":[{"message":"No merge queue found for branch 'main'"}]}`,
@@ -298,13 +294,13 @@ func TestMergeOrAutomergeIgnoresMissingMergeQueueInFinalError(t *testing.T) {
 				return nil, errUnexpectedGraphQLCall
 			}
 		case "/repos/owner/repo/pulls/42/merge":
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusMethodNotAllowed,
 				`{"message":"merge not allowed"}`,
 			), nil
 		default:
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 	})
 
@@ -323,8 +319,8 @@ func TestMergeOrAutomergeIgnoresMissingMergeQueueInFinalError(t *testing.T) {
 	require.NoError(t, err)
 
 	actions := NewActionRunner(rest, gql)
-	pr := PullRequest{
-		MergeStatus: MergeStatusBlocked,
+	pr := github.PullRequest{
+		MergeStatus: github.MergeStatusBlocked,
 		NodeID:      "PR_node",
 		Number:      42,
 	}
@@ -343,23 +339,23 @@ func TestAutomergeMutationsUseCurrentGitHubFieldNames(t *testing.T) {
 	t.Helper()
 
 	var seen []string
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/graphql" {
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 
-		body := readBody(t, req.Body)
+		body := githubtest.ReadBody(t, req.Body)
 		switch {
 		case strings.Contains(body, "enablePullRequestAutoMerge"):
 			seen = append(seen, "enable")
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"enablePullRequestAutoMerge":{"clientMutationId":"ok"}}}`,
 			), nil
 		case strings.Contains(body, "disablePullRequestAutoMerge"):
 			seen = append(seen, "disable")
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"disablePullRequestAutoMerge":{"clientMutationId":"ok"}}}`,
@@ -397,16 +393,16 @@ func TestExecuteBulkUnsubscribeResolvesCurrentLoginOnce(t *testing.T) {
 	var userCalls atomic.Int32
 	var unsubCalls atomic.Int32
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/user":
 			userCalls.Add(1)
-			return jsonResponse(req, http.StatusOK, `{"login":"me"}`), nil
+			return githubtest.JSONResponse(req, http.StatusOK, `{"login":"me"}`), nil
 		case "/graphql":
-			gqlReq := decodeGraphQLBody(t, readBody(t, req.Body))
+			gqlReq := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			require.Equal(t, "mutation Unsubscribe", gqlReq.Query[:len("mutation Unsubscribe")])
 			require.Contains(t, []string{"PR_1", "PR_2"}, gqlReq.Variables["id"])
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"updateSubscription":{"clientMutationId":"ok"}}}`,
@@ -415,9 +411,9 @@ func TestExecuteBulkUnsubscribeResolvesCurrentLoginOnce(t *testing.T) {
 			"/repos/owner/repo/pulls/2/requested_reviewers":
 			unsubCalls.Add(1)
 			require.Equal(t, http.MethodDelete, req.Method)
-			return jsonResponse(req, http.StatusNoContent, `{}`), nil
+			return githubtest.JSONResponse(req, http.StatusNoContent, `{}`), nil
 		default:
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 	})
 
@@ -436,18 +432,18 @@ func TestExecuteBulkUnsubscribeResolvesCurrentLoginOnce(t *testing.T) {
 	require.NoError(t, err)
 
 	actions := NewActionRunner(rest, gql)
-	err = actions.Execute(&CLI{Unsubscribe: true}, []PullRequest{
+	err = actions.Execute(&CLI{Unsubscribe: true}, []github.PullRequest{
 		{
 			NodeID:     "PR_1",
 			Number:     1,
 			URL:        "https://github.com/owner/repo/pull/1",
-			Repository: Repository{NameWithOwner: "owner/repo", Name: "repo"},
+			Repository: github.Repository{NameWithOwner: "owner/repo", Name: "repo"},
 		},
 		{
 			NodeID:     "PR_2",
 			Number:     2,
 			URL:        "https://github.com/owner/repo/pull/2",
-			Repository: Repository{NameWithOwner: "owner/repo", Name: "repo"},
+			Repository: github.Repository{NameWithOwner: "owner/repo", Name: "repo"},
 		},
 	})
 	require.NoError(t, err)
@@ -475,18 +471,18 @@ func TestExecuteForceMergeBatchesCheckPolling(t *testing.T) {
 		}
 	}
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/graphql" {
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 
-		body := readBody(t, req.Body)
+		body := githubtest.ReadBody(t, req.Body)
 		switch {
 		case strings.Contains(body, "query CheckStates"):
 			checkCalls.Add(1)
 			checksStarted <- body
 			<-releaseChecks
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"nodes":[
@@ -496,7 +492,7 @@ func TestExecuteForceMergeBatchesCheckPolling(t *testing.T) {
 			), nil
 		case strings.Contains(body, "mutation ForceMerge"):
 			mergesStarted <- nodeIDFromBody(body)
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"mergePullRequest":{"clientMutationId":"ok"}}}`,
@@ -522,18 +518,18 @@ func TestExecuteForceMergeBatchesCheckPolling(t *testing.T) {
 	require.NoError(t, err)
 
 	actions := NewActionRunner(rest, gql)
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{
 			NodeID:     "PR_1",
 			Number:     1,
 			URL:        "https://github.com/owner/repo/pull/1",
-			Repository: Repository{NameWithOwner: "owner/repo", Name: "repo"},
+			Repository: github.Repository{NameWithOwner: "owner/repo", Name: "repo"},
 		},
 		{
 			NodeID:     "PR_2",
 			Number:     2,
 			URL:        "https://github.com/owner/repo/pull/2",
-			Repository: Repository{NameWithOwner: "owner/repo", Name: "repo"},
+			Repository: github.Repository{NameWithOwner: "owner/repo", Name: "repo"},
 		},
 	}
 
@@ -575,12 +571,12 @@ func TestForceMergeCheckPollReachesLateWaiter(t *testing.T) {
 		pr := approvalTestPR(1)
 		var polls atomic.Int32
 		gql, err := api.NewGraphQLClient(
-			testClientOptions(func(req *http.Request) (*http.Response, error) {
+			githubtest.ClientOptions(func(req *http.Request) (*http.Response, error) {
 				rollup := "SUCCESS"
 				if polls.Add(1) > 1 {
 					rollup = "FAILURE"
 				}
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"data":{"nodes":[{"id":"PR_node","state":"OPEN","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"`+rollup+`"}}}]}}]}}`,
@@ -588,7 +584,7 @@ func TestForceMergeCheckPollReachesLateWaiter(t *testing.T) {
 			}),
 		)
 		require.NoError(t, err)
-		batcher := newCheckStateBatcher(NewActionRunner(nil, gql), []PullRequest{pr})
+		batcher := newCheckStateBatcher(NewActionRunner(nil, gql), []github.PullRequest{pr})
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		go batcher.run(ctx)
@@ -608,14 +604,14 @@ func TestFetchPRDetailUsesSingleGraphQLPageWhenItFits(t *testing.T) {
 	var restCalls atomic.Int32
 	var gqlCalls atomic.Int32
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/graphql":
 			gqlCalls.Add(1)
-			gqlReq := decodeGraphQLBody(t, readBody(t, req.Body))
+			gqlReq := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			require.Equal(t, "query PRDetailPage", gqlReq.Query[:len("query PRDetailPage")])
 			require.Equal(t, "PR_node", gqlReq.Variables["id"])
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"node":{
@@ -639,7 +635,7 @@ func TestFetchPRDetailUsesSingleGraphQLPageWhenItFits(t *testing.T) {
 			), nil
 		default:
 			restCalls.Add(1)
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 	})
 
@@ -666,9 +662,9 @@ func TestFetchPRDetailUsesSingleGraphQLPageWhenItFits(t *testing.T) {
 	require.Equal(t, "hello world", detail.Body)
 	require.Equal(t, "reviewed", detail.headSHA)
 	require.Equal(t, "main", detail.baseRef)
-	require.Equal(t, valueBehind, detail.MergeableState)
+	require.Equal(t, constant.ValueBehind, detail.MergeableState)
 	require.NotNil(t, detail.MergeStatus)
-	require.Equal(t, MergeStatusCIPending, *detail.MergeStatus)
+	require.Equal(t, github.MergeStatusCIPending, *detail.MergeStatus)
 	require.Equal(t, []PRReview{
 		{User: "alice", State: "APPROVED"},
 		{User: "bob", State: "CHANGES_REQUESTED"},
@@ -689,16 +685,16 @@ func TestFetchPRDetailPaginatesFilesWhenNeeded(t *testing.T) {
 
 	var gqlCalls atomic.Int32
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/graphql" {
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 
 		gqlCalls.Add(1)
-		body := readBody(t, req.Body)
+		body := githubtest.ReadBody(t, req.Body)
 		switch {
 		case strings.Contains(body, "query PRDetailPage"):
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"node":{
@@ -713,7 +709,7 @@ func TestFetchPRDetailPaginatesFilesWhenNeeded(t *testing.T) {
 			), nil
 		case strings.Contains(body, "query PRDetailFiles"):
 			require.Equal(t, "files-2", decodeGraphQLBody(t, body).Variables["after"])
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"node":{"files":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[
@@ -757,9 +753,9 @@ func TestFetchDiffReusesDedicatedClient(t *testing.T) {
 	var diffCalls atomic.Int32
 	var shaCalls atomic.Int32
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/repos/owner/repo/pulls/42" {
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 		if req.Header.Get("Accept") == "application/vnd.github.diff" {
 			diffCalls.Add(1)
@@ -771,7 +767,7 @@ func TestFetchDiffReusesDedicatedClient(t *testing.T) {
 			}, nil
 		}
 		shaCalls.Add(1)
-		return jsonResponse(req, http.StatusOK, `{"head":{"sha":"abc123"}}`), nil
+		return githubtest.JSONResponse(req, http.StatusOK, `{"head":{"sha":"abc123"}}`), nil
 	})
 
 	rest, err := api.NewRESTClient(api.ClientOptions{
@@ -810,8 +806,8 @@ func TestFetchDiffReusesDedicatedClient(t *testing.T) {
 func TestIsBranchUpToDateErrMatchesNoNewCommitsResponse(t *testing.T) {
 	t.Helper()
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return githubtest.JSONResponse(
 			req,
 			http.StatusUnprocessableEntity,
 			`{"message":"There are no new commits on the base branch."}`,
@@ -832,24 +828,6 @@ func TestIsBranchUpToDateErrMatchesNoNewCommitsResponse(t *testing.T) {
 
 	require.False(t, isBranchUpToDateErr(nil))
 	require.False(t, isBranchUpToDateErr(errors.New("some other error")))
-}
-
-func jsonResponse(req *http.Request, status int, body string) *http.Response {
-	return &http.Response{
-		StatusCode: status,
-		Header:     http.Header{"Content-Type": []string{"application/json"}},
-		Body:       io.NopCloser(strings.NewReader(body)),
-		Request:    req,
-	}
-}
-
-func readBody(t *testing.T, body io.ReadCloser) string {
-	t.Helper()
-
-	data, err := io.ReadAll(body)
-	require.NoError(t, err)
-	require.NoError(t, body.Close())
-	return string(bytes.TrimSpace(data))
 }
 
 // graphQLRequest is the JSON envelope go-gh serializes each GraphQL request
@@ -876,26 +854,30 @@ func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *
 	t.Helper()
 	state := "COMMENTED"
 	if viewerApproved {
-		state = valueReviewApproved
+		state = constant.ReviewApproved
 	}
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/graphql":
-			body := readBody(t, req.Body)
+			body := githubtest.ReadBody(t, req.Body)
 			if !strings.Contains(body, "viewerReviewNodes") {
 				t.Fatalf("unexpected GraphQL call: %s", body)
 				return nil, errUnexpectedGraphQLCall
 			}
-			return jsonResponse(req, http.StatusOK, `{"data":{"viewer":{"login":"reviewer"},`+
-				`"viewerReviewNodes":[{"id":"PR_node","latestOpinionatedReviews":{"nodes":[`+
-				`{"author":{"login":"reviewer"},"state":"`+state+`"}]}}]}}`), nil
+			return githubtest.JSONResponse(
+				req,
+				http.StatusOK,
+				`{"data":{"viewer":{"login":"reviewer"},`+
+					`"viewerReviewNodes":[{"id":"PR_node","latestOpinionatedReviews":{"nodes":[`+
+					`{"author":{"login":"reviewer"},"state":"`+state+`"}]}}]}}`,
+			), nil
 		case "/repos/owner/repo/pulls/42":
-			return jsonResponse(req, http.StatusOK, reviewTestComparison), nil
+			return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
 		case "/repos/owner/repo/pulls/42/reviews":
 			posts.Add(1)
-			return jsonResponse(req, http.StatusOK, `{}`), nil
+			return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
 		default:
-			return jsonResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
 		}
 	})
 	opts := api.ClientOptions{AuthToken: "test", Host: "github.com", Transport: transport}
@@ -906,18 +888,18 @@ func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *
 	return NewActionRunner(rest, gql)
 }
 
-func approveTestPR() PullRequest {
-	return PullRequest{
+func approveTestPR() github.PullRequest {
+	return github.PullRequest{
 		NodeID:     "PR_node",
 		Number:     42,
-		State:      valueOpen,
-		Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		State:      constant.ValueOpen,
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
 	}
 }
 
 func TestApprovePRSkipsWhenViewerKnownApproved(t *testing.T) {
 	var posts atomic.Int32
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected request: %s", req.URL.Path)
 		return nil, errUnexpectedGraphQLCall
 	})
@@ -927,8 +909,8 @@ func TestApprovePRSkipsWhenViewerKnownApproved(t *testing.T) {
 	gql, err := api.NewGraphQLClient(opts)
 	require.NoError(t, err)
 	pr := approveTestPR()
-	pr.viewerApproved = true
-	pr.viewerApprovalLoaded = true
+	pr.ViewerApproved = true
+	pr.ViewerApprovalLoaded = true
 
 	outcome, err := NewActionRunner(rest, gql).approvePR(pr)
 
@@ -941,7 +923,7 @@ func TestApprovePRRechecksStaleViewerState(t *testing.T) {
 	var posts atomic.Int32
 	actions := approveTestRunner(t, true, &posts)
 	pr := approveTestPR()
-	pr.viewerApprovalLoaded = true // stale: list data says not approved
+	pr.ViewerApprovalLoaded = true // stale: list data says not approved
 
 	outcome, err := actions.approvePR(pr)
 
@@ -954,8 +936,8 @@ func TestApprovePRPostsWhenOnlyOthersApproved(t *testing.T) {
 	var posts atomic.Int32
 	actions := approveTestRunner(t, false, &posts)
 	pr := approveTestPR()
-	pr.ReviewDecision = valueReviewApproved
-	pr.reviewDecisionLoaded = true
+	pr.ReviewDecision = constant.ReviewApproved
+	pr.ReviewDecisionLoaded = true
 
 	outcome, err := actions.approvePR(pr)
 
@@ -965,7 +947,7 @@ func TestApprovePRPostsWhenOnlyOthersApproved(t *testing.T) {
 }
 
 func TestApprovePRFallsBackToAggregateWhenViewerUnknown(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected request: %s", req.URL.Path)
 		return nil, errUnexpectedGraphQLCall
 	})
@@ -974,8 +956,8 @@ func TestApprovePRFallsBackToAggregateWhenViewerUnknown(t *testing.T) {
 	)
 	require.NoError(t, err)
 	pr := approveTestPR()
-	pr.ReviewDecision = valueReviewApproved
-	pr.reviewDecisionLoaded = true
+	pr.ReviewDecision = constant.ReviewApproved
+	pr.ReviewDecisionLoaded = true
 
 	outcome, err := NewActionRunner(rest, nil).approvePR(pr)
 
@@ -984,12 +966,12 @@ func TestApprovePRFallsBackToAggregateWhenViewerUnknown(t *testing.T) {
 }
 
 func TestExecuteForceMergeFailureReturnsError(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := readBody(t, req.Body)
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := githubtest.ReadBody(t, req.Body)
 		if req.URL.Path != "/graphql" || !strings.Contains(body, "query CheckStates") {
 			t.Fatalf("unexpected request: %s %s", req.URL.Path, body)
 		}
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{"nodes":[
@@ -1003,11 +985,11 @@ func TestExecuteForceMergeFailureReturnsError(t *testing.T) {
 	gql, err := api.NewGraphQLClient(opts)
 	require.NoError(t, err)
 
-	err = NewActionRunner(rest, gql).Execute(&CLI{ForceMerge: true}, []PullRequest{{
+	err = NewActionRunner(rest, gql).Execute(&CLI{ForceMerge: true}, []github.PullRequest{{
 		NodeID:     "PR_1",
 		Number:     1,
 		URL:        "https://github.com/example/repo/pull/1",
-		Repository: Repository{NameWithOwner: "example/repo", Name: "repo"},
+		Repository: github.Repository{NameWithOwner: "example/repo", Name: "repo"},
 	}})
 	require.ErrorIs(t, err, app.ErrFatal)
 }
@@ -1059,7 +1041,7 @@ type fakeBranchAPI struct {
 func (f *fakeBranchAPI) runner(t *testing.T) *ActionRunner {
 	t.Helper()
 	actions := testActionRunner(t, f.roundTrip)
-	gql, err := api.NewGraphQLClient(testClientOptions(f.roundTrip))
+	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(f.roundTrip))
 	require.NoError(t, err)
 	actions.gql = gql
 	return actions
@@ -1078,7 +1060,7 @@ func (f *fakeBranchAPI) roundTrip(r *http.Request) (*http.Response, error) {
 	switch r.Method {
 	case http.MethodPatch:
 		f.got = append(f.got, request)
-		return jsonResponse(r, http.StatusOK, `{"head":`+f.head+`}`), nil
+		return githubtest.JSONResponse(r, http.StatusOK, `{"head":`+f.head+`}`), nil
 	case http.MethodPost:
 		var body struct {
 			Variables map[string]string `json:"variables"`
@@ -1090,7 +1072,7 @@ func (f *fakeBranchAPI) roundTrip(r *http.Request) (*http.Response, error) {
 		f.got = append(f.got, fmt.Sprintf("%s %s/%s %s base=%s",
 			request, v["owner"], v["name"], v["qualified"], v["ref"]))
 		if f.checkStatus != 0 {
-			return jsonResponse(r, f.checkStatus, `{"message":"Server Error"}`), nil
+			return githubtest.JSONResponse(r, f.checkStatus, `{"message":"Server Error"}`), nil
 		}
 		nodes := func(node string) string {
 			if node == "" {
@@ -1102,12 +1084,12 @@ func (f *fakeBranchAPI) roundTrip(r *http.Request) (*http.Response, error) {
 		if f.refMissing {
 			ref = "null"
 		}
-		return jsonResponse(r, http.StatusOK, `{"data":{"repository":{"ref":`+ref+
+		return githubtest.JSONResponse(r, http.StatusOK, `{"data":{"repository":{"ref":`+ref+
 			`,"pullRequests":`+nodes(f.baseUser)+`}}}`), nil
 	case http.MethodDelete:
 		f.got = append(f.got, request)
 		status := cmp.Or(f.deleteStatus, http.StatusNoContent)
-		return jsonResponse(r, status, `{"message":"Reference does not exist"}`), nil
+		return githubtest.JSONResponse(r, status, `{"message":"Reference does not exist"}`), nil
 	}
 	return nil, fmt.Errorf("unexpected request %s", request)
 }

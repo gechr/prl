@@ -11,6 +11,7 @@ import (
 	"getsteep.dev/steep"
 	"getsteep.dev/steep/reel"
 	"github.com/gechr/primer/scrollwheel"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,14 +45,14 @@ func waitCellStyle(
 }
 
 func numberedListTestModel(count int) tuiModel {
-	prs := make([]PullRequest, count)
+	prs := make([]github.PullRequest, count)
 	for i := range prs {
 		prs[i] = approvalTestPR(i + 1)
 	}
 	return listTUIModel(prs...)
 }
 
-func listTUIModel(prs ...PullRequest) tuiModel {
+func listTUIModel(prs ...github.PullRequest) tuiModel {
 	m := approvalTestModel("", prs...)
 	m.cfg = &Config{}
 	m.resolver = &AuthorResolver{}
@@ -68,17 +69,17 @@ func holdTUIRequest() (<-chan struct{}, func()) {
 	return pending, sync.OnceFunc(func() { close(pending) })
 }
 
-func actionViewTestModel(view tuiView, pr PullRequest) tuiModel {
+func actionViewTestModel(view tuiView, pr github.PullRequest) tuiModel {
 	m := listTUIModel(pr)
 	m.view, m.width, m.height = view, 160, 30
 	switch view {
 	case tuiViewList:
 		return m
 	case tuiViewDetail:
-		m.detailKey = makePRKey(pr)
+		m.detailKey = github.MakePRKey(pr)
 		m.detailLines = m.renderDetailContent()
 	case tuiViewDiff:
-		m.diffKey = makePRKey(pr)
+		m.diffKey = github.MakePRKey(pr)
 		m.diff = "+change"
 	}
 	return m

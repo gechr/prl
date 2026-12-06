@@ -10,6 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -82,13 +84,13 @@ func TestInlineRechecksBaseBeforePosting(t *testing.T) {
 					require.JSONEq(
 						t,
 						`{"body":"Review these lines","commit_id":"revision-one","path":"sample.txt","line":1,"side":"LEFT"}`,
-						readBody(t, r.Body),
+						githubtest.ReadBody(t, r.Body),
 					)
-					return jsonResponse(r, http.StatusCreated, "{}"), nil
+					return githubtest.JSONResponse(r, http.StatusCreated, "{}"), nil
 				}
 				require.Equal(t, http.MethodGet, r.Method)
 				body := `{"head":{"sha":"revision-one"},"base":{"ref":"` + tc.base.Ref + `","sha":"` + tc.base.SHA + `"}}`
-				return jsonResponse(r, http.StatusOK, body), nil
+				return githubtest.JSONResponse(r, http.StatusOK, body), nil
 			})
 			raw := m.diff
 			if tc.changed {
@@ -98,7 +100,7 @@ func TestInlineRechecksBaseBeforePosting(t *testing.T) {
 				t,
 				func(r *http.Request) (*http.Response, error) {
 					patches++
-					return jsonResponse(r, http.StatusOK, raw), nil
+					return githubtest.JSONResponse(r, http.StatusOK, raw), nil
 				},
 			).rest
 			a := diff.Anchor{Path: "sample.txt", Line: 1, Old: true}
@@ -231,12 +233,12 @@ func TestInlinePostFinishesAfterNavigation(t *testing.T) {
 }
 
 func TestInlineThreadRetryAndReplyPermissions(t *testing.T) {
-	tr := roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		return jsonResponse(r, http.StatusServiceUnavailable, "{}"), nil
+	tr := githubtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return githubtest.JSONResponse(r, http.StatusServiceUnavailable, "{}"), nil
 	})
 	m := inlineDiffModel(t, 100, themeDark, tr)
 	var err error
-	m.actions.gql, err = api.NewGraphQLClient(testClientOptions(tr))
+	m.actions.gql, err = api.NewGraphQLClient(githubtest.ClientOptions(tr))
 	require.NoError(t, err)
 	m, _ = updateModel(t, m, m.refreshThreads()())
 	m, cmd := pressKey(t, m, "]")
@@ -283,7 +285,7 @@ func TestUnchangedCommentDoesNotBecomeEditDraft(t *testing.T) {
 	require.NoError(t, m.loadInlineState("reviewer"))
 	for _, body := range []string{"Plain comment", "First line\r\n\tindented second line"} {
 		line := diff.Anchor{Path: "sample.txt", Line: 1}
-		m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+		m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
 			head: "revision-one", threads: []diff.Thread{{
 				ID: "conversation", Range: diff.LineRange{Start: line, End: line},
 				Comments: []diff.Comment{{ID: 1, Body: body, CanEdit: true}},
@@ -314,7 +316,7 @@ func TestResumeEditBeforeThreadsLoad(t *testing.T) {
 	require.Nil(t, m.inline.original)
 	m.inline.input.MoveToBegin()
 	head := m.diffCache[m.diffKey].headSHA
-	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {}}
+	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {}}
 	m.receiveThreads(inlineThreadsMsg{
 		key: m.diffKey, head: head, requestedHead: head, threads: []diff.Thread{{
 			ID: "conversation", Range: target.lines,
@@ -332,7 +334,7 @@ func TestDeleteCommentClearsEditDraft(t *testing.T) {
 	m := inlineDiffModel(t, 100, themeDark, nil)
 	require.NoError(t, m.loadInlineState("reviewer"))
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
-	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
 		head: "revision-one", threads: []diff.Thread{{
 			ID: "conversation", Range: diff.LineRange{Start: at, End: at},
 			Comments: []diff.Comment{{ID: 1, Body: "Current text", CanEdit: true, CanDelete: true}},

@@ -11,10 +11,13 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	cansi "github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
-func resumeTestModel(prs []PullRequest) tuiModel {
+func resumeTestModel(prs []github.PullRequest) tuiModel {
 	m := approvalTestModel("", prs...)
 	m.cfg = &Config{}
 	m.resolver = &AuthorResolver{}
@@ -26,7 +29,7 @@ func resumeTestModel(prs []PullRequest) tuiModel {
 }
 
 func TestResumeCachedBrowser(t *testing.T) {
-	prs := make([]PullRequest, 28)
+	prs := make([]github.PullRequest, 28)
 	for i := range prs {
 		prs[i] = approvalTestPR(i + 1)
 		prs[i].Title = "Example change"
@@ -57,8 +60,8 @@ func TestResumeCachedBrowser(t *testing.T) {
 			case tuiViewDiff:
 				m.diffKey = m.rowKeyAt(19)
 				m.diff = strings.Repeat("+ example line\n", 50)
-				m.diffQueue = []prKey{m.rowKeyAt(21)}
-				m.diffHistory = []prKey{m.rowKeyAt(17)}
+				m.diffQueue = []github.PRKey{m.rowKeyAt(21)}
+				m.diffHistory = []github.PRKey{m.rowKeyAt(17)}
 				m.diffQueuePos, m.diffQueueTotal = 2, 3
 				m.applyWindowSize(m.width, m.height)
 				m.diffView.setOffset(10)
@@ -144,21 +147,21 @@ func TestResumeKeepsTimeFilteredRowsUntilRefresh(t *testing.T) {
 	pr.UpdatedAt = time.Now().Add(-time.Minute)
 	older := approvalTestPR(2)
 	older.UpdatedAt = pr.UpdatedAt.Add(-24 * time.Hour)
-	m := resumeTestModel([]PullRequest{pr, older})
+	m := resumeTestModel([]github.PullRequest{pr, older})
 	m.cli.timePreset = "10 minutes"
 	cutoff := m.sessionTimeCutoff()
-	require.Equal(t, []int{m.resolveIndex(makePRKey(pr), -1)}, m.visibleIndices())
+	require.Equal(t, []int{m.resolveIndex(github.MakePRKey(pr), -1)}, m.visibleIndices())
 
 	// Move the whole snapshot into the past to simulate a later launch.
 	age := -time.Hour
 	pr.UpdatedAt = pr.UpdatedAt.Add(age)
 	older.UpdatedAt = older.UpdatedAt.Add(age)
-	m = resumeTestModel([]PullRequest{pr, older})
+	m = resumeTestModel([]github.PullRequest{pr, older})
 	m.cli.timePreset = "10 minutes"
 	require.Empty(t, m.visibleIndices())
 	saved := savedSession{TimeCutoff: new(cutoff.Add(age))}
 	saved.restore(&m)
-	require.Equal(t, []int{m.resolveIndex(makePRKey(pr), -1)}, m.visibleIndices())
+	require.Equal(t, []int{m.resolveIndex(github.MakePRKey(pr), -1)}, m.visibleIndices())
 	m, _ = updateModel(t, m, refreshResultMsg{items: m.items})
 	require.Empty(t, m.visibleIndices())
 }
@@ -166,7 +169,7 @@ func TestResumeKeepsTimeFilteredRowsUntilRefresh(t *testing.T) {
 func TestResumeUsesTerminalEnvironment(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", root)
-	t.Setenv(envKeyGitHubToken, t.Name())
+	t.Setenv(github.EnvKeyToken, t.Name())
 	t.Setenv(cansi.ProgramResumeTokenEnv, t.Name())
 	m := resumeTestModel(nil)
 	for _, msg := range []tea.EnvMsg{nil, {cansi.ProgramResumeTokenEnv + "="}} {
@@ -188,17 +191,17 @@ func TestResumeUsesTerminalEnvironment(t *testing.T) {
 func TestResumeApprovalUsesConfirmedVisibility(t *testing.T) {
 	root := t.TempDir()
 	pr := approvalTestPR(1)
-	m := resumeTestModel([]PullRequest{pr})
+	m := resumeTestModel([]github.PullRequest{pr})
 	m.session = newTUISession(root, []string{"-i"}, "")
 	require.NotNil(t, m.session)
 	defer m.session.lock.Close()
-	m.cli.Review = valueReviewFilterSelfRequired
-	m.beginApproval([]prKey{makePRKey(pr)})
+	m.cli.Review = constant.ReviewFilterSelfRequired
+	m.beginApproval([]github.PRKey{github.MakePRKey(pr)})
 	require.Empty(t, m.visibleIndices())
 	m.saveSession()
 	saved := loadSession(root, strings.TrimPrefix(m.session.command.Args[1], resumeFlag))
 	require.NotNil(t, saved)
-	restored := resumeTestModel([]PullRequest{saved.PRs[0].pullRequest()})
+	restored := resumeTestModel([]github.PullRequest{saved.PRs[0].pullRequest()})
 	saved.applySettings(restored.cli, restored.cfg)
 	saved.restore(&restored)
 	require.Equal(t, []int{0}, restored.visibleIndices())
@@ -228,14 +231,14 @@ func TestResumedReviewWaitsForLiveContent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pr := approvalTestPR(1)
 			pr.NodeID = ""
-			key := makePRKey(pr)
-			m := resumeTestModel([]PullRequest{pr})
+			key := github.MakePRKey(pr)
+			m := resumeTestModel([]github.PullRequest{pr})
 			m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 				if strings.HasSuffix(req.URL.Path, "/reviews") ||
 					strings.HasSuffix(req.URL.Path, "/files") {
-					return jsonResponse(req, http.StatusOK, "[]"), nil
+					return githubtest.JSONResponse(req, http.StatusOK, "[]"), nil
 				}
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"head":{"sha":"current"},"body":"Live description"}`,
@@ -244,7 +247,7 @@ func TestResumedReviewWaitsForLiveContent(t *testing.T) {
 			m.actions.diffClient = testActionRunner(
 				t,
 				func(req *http.Request) (*http.Response, error) {
-					return jsonResponse(req, http.StatusOK, "+live patch"), nil
+					return githubtest.JSONResponse(req, http.StatusOK, "+live patch"), nil
 				},
 			).rest
 			saved := savedSession{
@@ -279,8 +282,8 @@ func TestResumedReviewWaitsForLiveContent(t *testing.T) {
 
 func TestFailedResumeReadRetriesBeforeApproval(t *testing.T) {
 	pr := approvalTestPR(1)
-	key := makePRKey(pr)
-	m := resumeTestModel([]PullRequest{pr})
+	key := github.MakePRKey(pr)
+	m := resumeTestModel([]github.PullRequest{pr})
 	saved := savedSession{View: tuiViewDiff, Active: key, Diff: "+saved"}
 	saved.restore(&m)
 	m, _ = updateModel(t, m, readDoneMsg{msg: diffFetchedMsg{key: key, err: errApproveTest}})
@@ -293,20 +296,20 @@ func TestFailedResumeReadRetriesBeforeApproval(t *testing.T) {
 
 func TestFailedNavigationPreservesLiveResumedDetail(t *testing.T) {
 	pr, next := approvalTestPR(1), approvalTestPR(2)
-	key := makePRKey(pr)
-	m := resumeTestModel([]PullRequest{pr, next})
+	key := github.MakePRKey(pr)
+	m := resumeTestModel([]github.PullRequest{pr, next})
 	saved := savedSession{
 		View:   tuiViewDetail,
 		Active: key,
 		Detail: PRDetail{Body: "Saved description"},
 	}
 	saved.restore(&m)
-	m.openDetail(m.resolveIndex(makePRKey(next), -1), 0)
+	m.openDetail(m.resolveIndex(github.MakePRKey(next), -1), 0)
 	m, _ = updateModel(t, m, detailFetchedMsg{
 		key: key, reviewVersion: m.reviewVersion(pr), detail: PRDetail{Body: "Live description"},
 	})
 	m, _ = updateModel(t, m, detailFetchedMsg{
-		key: makePRKey(next), reviewVersion: m.reviewVersion(next), err: errApproveTest,
+		key: github.MakePRKey(next), reviewVersion: m.reviewVersion(next), err: errApproveTest,
 	})
 	require.Equal(t, key, m.detailKey)
 	require.Equal(t, "Live description", m.detail.Body)
@@ -318,7 +321,9 @@ func TestResumedNamedSessionPreservesLocalFilterChoices(t *testing.T) {
 	cli.Drift = "0"
 	cli.ClosedBy.Values = []string{"closer"}
 	cli.MergedBy.Values = []string{"merger"}
-	saved := sessionPosition{Filters: TUIFiltersConfig{State: valueClosed, CI: ciStatusFailure}}
+	saved := sessionPosition{
+		Filters: TUIFiltersConfig{State: constant.ValueClosed, CI: github.CIStatusFailure},
+	}
 
 	search := *cli
 	search.Query = []string{"release"}
@@ -331,6 +336,6 @@ func TestResumedNamedSessionPreservesLocalFilterChoices(t *testing.T) {
 	require.Empty(t, cli.Drift)
 	require.Empty(t, cli.ClosedBy.Values)
 	require.Empty(t, cli.MergedBy.Values)
-	require.Equal(t, valueClosed, cli.State)
-	require.Equal(t, ciStatusFailure, cli.CI)
+	require.Equal(t, constant.ValueClosed, cli.State)
+	require.Equal(t, github.CIStatusFailure, cli.CI)
 }

@@ -1,20 +1,23 @@
-package main
+package github
 
 import (
 	"fmt"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/gechr/prl/internal/constant"
 )
 
-// needsReview reports whether a PR is awaiting review rather than ready to
+// NeedsReview reports whether a PR is awaiting review rather than ready to
 // merge, still a draft, or waiting for requested changes.
-func needsReview(pr PullRequest) bool {
-	if !strings.EqualFold(pr.State, valueOpen) || pr.IsDraft || pr.MergeStatus == MergeStatusReady {
+func NeedsReview(pr PullRequest) bool {
+	if !strings.EqualFold(pr.State, constant.ValueOpen) || pr.IsDraft ||
+		pr.MergeStatus == MergeStatusReady {
 		return false
 	}
-	return !pr.reviewDecisionLoaded ||
-		(pr.ReviewDecision != valueReviewApproved && pr.ReviewDecision != valueReviewChanges)
+	return !pr.ReviewDecisionLoaded ||
+		(pr.ReviewDecision != constant.ReviewApproved && pr.ReviewDecision != constant.ReviewChanges)
 }
 
 // Bot author constants.
@@ -40,11 +43,11 @@ const (
 func (m MergeStatus) String() string {
 	switch m {
 	case MergeStatusUnknown:
-		return valueUnknown
+		return constant.ValueUnknown
 	case MergeStatusReady:
-		return valueReady
+		return constant.ValueReady
 	case MergeStatusBlocked:
-		return valueBlocked
+		return constant.ValueBlocked
 	case MergeStatusCIPending:
 		return valueMergeCIPending
 	case MergeStatusCIFailed:
@@ -54,71 +57,71 @@ func (m MergeStatus) String() string {
 	case MergeStatusCIError:
 		return valueMergeCIError
 	case MergeStatusBehind:
-		return valueBehind
+		return constant.ValueBehind
 	}
 	return "unknown"
 }
 
-func (m MergeStatus) MarshalJSON() ([]byte, error) { //nolint:unparam // satisfies json.Marshaler
+func (m MergeStatus) MarshalJSON() ([]byte, error) {
 	return []byte(`"` + m.String() + `"`), nil
 }
 
-// resolvedStatus is the fully resolved display status of a PR,
+// ResolvedStatus is the fully resolved display status of a PR,
 // combining State, MergeStatus, and IsDraft into a single value.
-type resolvedStatus uint8
+type ResolvedStatus uint8
 
 const (
-	resolvedClosed      resolvedStatus = iota
-	resolvedMerged                     // merged
-	resolvedDraft                      // open + draft
-	resolvedDraftCIFail                // open + draft + CI failed
-	resolvedReady                      // open + CI pass + approved
-	resolvedCIPending                  // open + CI in progress
-	resolvedCIFailed                   // open + CI failed
-	resolvedCIError                    // open + workflow failed to start
-	resolvedBlocked                    // open + awaiting review
-	resolvedConflict                   // open + merge conflicts
-	resolvedBehind                     // open + CI pass + approved, but out of date
-	resolvedUnknown                    // unknown state
+	ResolvedClosed      ResolvedStatus = iota
+	ResolvedMerged                     // merged
+	ResolvedDraft                      // open + draft
+	ResolvedDraftCIFail                // open + draft + CI failed
+	ResolvedReady                      // open + CI pass + approved
+	ResolvedCIPending                  // open + CI in progress
+	ResolvedCIFailed                   // open + CI failed
+	ResolvedCIError                    // open + workflow failed to start
+	ResolvedBlocked                    // open + awaiting review
+	ResolvedConflict                   // open + merge conflicts
+	ResolvedBehind                     // open + CI pass + approved, but out of date
+	ResolvedUnknown                    // unknown state
 )
 
-// resolvePRStatus maps a PullRequest to its display status.
-func resolvePRStatus(pr PullRequest) resolvedStatus {
+// ResolveStatus maps a PullRequest to its display status.
+func ResolveStatus(pr PullRequest) ResolvedStatus {
 	state := strings.ToLower(pr.State)
-	if state == valueClosed {
-		return resolvedClosed
+	if state == constant.ValueClosed {
+		return ResolvedClosed
 	}
-	if state == valueMerged {
-		return resolvedMerged
+	if state == constant.ValueMerged {
+		return ResolvedMerged
 	}
-	if state != valueOpen {
-		return resolvedUnknown
+	if state != constant.ValueOpen {
+		return ResolvedUnknown
 	}
 	if pr.IsDraft {
 		if pr.MergeStatus == MergeStatusCIFailed {
-			return resolvedDraftCIFail
+			return ResolvedDraftCIFail
 		}
-		return resolvedDraft
+		return ResolvedDraft
 	}
 	switch pr.MergeStatus {
 	case MergeStatusReady:
-		return resolvedReady
+		return ResolvedReady
 	case MergeStatusCIPending:
-		return resolvedCIPending
+		return ResolvedCIPending
 	case MergeStatusCIFailed:
-		return resolvedCIFailed
+		return ResolvedCIFailed
 	case MergeStatusCIError:
-		return resolvedCIError
+		return ResolvedCIError
 	case MergeStatusBlocked:
-		return resolvedBlocked
+		return ResolvedBlocked
 	case MergeStatusConflict:
-		return resolvedConflict
+		return ResolvedConflict
 	case MergeStatusBehind:
-		return resolvedBehind
+		return ResolvedBehind
 	case MergeStatusUnknown:
-		return resolvedUnknown
+		return ResolvedUnknown
 	}
-	return resolvedUnknown
+	return ResolvedUnknown
 }
 
 type Author struct {
@@ -143,7 +146,7 @@ type PullRequest struct {
 	HeadRefName    string      `json:"-"`
 	BaseRefName    string      `json:"-"`
 	HeadRepoNWO    string      `json:"-"`
-	Stack          *PRStack    `json:"-"`
+	Stack          *Stack      `json:"-"`
 	StackPosition  int         `json:"-"`
 	ReviewDecision string      `json:"-"`
 	Repository     Repository  `json:"repository"`
@@ -153,29 +156,29 @@ type PullRequest struct {
 	UpdatedAt      time.Time   `json:"updatedAt"`
 	URL            string      `json:"url"`
 
-	requestedRef    string    // original CLI reference when GitHub redirects a renamed repository
-	statusFetchedAt time.Time // last successful merge/review status read
-	awaitingChecks  bool      // latest status read found no CI state on this head
-	headValidated   bool      // direct head read in this fetch, never persisted
-	automergeLoaded bool
-	// behind is whether the base branch requires the head to be brought up
+	RequestedRef    string    `json:"-"` // original CLI reference when GitHub redirects a renamed repository
+	StatusFetchedAt time.Time `json:"-"` // last successful merge/review status read
+	AwaitingChecks  bool      `json:"-"` // latest status read found no CI state on this head
+	HeadValidated   bool      `json:"-"` // direct head read in this fetch, never persisted
+	AutomergeLoaded bool      `json:"-"`
+	// Behind is whether the base branch requires the head to be brought up
 	// to date before merging.
-	behind               bool
-	reviewDecisionLoaded bool
-	viewerApproved       bool
-	viewerApprovalLoaded bool
-	viewerIsAuthor       bool
+	Behind               bool `json:"-"`
+	ReviewDecisionLoaded bool `json:"-"`
+	ViewerApproved       bool `json:"-"`
+	ViewerApprovalLoaded bool `json:"-"`
+	ViewerIsAuthor       bool `json:"-"`
 }
 
-// refSingleOwner is set when all results belong to a single owner,
+// RefSingleOwner is set when all results belong to a single owner,
 // causing Ref to omit the owner prefix for brevity.
-var refSingleOwner string
+var RefSingleOwner string
 
 // Ref returns a short GitHub-style reference.
 // When a single owner is active, returns "repo#123"; otherwise "owner/repo#123".
 func (pr PullRequest) Ref() string {
 	name := pr.Repository.NameWithOwner
-	if refSingleOwner != "" {
+	if RefSingleOwner != "" {
 		name = pr.Repository.Name
 	}
 	return fmt.Sprintf("%s#%d", name, pr.Number)
@@ -184,51 +187,6 @@ func (pr PullRequest) Ref() string {
 type Repository struct {
 	Name          string `json:"name"`
 	NameWithOwner string `json:"nameWithOwner"`
-}
-
-// OutputFormat determines how results are rendered.
-type OutputFormat int
-
-const (
-	OutputTable OutputFormat = iota
-	OutputBullet
-	OutputJSON
-	OutputRepo
-	OutputURL
-)
-
-func parseOutputFormat(s string) (OutputFormat, bool) {
-	switch s {
-	case valueTable, "t":
-		return OutputTable, true
-	case valueURL, "u":
-		return OutputURL, true
-	case valueBullet, "b":
-		return OutputBullet, true
-	case outputJSON, "j":
-		return OutputJSON, true
-	case valueRepo, "r":
-		return OutputRepo, true
-	default:
-		return 0, false
-	}
-}
-
-func (f OutputFormat) String() string {
-	switch f {
-	case OutputTable:
-		return valueTable
-	case OutputURL:
-		return valueURL
-	case OutputBullet:
-		return "bullet"
-	case OutputJSON:
-		return outputJSON
-	case OutputRepo:
-		return valueRepo
-	default:
-		return valueUnknown
-	}
 }
 
 // SortField determines the sort order for results.
@@ -240,13 +198,13 @@ const (
 	SortUpdated
 )
 
-func parseSortField(s string) (SortField, bool) {
+func ParseSortField(s string) (SortField, bool) {
 	switch s {
-	case valueName, "n":
+	case constant.ValueName, "n":
 		return SortName, true
-	case valueCreated, "c":
+	case constant.ValueCreated, "c":
 		return SortCreated, true
-	case valueUpdated, "u":
+	case constant.ValueUpdated, "u":
 		return SortUpdated, true
 	default:
 		return 0, false
@@ -256,58 +214,58 @@ func parseSortField(s string) (SortField, bool) {
 func (f SortField) String() string {
 	switch f {
 	case SortName:
-		return valueName
+		return constant.ValueName
 	case SortCreated:
-		return valueCreated
+		return constant.ValueCreated
 	case SortUpdated:
-		return valueUpdated
+		return constant.ValueUpdated
 	default:
-		return valueUnknown
+		return constant.ValueUnknown
 	}
 }
 
-// PRState filters pull requests by state.
-type PRState int
+// State filters pull requests by state.
+type State int
 
 const (
-	StateOpen PRState = iota
+	StateOpen State = iota
 	StateClosed
 	StateReady
 	StateMerged
 	StateAll
 )
 
-func parsePRState(s string) (PRState, bool) {
+func ParseState(s string) (State, bool) {
 	switch s {
-	case valueOpen, "o":
+	case constant.ValueOpen, "o":
 		return StateOpen, true
-	case valueClosed, "c":
+	case constant.ValueClosed, "c":
 		return StateClosed, true
-	case valueReady, "r":
+	case constant.ValueReady, "r":
 		return StateReady, true
-	case valueMerged, "m":
+	case constant.ValueMerged, "m":
 		return StateMerged, true
-	case valueAll, valueAny, "a":
+	case constant.ValueAll, constant.ValueAny, "a":
 		return StateAll, true
 	default:
 		return 0, false
 	}
 }
 
-func (s PRState) String() string {
+func (s State) String() string {
 	switch s {
 	case StateOpen:
-		return valueOpen
+		return constant.ValueOpen
 	case StateClosed:
-		return valueClosed
+		return constant.ValueClosed
 	case StateMerged:
-		return valueMerged
+		return constant.ValueMerged
 	case StateAll:
-		return valueAll
+		return constant.ValueAll
 	case StateReady:
-		return valueReady
+		return constant.ValueReady
 	default:
-		return valueUnknown
+		return constant.ValueUnknown
 	}
 }
 
@@ -322,25 +280,25 @@ const (
 )
 
 const (
-	ciConclusionActionRequired = "action_required"
-	ciConclusionCancelled      = "cancelled"
-	ciConclusionNeutral        = "neutral"
-	ciConclusionSkipped        = "skipped"
-	ciConclusionStale          = "stale"
-	ciConclusionTimedOut       = "timed_out"
-	ciStatusFailure            = "failure"
-	ciStatusPending            = "pending"
-	ciStatusSuccess            = "success"
-	ciFilterNotFailing         = "!" + ciStatusFailure
+	CIConclusionActionRequired = "action_required"
+	CIConclusionCancelled      = "cancelled"
+	CIConclusionNeutral        = "neutral"
+	CIConclusionSkipped        = "skipped"
+	CIConclusionStale          = "stale"
+	CIConclusionTimedOut       = "timed_out"
+	CIStatusFailure            = "failure"
+	CIStatusPending            = "pending"
+	CIStatusSuccess            = "success"
+	CIFilterNotFailing         = "!" + CIStatusFailure
 )
 
-func parseCIStatus(s string) (CIStatus, bool) {
+func ParseCIStatus(s string) (CIStatus, bool) {
 	switch s {
-	case ciStatusSuccess, "s", "pass", "passed":
+	case CIStatusSuccess, "s", "pass", "passed":
 		return CISuccess, true
-	case ciStatusFailure, "f", "fail", "failed":
+	case CIStatusFailure, "f", "fail", "failed":
 		return CIFailure, true
-	case ciStatusPending, "p":
+	case CIStatusPending, "p":
 		return CIPending, true
 	default:
 		return 0, false
@@ -350,11 +308,11 @@ func parseCIStatus(s string) (CIStatus, bool) {
 func (c CIStatus) String() string {
 	switch c {
 	case CISuccess:
-		return ciStatusSuccess
+		return CIStatusSuccess
 	case CIFailure:
-		return ciStatusFailure
+		return CIStatusFailure
 	case CIPending:
-		return ciStatusPending
+		return CIStatusPending
 	case CINone:
 		return ""
 	}
@@ -371,12 +329,12 @@ type CIFilter struct {
 	exclude []CIStatus
 }
 
-// parseCIFilter parses a comma-separated list of CI statuses, each optionally
+// ParseCIFilter parses a comma-separated list of CI statuses, each optionally
 // negated with a leading "!" or "-" (e.g. "!failure" or "success,pending").
 // Every token is canonicalised before a status that is both included and
 // excluded cancels out. Empty tokens, bare negators and unknown statuses are
 // rejected.
-func parseCIFilter(s string) (CIFilter, bool) {
+func ParseCIFilter(s string) (CIFilter, bool) {
 	if strings.TrimSpace(s) == "" {
 		return CIFilter{}, true
 	}
@@ -387,7 +345,7 @@ func parseCIFilter(s string) (CIFilter, bool) {
 		if value == "" {
 			return CIFilter{}, false
 		}
-		status, ok := parseCIStatus(value)
+		status, ok := ParseCIStatus(value)
 		if !ok {
 			return CIFilter{}, false
 		}
@@ -421,22 +379,22 @@ func (f CIFilter) Active() bool {
 // PRs without a CI status (unknown, conflict) only pass exclusion-only filters.
 func (f CIFilter) Matches(pr PullRequest) bool {
 	if len(f.include) > 0 && !slices.ContainsFunc(f.include, func(ci CIStatus) bool {
-		return matchesCI(pr, ci)
+		return MatchesCI(pr, ci)
 	}) {
 		return false
 	}
 	return !slices.ContainsFunc(f.exclude, func(ci CIStatus) bool {
-		return matchesCI(pr, ci)
+		return MatchesCI(pr, ci)
 	})
 }
 
 // String returns the canonical form: included statuses, then negated ones.
 func (f CIFilter) String() string {
-	return f.join(func(ci CIStatus) string { return ci.String() })
+	return f.Join(func(ci CIStatus) string { return ci.String() })
 }
 
-// join renders each status with name and negates excluded ones with "!".
-func (f CIFilter) join(name func(CIStatus) string) string {
+// Join renders each status with name and negates excluded ones with "!".
+func (f CIFilter) Join(name func(CIStatus) string) string {
 	parts := make([]string, 0, len(f.include)+len(f.exclude))
 	for _, ci := range f.include {
 		parts = append(parts, name(ci))

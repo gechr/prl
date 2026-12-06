@@ -20,20 +20,23 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
-func stackTestPRs() []PullRequest {
+func stackTestPRs() []github.PullRequest {
 	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
-	repo := Repository{Name: "repo", NameWithOwner: "owner/repo"}
-	stack := &PRStack{ID: "example-stack", BaseRefName: "main"}
-	prs := make([]PullRequest, 4)
+	repo := github.Repository{Name: "repo", NameWithOwner: "owner/repo"}
+	stack := &github.Stack{ID: "example-stack", BaseRefName: "main"}
+	prs := make([]github.PullRequest, 4)
 	for i := range prs {
-		prs[i] = PullRequest{
-			Number: i + 1, Title: "middle", State: valueOpen,
+		prs[i] = github.PullRequest{
+			Number: i + 1, Title: "middle", State: constant.ValueOpen,
 			Repository: repo, HeadRepoNWO: repo.NameWithOwner,
 			HeadRefName: fmt.Sprintf("feature/layer-%d", i+1), BaseRefName: "main",
-			CreatedAt: now, UpdatedAt: now, Author: Author{Login: "middle"},
+			CreatedAt: now, UpdatedAt: now, Author: github.Author{Login: "middle"},
 			URL: fmt.Sprintf("https://github.com/owner/repo/pull/%d", i+1),
 		}
 		if i < 3 {
@@ -52,7 +55,7 @@ func stackTestPRs() []PullRequest {
 	return prs
 }
 
-func stackRows(prs []PullRequest) []TableRow {
+func stackRows(prs []github.PullRequest) []TableRow {
 	models := buildPRRowModels(prs, "", nil)
 	rows := make([]TableRow, len(models))
 	for i, model := range models {
@@ -82,17 +85,23 @@ func newStackTestModel(t *testing.T) tuiModel {
 		tty:         true,
 		styles:      newTuiStyles(),
 		filterInput: textinput.New(),
-		selected:    make(prKeys),
+		selected:    make(github.PRKeys),
 		sortColumn:  colNumber,
 		sortAsc:     true,
 	}
-	m.cli.Columns.Values = []string{colTitle, colRef, colNumber, valueCreated, valueUpdated}
+	m.cli.Columns.Values = []string{
+		colTitle,
+		colRef,
+		colNumber,
+		constant.ValueCreated,
+		constant.ValueUpdated,
+	}
 	m.header, m.rows, m.colWidths = m.rerender()
 	return m
 }
 
 func TestStackSortUsesOnlyTopPR(t *testing.T) {
-	for _, column := range []string{colTitle, colNumber, colAuthor, valueCreated, valueUpdated} {
+	for _, column := range []string{colTitle, colNumber, colAuthor, constant.ValueCreated, constant.ValueUpdated} {
 		for _, asc := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/ascending=%t", column, asc), func(t *testing.T) {
 				defs := testPRL.allColumnDefs(tableLayout{})
@@ -112,7 +121,7 @@ func TestStackSortUsesOnlyTopPR(t *testing.T) {
 
 func TestStackDefaultOrderUsesTopPRPosition(t *testing.T) {
 	prs := stackTestPRs()
-	rows := stackRows([]PullRequest{prs[0], prs[3], prs[2], prs[1]})
+	rows := stackRows([]github.PullRequest{prs[0], prs[3], prs[2], prs[1]})
 	grouped := groupStackRows(rows, nil, "", false)
 	require.Equal(t, []int{10, 2, 99, 1}, stackRowNumbers(grouped))
 	require.Equal(t, "repo · feature/layer… · 3 PRs onto main", grouped[1].Item.StackHeader)
@@ -120,7 +129,7 @@ func TestStackDefaultOrderUsesTopPRPosition(t *testing.T) {
 
 func TestStackNativeIdentityHandlesMissingIntermediatePR(t *testing.T) {
 	prs := stackTestPRs()
-	grouped := groupStackRows(stackRows([]PullRequest{prs[0], prs[2]}), nil, "", false)
+	grouped := groupStackRows(stackRows([]github.PullRequest{prs[0], prs[2]}), nil, "", false)
 	require.Equal(t, []int{2, 1}, stackRowNumbers(grouped))
 	require.Equal(t, grouped[0].Item.StackKey, grouped[1].Item.StackKey)
 	require.Equal(t, "repo · feature/layer… · 2 PRs onto main", grouped[0].Item.StackHeader)
@@ -151,7 +160,7 @@ func TestStackLegacyRejectsAmbiguousOrUnrelatedBranches(t *testing.T) {
 			case "fork":
 				prs[0].HeadRepoNWO = "fork/repo"
 			case "different repo":
-				prs[1].Repository = Repository{Name: "other", NameWithOwner: "owner/other"}
+				prs[1].Repository = github.Repository{Name: "other", NameWithOwner: "owner/other"}
 			case "branching":
 				prs[2].BaseRefName = prs[0].HeadRefName
 			case "duplicate head":
@@ -203,8 +212,8 @@ func TestStackListIDsAndHitTesting(t *testing.T) {
 
 func TestStackIndexWidthFollowsRefresh(t *testing.T) {
 	m := newStackTestModel(t)
-	prs := make([]PullRequest, stackAlphabetSize+1)
-	stack := &PRStack{ID: "stack"}
+	prs := make([]github.PullRequest, stackAlphabetSize+1)
+	stack := &github.Stack{ID: "stack"}
 	for i := range prs {
 		prs[i] = approvalTestPR(i + 1)
 		prs[i].Stack, prs[i].StackPosition = stack, i+1
@@ -220,9 +229,14 @@ func TestStackIndexWidthFollowsRefresh(t *testing.T) {
 
 func TestStackClickFollowsDisplayedGroup(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	prs := []PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3), approvalTestPR(4)}
+	prs := []github.PullRequest{
+		approvalTestPR(1),
+		approvalTestPR(2),
+		approvalTestPR(3),
+		approvalTestPR(4),
+	}
 	for i := range prs {
-		prs[i].Stack = &PRStack{ID: fmt.Sprintf("group-%d", i/2)}
+		prs[i].Stack = &github.Stack{ID: fmt.Sprintf("group-%d", i/2)}
 		prs[i].StackPosition = i%2 + 1
 	}
 	m := listTUIModel(prs...)
@@ -239,7 +253,7 @@ func TestStackClickFollowsDisplayedGroup(t *testing.T) {
 		Y:      body.Min.Y,
 		Button: tea.MouseLeft,
 	}
-	items := buildPRRowModels([]PullRequest{prs[2], prs[3], prs[0], prs[1]}, "", nil)
+	items := buildPRRowModels([]github.PullRequest{prs[2], prs[3], prs[0], prs[1]}, "", nil)
 	m, _ = updateModel(t, m, refreshResultMsg{items: items})
 	other := m.listLines()[0].stackKey
 	require.NotEqual(t, first, other)
@@ -382,7 +396,7 @@ func TestStackFooterTracksAvailableActions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := m
-			m.selected = make(prKeys)
+			m.selected = make(github.PRKeys)
 			if tc.selectedRow >= 0 {
 				m.selected[m.rowKeyAt(tc.selectedRow)] = true
 			}
@@ -435,7 +449,7 @@ func TestStackMetadataGraphQLShapeAndCache(t *testing.T) {
 
 func TestHydrateStackMetadataRESTFallback(t *testing.T) {
 	requests := 0
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		requests++
 		body, err := io.ReadAll(req.Body)
 		require.NoError(t, err)
@@ -459,7 +473,7 @@ func TestHydrateStackMetadataRESTFallback(t *testing.T) {
 		api.ClientOptions{AuthToken: "test", Host: "github.com", Transport: transport},
 	)
 	require.NoError(t, err)
-	prs := []PullRequest{{NodeID: "example-pr"}}
+	prs := []github.PullRequest{{NodeID: "example-pr"}}
 	require.NoError(t, hydrateStackMetadata(gql, prs))
 	require.Equal(t, "feature/top", prs[0].HeadRefName)
 	require.Equal(t, "main", prs[0].Stack.BaseRefName)
@@ -631,8 +645,8 @@ func TestStackShiftMoveSkipsFoldedHeaderSelection(t *testing.T) {
 
 func TestStackLabelPreservesUnicode(t *testing.T) {
 	rows := []TableRow{
-		{Item: PRRowModel{PR: PullRequest{HeadRefName: "feature/éclair"}}},
-		{Item: PRRowModel{PR: PullRequest{HeadRefName: "feature/être"}}},
+		{Item: PRRowModel{PR: github.PullRequest{HeadRefName: "feature/éclair"}}},
+		{Item: PRRowModel{PR: github.PullRequest{HeadRefName: "feature/être"}}},
 	}
 	require.Equal(t, "feature/être", stackLabel(rows))
 }

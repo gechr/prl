@@ -10,7 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop/desktoptest"
+	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/stretchr/testify/require"
 )
@@ -40,7 +42,7 @@ func TestDesktopActionFailures(t *testing.T) {
 			t.Run(view.name+"/"+action.label, func(t *testing.T) {
 				pr := approvalTestPR(1)
 				m := actionViewTestModel(view.kind, pr)
-				m.selected[makePRKey(pr)] = true
+				m.selected[github.MakePRKey(pr)] = true
 				want := action.label + " failed: " + action.failure
 				m.width = max(m.width, ansi.StringWidth(want)+4)
 				h := newTUIHarness(t, m)
@@ -63,15 +65,15 @@ func TestActionVisibilityFollowsFilters(t *testing.T) {
 		state  string
 		shown  bool
 	}{
-		{"approve open", tuiActionApproved, valueOpen, true},
-		{"merge open", tuiActionMerged, valueOpen, false},
-		{"merge all", tuiActionMerged, valueAll, true},
-		{"merge merged", tuiActionMerged, valueMerged, true},
-		{"close open", tuiActionClosed, valueOpen, false},
-		{"close all", tuiActionClosed, valueAll, true},
-		{"automerge open", tuiActionAutomerged, valueOpen, true},
-		{"enqueue open", tuiActionEnqueued, valueOpen, true},
-		{"unsubscribe open", tuiActionUnsubscribed, valueOpen, true},
+		{"approve open", tuiActionApproved, constant.ValueOpen, true},
+		{"merge open", tuiActionMerged, constant.ValueOpen, false},
+		{"merge all", tuiActionMerged, constant.ValueAll, true},
+		{"merge merged", tuiActionMerged, constant.ValueMerged, true},
+		{"close open", tuiActionClosed, constant.ValueOpen, false},
+		{"close all", tuiActionClosed, constant.ValueAll, true},
+		{"automerge open", tuiActionAutomerged, constant.ValueOpen, true},
+		{"enqueue open", tuiActionEnqueued, constant.ValueOpen, true},
+		{"unsubscribe open", tuiActionUnsubscribed, constant.ValueOpen, true},
 	} {
 		for _, batch := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/batch=%t", tt.name, batch), func(t *testing.T) {
@@ -79,18 +81,18 @@ func TestActionVisibilityFollowsFilters(t *testing.T) {
 				m.cli.State = tt.state
 				key := m.rowKeyAt(0)
 				if tt.action == tuiActionApproved {
-					m.beginApproval([]prKey{key})
+					m.beginApproval([]github.PRKey{key})
 					require.True(t, isShown(m, key))
 				}
 				var msg tea.Msg = actionMsg{key: key, action: tt.action}
 				if batch {
-					msg = batchActionMsg{action: tt.action, count: 1, keys: []prKey{key}}
+					msg = batchActionMsg{action: tt.action, count: 1, keys: []github.PRKey{key}}
 				}
 				m, _ = updateModel(t, m, msg)
 				require.Equal(t, tt.shown, isShown(m, key))
 				if tt.action == tuiActionMerged {
-					require.Equal(t, valueMerged, m.rows[0].Item.PR.State)
-					m.cli.State = valueAll
+					require.Equal(t, constant.ValueMerged, m.rows[0].Item.PR.State)
+					m.cli.State = constant.ValueAll
 					m.filterHidden = m.locallyFilteredKeys()
 					require.True(t, isShown(m, key))
 				}
@@ -102,14 +104,14 @@ func TestActionVisibilityFollowsFilters(t *testing.T) {
 func TestRefreshAppliesStateFiltersImmediately(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1), approvalTestPR(2))
 	merged := approvalTestPR(1)
-	merged.State = valueMerged
-	key := makePRKey(merged)
+	merged.State = constant.ValueMerged
+	key := github.MakePRKey(merged)
 	m, _ = updateModel(t, m, refreshResultMsg{
 		items: []PRRowModel{{PR: merged}, {PR: approvalTestPR(2)}},
 	})
 	require.False(t, isShown(m, key))
 	require.Len(t, m.visibleIndices(), 1)
-	m.cli.State = valueAll
+	m.cli.State = constant.ValueAll
 	require.True(t, isShown(m, key))
 }
 
@@ -119,8 +121,8 @@ func TestBatchMergeKeepsAutomergeVisible(t *testing.T) {
 	m, _ = updateModel(t, m, batchActionMsg{
 		action:  tuiActionMerged,
 		count:   2,
-		keys:    []prKey{k1, k2},
-		actions: map[prKey]tuiAction{k1: tuiActionMerged, k2: tuiActionAutomerged},
+		keys:    []github.PRKey{k1, k2},
+		actions: map[github.PRKey]tuiAction{k1: tuiActionMerged, k2: tuiActionAutomerged},
 	})
 	require.False(t, isShown(m, k1))
 	require.True(t, isShown(m, k2))
@@ -138,7 +140,7 @@ func TestConfirmedActionSurvivesStaleRefresh(t *testing.T) {
 			})
 			require.False(t, isShown(m, key))
 			require.Contains(t, m.pendingActions, key)
-			m.cli.State = valueAll
+			m.cli.State = constant.ValueAll
 			m.filterHidden = m.locallyFilteredKeys()
 			require.True(t, isShown(m, key))
 			fresh := *m.prForKey(key)

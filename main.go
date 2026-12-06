@@ -25,6 +25,7 @@ import (
 	"github.com/gechr/primer/pick"
 	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/desktop"
+	"github.com/gechr/prl/internal/github"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 	"github.com/gechr/x/terminal"
@@ -93,7 +94,7 @@ func exitCode(err error) int {
 	case errors.Is(err, app.ErrFatal):
 		return 1
 	default:
-		clog.Fatal().Err(withGitHubErrorDetail(err)).Send()
+		clog.Fatal().Err(github.WithErrorDetail(err)).Send()
 	}
 	return 1
 }
@@ -167,7 +168,7 @@ func (c *CLI) run(rt *conductor.Runtime) error {
 	cli.Normalize(cfg)
 
 	// When a single owner is active, Ref() omits the owner prefix for brevity.
-	refSingleOwner = singleOwner(cli.Owner.Values)
+	github.RefSingleOwner = singleOwner(cli.Owner.Values)
 
 	// Apply output mode overrides based on action flags
 	cli.ApplyOutputOverrides()
@@ -198,19 +199,19 @@ func (c *CLI) run(rt *conductor.Runtime) error {
 	}
 
 	// Ensure GitHub authentication before any API calls
-	if err = ensureGHAuth(); err != nil {
+	if err = github.EnsureAuth(); err != nil {
 		return err
 	}
 
 	// Create REST client
-	clients, err := newGitHubClients(cli.Debug)
+	clients, err := github.NewClients(cli.Debug)
 	if err != nil {
 		return err
 	}
 
 	// Count mode: use API total_count (single lightweight request)
 	if cli.Count {
-		count, cErr := executeCount(clients.rest, params)
+		count, cErr := executeCount(clients.REST, params)
 		if cErr != nil {
 			return cErr
 		}
@@ -374,13 +375,13 @@ func watchInterval(n int) time.Duration {
 	if d > watchMaxInterval {
 		return watchMaxInterval
 	}
-	return refreshCooldownDelay(d)
+	return github.RefreshCooldownDelay(d)
 }
 
 func watchRefreshBaseDelay(n int, override *time.Duration) time.Duration {
 	d := watchInterval(n)
 	if override != nil && *override > d {
-		return refreshCooldownDelay(*override)
+		return github.RefreshCooldownDelay(*override)
 	}
 	return d
 }
@@ -388,7 +389,7 @@ func watchRefreshBaseDelay(n int, override *time.Duration) time.Duration {
 // runWatch refreshes search membership periodically and updates streamed PRs by reference.
 func runWatch(
 	p *prl,
-	clients *githubClients,
+	clients *github.Clients,
 	cli *CLI,
 	cfg *Config,
 	tty bool,
@@ -398,7 +399,7 @@ func runWatch(
 	// First fetch with spinner before entering the alternate screen.
 	type fetchResult struct {
 		output string
-		prs    []PullRequest
+		prs    []github.PullRequest
 		events prEvents
 		err    error
 	}
@@ -407,12 +408,12 @@ func runWatch(
 		err     error
 	}
 	cache := newListMetadataCache()
-	read := func(readCLI *CLI, previous []PullRequest, changed prEvents) fetchResult {
+	read := func(readCLI *CLI, previous []github.PullRequest, changed prEvents) fetchResult {
 		if len(changed) == 0 {
 			out, prs, err := buildOutput(p, clients, readCLI, cfg, tty, params, cache)
 			return fetchResult{output: out, prs: prs, err: err}
 		}
-		gql, err := clients.graphQL()
+		gql, err := clients.GraphQL()
 		if err != nil {
 			return fetchResult{events: changed, err: err}
 		}
@@ -477,34 +478,34 @@ func runWatch(
 	validations := make(chan validationResult, 1)
 	validating := 0
 	refreshFailed := false
-	fetch := func(previous []PullRequest, changed prEvents) {
+	fetch := func(previous []github.PullRequest, changed prEvents) {
 		refreshFailed = false
 		go func() { results <- read(cli, previous, changed) }()
 	}
-	validate := func(prs []PullRequest) {
-		validationClient, err := clients.graphQL()
+	validate := func(prs []github.PullRequest) {
+		validationClient, err := clients.GraphQL()
 		if err != nil {
 			clog.Debug().Err(err).Msg("Head validation unavailable")
 			return
 		}
 		validating++
-		go func(prs []PullRequest, cache *listMetadataCache) {
+		go func(prs []github.PullRequest, cache *listMetadataCache) {
 			changed, err := validateCachedHeads(validationClient, prs, cache)
 			validations <- validationResult{changed: changed, err: err}
-		}(append([]PullRequest(nil), prs...), cache)
+		}(append([]github.PullRequest(nil), prs...), cache)
 	}
 
 	var (
 		fetching     bool
 		interval     time.Duration
 		lastOutput   string
-		lastPRs      []PullRequest
+		lastPRs      []github.PullRequest
 		nextFetchAt  time.Time
 		eventRetryAt time.Time
 		spinnerTick  int
 	)
 
-	streams := newEventStreams(cfg.Features.EventStreams, pullRequestEvents, clients.events)
+	streams := newEventStreams(cfg.Features.EventStreams, pullRequestEvents, clients.Events)
 	defer streams.close()
 	streams.sync(r.prs)
 
@@ -549,7 +550,7 @@ func runWatch(
 				if r.events != nil {
 					eventRetryAt = streams.retryRead(r.events, r.err)
 				}
-				clog.Error().Err(withGitHubErrorDetail(r.err)).Msg("Refresh failed")
+				clog.Error().Err(github.WithErrorDetail(r.err)).Msg("Refresh failed")
 			case r.output != "":
 				lastOutput = r.output
 				lastPRs = r.prs
@@ -562,7 +563,7 @@ func runWatch(
 			streams.sync(lastPRs)
 			if r.events != nil && r.err == nil && needsListMergeStatus(cli) {
 				for _, pr := range r.prs {
-					streams.followUpHead(pr, r.events[makePRKey(pr)])
+					streams.followUpHead(pr, r.events[github.MakePRKey(pr)])
 				}
 			}
 			if r.events == nil {
@@ -647,7 +648,7 @@ func shouldDeferInitialWatchEnrichment(cli *CLI, tty bool) bool {
 	if cli.Quick || cli.OutputFormat() != OutputTable {
 		return false
 	}
-	if cli.PRState() == StateReady || cli.CIFilter().Active() {
+	if cli.PRState() == github.StateReady || cli.CIFilter().Active() {
 		return false
 	}
 	if len(cli.ClosedBy.Values) > 0 || len(cli.MergedBy.Values) > 0 {
@@ -658,7 +659,7 @@ func shouldDeferInitialWatchEnrichment(cli *CLI, tty bool) bool {
 
 // Grouped output uses search fields unless a readiness or CI filter needs enrichment.
 func needsListMergeStatus(cli *CLI) bool {
-	needsEnrich := cli.PRState() == StateReady || cli.CIFilter().Active()
+	needsEnrich := cli.PRState() == github.StateReady || cli.CIFilter().Active()
 	return needsEnrich || !cli.Quick && cli.OutputFormat() == OutputTable && !cli.GroupActive()
 }
 
@@ -666,14 +667,14 @@ func needsListMergeStatus(cli *CLI) bool {
 // rendered output string, the PRs (for re-rendering on resize), and any error.
 func buildOutput(
 	p *prl,
-	clients *githubClients,
+	clients *github.Clients,
 	cli *CLI,
 	cfg *Config,
 	tty bool,
 	params *SearchParams,
 	cache *listMetadataCache,
-) (string, []PullRequest, error) {
-	loader := listLoader{rest: clients.rest, graphQL: clients.graphQL, cache: cache}
+) (string, []github.PullRequest, error) {
+	loader := listLoader{rest: clients.REST, graphQL: clients.GraphQL, cache: cache}
 	result, err := loader.load(cli, params)
 	if err != nil || len(result.prs) == 0 {
 		return "", nil, err
@@ -712,7 +713,7 @@ func renderOutput(
 	cli *CLI,
 	cfg *Config,
 	tty bool,
-	prs []PullRequest,
+	prs []github.PullRequest,
 ) (string, error) {
 	p = p.forTerminal(tty)
 	switch cli.OutputFormat() {
@@ -741,7 +742,7 @@ func renderOutput(
 // after clearing the spinner.
 func runOnce(
 	prl *prl,
-	clients *githubClients,
+	clients *github.Clients,
 	cli *CLI,
 	cfg *Config,
 	tty bool,
@@ -750,7 +751,7 @@ func runOnce(
 ) (string, error) {
 	prl = prl.forTerminal(tty)
 
-	loader := listLoader{rest: clients.rest, graphQL: clients.graphQL}
+	loader := listLoader{rest: clients.REST, graphQL: clients.GraphQL}
 	result, err := loader.load(cli, params)
 	if err != nil {
 		return "", err
@@ -792,7 +793,7 @@ func runOnce(
 			return "", gErr
 		}
 		if !asJSON {
-			out += groupCapSuffix(clients.rest, cli, params, result.rawFetched, tty)
+			out += groupCapSuffix(clients.REST, cli, params, result.rawFetched, tty)
 		}
 		return out, nil
 	}
@@ -888,7 +889,7 @@ func runOnce(
 }
 
 // runInteractive shows the multi-select prompt and dispatches to send or action runner.
-func runInteractive(cli *CLI, clients *githubClients, cfg *Config, rows []TableRow) error {
+func runInteractive(cli *CLI, clients *github.Clients, cfg *Config, rows []TableRow) error {
 	selected, err := interactiveSelect(rows, buildActionHeader(cli))
 	if errors.Is(err, pick.ErrCanceled) {
 		return app.ErrCanceled
@@ -900,7 +901,7 @@ func runInteractive(cli *CLI, clients *githubClients, cfg *Config, rows []TableR
 		return app.ErrCanceled
 	}
 
-	selectedPRs := make([]PullRequest, len(selected))
+	selectedPRs := make([]github.PullRequest, len(selected))
 	for i, row := range selected {
 		selectedPRs[i] = row.Item.PR
 	}
@@ -926,11 +927,11 @@ func runInteractive(cli *CLI, clients *githubClients, cfg *Config, rows []TableR
 // runActions executes PR action flags (approve, edit, close, etc.) if any are set.
 // After enabling automerge (--merge), it updates the in-memory PR structs so
 // downstream consumers (e.g. --send Slack reactions) reflect the new state.
-func runActions(cli *CLI, clients *githubClients, prs []PullRequest) error {
+func runActions(cli *CLI, clients *github.Clients, prs []github.PullRequest) error {
 	if !cli.HasAction() {
 		return nil
 	}
-	actions, err := clients.actionRunner(cli)
+	actions, err := actionRunnerFor(clients, cli)
 	if err != nil {
 		return err
 	}
@@ -944,14 +945,14 @@ func runActions(cli *CLI, clients *githubClients, prs []PullRequest) error {
 	if cli.Merge != nil {
 		for i := range prs {
 			prs[i].Automerge = *cli.Merge
-			prs[i].automergeLoaded = true
+			prs[i].AutomergeLoaded = true
 		}
 	}
 	return nil
 }
 
 // runInteractiveSend sends selected PRs to Slack via the plugin.
-func runInteractiveSend(cli *CLI, cfg *Config, prs []PullRequest) error {
+func runInteractiveSend(cli *CLI, cfg *Config, prs []github.PullRequest) error {
 	return pluginSlackSend(cfg, cli.SendTo, prs)
 }
 

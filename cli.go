@@ -11,6 +11,8 @@ import (
 	"github.com/gechr/conductor"
 	cli "github.com/gechr/conductor/cli/kong"
 	"github.com/gechr/forge"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	xfilepath "github.com/gechr/x/filepath"
 	xslices "github.com/gechr/x/slices"
 	xstrings "github.com/gechr/x/strings"
@@ -391,7 +393,7 @@ func (c *CLI) Validate() error {
 		}
 	}
 	if c.Sort != nil {
-		if _, ok := parseSortField(*c.Sort); !ok {
+		if _, ok := github.ParseSortField(*c.Sort); !ok {
 			return fmt.Errorf(
 				"invalid --sort value %q (valid: name/n, created/c, updated/u)",
 				*c.Sort,
@@ -399,7 +401,7 @@ func (c *CLI) Validate() error {
 		}
 	}
 	if c.State != "" {
-		if _, ok := parsePRState(c.State); !ok {
+		if _, ok := github.ParseState(c.State); !ok {
 			return fmt.Errorf(
 				"invalid --state value %q (valid: open/o, closed/c, ready/r, merged/m, all/a)",
 				c.State,
@@ -407,7 +409,7 @@ func (c *CLI) Validate() error {
 		}
 	}
 	if c.CI != "" {
-		if _, ok := parseCIFilter(c.CI); !ok {
+		if _, ok := github.ParseCIFilter(c.CI); !ok {
 			return fmt.Errorf(
 				"invalid --ci value %q (valid: success/pass/passed/s, failure/fail/failed/f, pending/p, comma-separated, prefix with ! or - to exclude)",
 				c.CI,
@@ -416,11 +418,11 @@ func (c *CLI) Validate() error {
 	}
 	if c.Review != "" {
 		switch c.Review {
-		case valueReviewFilterNone,
-			valueReviewFilterRequired,
-			valueReviewFilterSelfRequired,
-			valueReviewFilterApproved,
-			valueReviewFilterChanges:
+		case constant.ReviewFilterNone,
+			constant.ReviewFilterRequired,
+			constant.ReviewFilterSelfRequired,
+			constant.ReviewFilterApproved,
+			constant.ReviewFilterChanges:
 			// valid
 		default:
 			return fmt.Errorf(
@@ -448,8 +450,8 @@ func (c *CLI) Normalize(cfg *Config) {
 	// Normalize "any" -> "all" for author
 	if c.Author != nil {
 		for i, v := range c.Author.Values {
-			if strings.ToLower(v) == valueAny {
-				c.Author.Values[i] = valueAll
+			if strings.ToLower(v) == constant.ValueAny {
+				c.Author.Values[i] = constant.ValueAll
 			} else {
 				c.Author.Values[i] = normalizeUserAlias(v)
 			}
@@ -458,8 +460,8 @@ func (c *CLI) Normalize(cfg *Config) {
 	// Normalize other CSV flags
 	normalizeCSV := func(values []string) []string {
 		for i, v := range values {
-			if strings.ToLower(v) == valueAny {
-				values[i] = valueAll
+			if strings.ToLower(v) == constant.ValueAny {
+				values[i] = constant.ValueAll
 			}
 		}
 		return values
@@ -511,15 +513,15 @@ func (c *CLI) Normalize(cfg *Config) {
 	}
 	// --closed-by / --merged-by imply state and sort-by-updated
 	if len(c.ClosedBy.Values) > 0 && !c.stateExplicit {
-		c.State = valueClosed
-		clog.Debug().Msgf("--closed-by implied --state=%s", valueClosed)
+		c.State = constant.ValueClosed
+		clog.Debug().Msgf("--closed-by implied --state=%s", constant.ValueClosed)
 	}
 	if len(c.MergedBy.Values) > 0 && !c.stateExplicit {
-		c.State = valueMerged
-		clog.Debug().Msgf("--merged-by implied --state=%s", valueMerged)
+		c.State = constant.ValueMerged
+		clog.Debug().Msgf("--merged-by implied --state=%s", constant.ValueMerged)
 	}
 	if (len(c.ClosedBy.Values) > 0 || len(c.MergedBy.Values) > 0) && !c.sortExplicit {
-		updated := valueUpdated
+		updated := constant.ValueUpdated
 		c.Sort = &updated
 		if len(c.ClosedBy.Values) > 0 {
 			clog.Debug().Msg("--closed-by implied --sort=updated")
@@ -547,7 +549,7 @@ func (c *CLI) Normalize(cfg *Config) {
 		c.Unsubscribe ||
 		c.Approve
 	if c.Author == nil && hasUserFilter {
-		c.Author = &CSVFlag{Values: []string{valueAll}}
+		c.Author = &CSVFlag{Values: []string{constant.ValueAll}}
 		clog.Debug().Msg("user-oriented filter implied --author=any")
 	}
 	// --send is restricted to your own PRs, so default to @me rather than the
@@ -658,13 +660,13 @@ func (c *CLI) OutputFormat() OutputFormat {
 }
 
 // SortField returns the parsed sort field.
-func (c *CLI) SortField() SortField {
+func (c *CLI) SortField() github.SortField {
 	if c.Sort == nil {
-		return SortName
+		return github.SortName
 	}
-	f, ok := parseSortField(*c.Sort)
+	f, ok := github.ParseSortField(*c.Sort)
 	if !ok {
-		return SortName
+		return github.SortName
 	}
 	return f
 }
@@ -675,22 +677,22 @@ func (c *CLI) SortExplicit() bool {
 }
 
 // PRState returns the parsed PR state.
-func (c *CLI) PRState() PRState {
-	s, ok := parsePRState(c.State)
+func (c *CLI) PRState() github.State {
+	s, ok := github.ParseState(c.State)
 	if !ok {
-		return StateOpen
+		return github.StateOpen
 	}
 	return s
 }
 
 // CIFilter returns the parsed CI filter.
-func (c *CLI) CIFilter() CIFilter {
-	f, _ := parseCIFilter(c.CI)
+func (c *CLI) CIFilter() github.CIFilter {
+	f, _ := github.ParseCIFilter(c.CI)
 	return f
 }
 
 func (c *CLI) ReviewSelfRequired() bool {
-	return c.Review == valueReviewFilterSelfRequired
+	return c.Review == constant.ReviewFilterSelfRequired
 }
 
 // LimitValue returns the effective limit value. Normalize resolves the default

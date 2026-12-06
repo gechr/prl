@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/x/set"
 )
 
@@ -85,7 +86,7 @@ func reviewPromptTemplate(cfg *Config, provider reviewProvider) string {
 	return defaultReviewPromptTemplate(provider)
 }
 
-func reviewPrompt(pr PullRequest, cfg *Config, provider reviewProvider) string {
+func reviewPrompt(pr github.PullRequest, cfg *Config, provider reviewProvider) string {
 	prompt, err := renderReviewPrompt(reviewPromptTemplate(cfg, provider), pr)
 	if err == nil {
 		return prompt
@@ -122,7 +123,7 @@ func validateReviewPromptTemplate(template string) error {
 	)
 }
 
-func renderReviewPrompt(template string, pr PullRequest) (string, error) {
+func renderReviewPrompt(template string, pr github.PullRequest) (string, error) {
 	if err := validateReviewPromptTemplate(template); err != nil {
 		return "", err
 	}

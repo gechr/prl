@@ -10,7 +10,9 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
+	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -23,7 +25,7 @@ type SearchParams struct {
 	TotalLimit int
 	// PRRefs lists pull requests named directly on the command line. When set,
 	// they are fetched as-is and Query only describes them.
-	PRRefs           []prRef
+	PRRefs           []github.Ref
 	queryTerms       []searchQueryTerm
 	createdQualifier string
 }
@@ -90,13 +92,13 @@ func (p *SearchParams) groupSearchQueryScoped(
 
 // buildSearchQuery constructs a GitHub search query and parameters.
 func buildSearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
-	refs, err := parsePRRefs(cli.Query)
+	refs, err := github.ParseRefs(cli.Query)
 	if err != nil {
 		return nil, err
 	}
 	if len(refs) > 0 {
 		return &SearchParams{
-			Query:      strings.Join(xslices.Map(refs, prRef.String), " "),
+			Query:      strings.Join(xslices.Map(refs, github.Ref.String), " "),
 			PerPage:    len(refs),
 			TotalLimit: len(refs),
 			PRRefs:     refs,
@@ -130,13 +132,13 @@ func buildSearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
 
 	state := cli.PRState()
 	switch state {
-	case StateOpen, StateReady:
+	case github.StateOpen, github.StateReady:
 		addGroup(groupState, "state:open")
-	case StateClosed:
+	case github.StateClosed:
 		addGroup(groupState, "state:closed")
-	case StateMerged:
+	case github.StateMerged:
 		addGroup(groupState, "is:merged")
-	case StateAll:
+	case github.StateAll:
 		// no state filter
 	}
 
@@ -219,10 +221,11 @@ func buildSearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
 	// almost everything out, so skip it for non-open states.
 	if cli.Review != "" {
 		review := cli.Review
-		if review == valueReviewFilterSelfRequired {
-			review = valueReviewFilterRequired
+		if review == constant.ReviewFilterSelfRequired {
+			review = constant.ReviewFilterRequired
 		}
-		if review != valueReviewFilterRequired || state == StateOpen || state == StateReady {
+		if review != constant.ReviewFilterRequired || state == github.StateOpen ||
+			state == github.StateReady {
 			add("review:" + review)
 		}
 	}
@@ -389,16 +392,16 @@ func buildSearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
 	sortField := ""
 	order := valueDesc
 	switch cli.SortField() {
-	case SortCreated:
-		sortField = valueCreated
-	case SortUpdated:
-		sortField = valueUpdated
-	case SortName:
+	case github.SortCreated:
+		sortField = constant.ValueCreated
+	case github.SortUpdated:
+		sortField = constant.ValueUpdated
+	case github.SortName:
 		// GitHub API has no name sort; use created as a proxy so the API
 		// always returns newest results first. Without this, the API falls
 		// back to "best match" relevance which returns an arbitrary subset
 		// when results exceed the limit.
-		sortField = valueCreated
+		sortField = constant.ValueCreated
 	}
 
 	limit := cli.LimitValue()
@@ -473,7 +476,7 @@ func shouldShowAuthor(cli *CLI) bool {
 	}
 	if len(cli.Author.Values) > 0 {
 		for _, v := range cli.Author.Values {
-			if strings.ToLower(v) == valueAll {
+			if strings.ToLower(v) == constant.ValueAll {
 				return true
 			}
 		}
@@ -518,15 +521,15 @@ type searchPRDetail struct {
 	MergedAt *time.Time `json:"merged_at"`
 }
 
-func toPullRequest(item searchItem) PullRequest {
+func toPullRequest(item searchItem) github.PullRequest {
 	// Determine state: the API returns "open" or "closed"; we infer "merged"
 	state := strings.ToLower(item.State)
-	if state == valueClosed && item.PullRequest.MergedAt != nil {
-		state = valueMerged
+	if state == constant.ValueClosed && item.PullRequest.MergedAt != nil {
+		state = constant.ValueMerged
 	}
 
 	// Parse repository from repository_url: https://api.github.com/repos/{owner}/{repo}
-	var repo Repository
+	var repo github.Repository
 	if idx := strings.Index(item.RepoURL, "/repos/"); idx >= 0 {
 		nwo := item.RepoURL[idx+len("/repos/"):]
 		repo.NameWithOwner = nwo
@@ -537,9 +540,9 @@ func toPullRequest(item searchItem) PullRequest {
 		}
 	}
 
-	labels := xslices.Map(item.Labels, func(l searchLabel) Label { return Label(l) })
+	labels := xslices.Map(item.Labels, func(l searchLabel) github.Label { return github.Label(l) })
 
-	return PullRequest{
+	return github.PullRequest{
 		Number:     item.Number,
 		Title:      strings.TrimSpace(item.Title),
 		TitleRaw:   item.Title,
@@ -548,7 +551,7 @@ func toPullRequest(item searchItem) PullRequest {
 		IsDraft:    item.Draft,
 		NodeID:     item.NodeID,
 		Repository: repo,
-		Author:     Author{Login: item.User.Login},
+		Author:     github.Author{Login: item.User.Login},
 		Labels:     labels,
 		CreatedAt:  item.CreatedAt,
 		UpdatedAt:  item.UpdatedAt,
@@ -556,8 +559,8 @@ func toPullRequest(item searchItem) PullRequest {
 }
 
 // executeSearch queries the GitHub Search Issues API and returns parsed PRs.
-func executeSearch(rest *api.RESTClient, params *SearchParams) ([]PullRequest, error) {
-	var allPRs []PullRequest
+func executeSearch(rest *api.RESTClient, params *SearchParams) ([]github.PullRequest, error) {
+	var allPRs []github.PullRequest
 	page := 1
 
 	for len(allPRs) < params.TotalLimit {
@@ -603,7 +606,7 @@ func executeListSearch(
 	getGQL func() (*api.GraphQLClient, error),
 	params *SearchParams,
 	preferGraphQL bool,
-) ([]PullRequest, error) {
+) ([]github.PullRequest, error) {
 	if len(params.PRRefs) > 0 {
 		gql, err := getGQL()
 		if err != nil {
@@ -626,7 +629,7 @@ func executeListSearch(
 func tryExecuteListSearchGraphQL(
 	getGQL func() (*api.GraphQLClient, error),
 	params *SearchParams,
-) ([]PullRequest, bool) {
+) ([]github.PullRequest, bool) {
 	if getGQL == nil {
 		return nil, false
 	}
@@ -670,12 +673,12 @@ type graphQLSearchPRNode struct {
 	AutoMergeRequest *struct {
 		EnabledAt string `json:"enabledAt"`
 	} `json:"autoMergeRequest"`
-	CreatedAt      time.Time   `json:"createdAt"`
-	HeadRefOID     string      `json:"headRefOid"`
-	HeadRefName    string      `json:"headRefName"`
-	BaseRefName    string      `json:"baseRefName"`
-	HeadRepository *Repository `json:"headRepository"`
-	Stack          *PRStack    `json:"stack"`
+	CreatedAt      time.Time          `json:"createdAt"`
+	HeadRefOID     string             `json:"headRefOid"`
+	HeadRefName    string             `json:"headRefName"`
+	BaseRefName    string             `json:"baseRefName"`
+	HeadRepository *github.Repository `json:"headRepository"`
+	Stack          *github.Stack      `json:"stack"`
 	StackEntry     *struct {
 		Position int `json:"position"`
 	} `json:"stackEntry"`
@@ -686,13 +689,13 @@ type graphQLSearchPRNode struct {
 			Name string `json:"name"`
 		} `json:"nodes"`
 	} `json:"labels"`
-	MergedAt   *time.Time `json:"mergedAt"`
-	Number     int        `json:"number"`
-	Repository Repository `json:"repository"`
-	State      string     `json:"state"`
-	Title      string     `json:"title"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
-	URL        string     `json:"url"`
+	MergedAt   *time.Time        `json:"mergedAt"`
+	Number     int               `json:"number"`
+	Repository github.Repository `json:"repository"`
+	State      string            `json:"state"`
+	Title      string            `json:"title"`
+	UpdatedAt  time.Time         `json:"updatedAt"`
+	URL        string            `json:"url"`
 }
 
 const graphQLVarFirst = "first"
@@ -703,8 +706,11 @@ const graphQLVarFirst = "first"
 // batches them into chunked node queries. Selecting them here as well made a
 // full page of results expensive enough for GitHub to time the search out at
 // higher --limit values.
-func executeSearchGraphQL(gql *api.GraphQLClient, params *SearchParams) ([]PullRequest, error) {
-	var allPRs []PullRequest
+func executeSearchGraphQL(
+	gql *api.GraphQLClient,
+	params *SearchParams,
+) ([]github.PullRequest, error) {
+	var allPRs []github.PullRequest
 	var cursor *string
 	query := graphQLSearchQuery(params)
 
@@ -778,15 +784,15 @@ func graphQLSearchQuery(params *SearchParams) string {
 	return query
 }
 
-func toPullRequestGraphQL(node graphQLSearchPRNode) PullRequest {
+func toPullRequestGraphQL(node graphQLSearchPRNode) github.PullRequest {
 	state := strings.ToLower(node.State)
-	if state == valueMerged || (state == valueClosed && node.MergedAt != nil) {
-		state = valueMerged
+	if state == constant.ValueMerged || (state == constant.ValueClosed && node.MergedAt != nil) {
+		state = constant.ValueMerged
 	}
 
-	labels := make([]Label, len(node.Labels.Nodes))
+	labels := make([]github.Label, len(node.Labels.Nodes))
 	for i, l := range node.Labels.Nodes {
-		labels[i] = Label{Name: l.Name}
+		labels[i] = github.Label{Name: l.Name}
 	}
 
 	author := ""
@@ -808,9 +814,9 @@ func toPullRequestGraphQL(node graphQLSearchPRNode) PullRequest {
 	// hydrateListMetadata fills them in for both the GraphQL and REST search
 	// paths. Auto-merge stays because it is a plain scalar lookup, not one of
 	// the per-node rollups that made a full page too expensive to return.
-	return PullRequest{
+	return github.PullRequest{
 		Automerge:     node.AutoMergeRequest != nil,
-		Author:        Author{Login: author},
+		Author:        github.Author{Login: author},
 		CreatedAt:     node.CreatedAt,
 		HeadSHA:       node.HeadRefOID,
 		HeadRefName:   node.HeadRefName,
@@ -829,7 +835,7 @@ func toPullRequestGraphQL(node graphQLSearchPRNode) PullRequest {
 		UpdatedAt:     node.UpdatedAt,
 		URL:           node.URL,
 
-		automergeLoaded: true,
+		AutomergeLoaded: true,
 	}
 }
 
@@ -864,7 +870,7 @@ func executeCount(rest *api.RESTClient, params *SearchParams) (int, error) {
 // executeWebSearch opens the GitHub search in the browser.
 func executeWebSearch(params *SearchParams) error {
 	if len(params.PRRefs) > 0 {
-		return desktop.OpenURL(xslices.Map(params.PRRefs, prRef.URL)...)
+		return desktop.OpenURL(xslices.Map(params.PRRefs, github.Ref.URL)...)
 	}
 	return desktop.OpenURL(githubSearchURL(params.Query))
 }
@@ -916,7 +922,7 @@ func formatSlackDryRun(cli *CLI) string {
 func filterAllValue(values []string) []string {
 	var result []string
 	for _, v := range values {
-		if strings.ToLower(v) != valueAll {
+		if strings.ToLower(v) != constant.ValueAll {
 			result = append(result, v)
 		}
 	}

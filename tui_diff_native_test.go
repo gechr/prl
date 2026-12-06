@@ -14,6 +14,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -528,7 +529,7 @@ func TestInlineSelectionSurvivesThreadRefresh(t *testing.T) {
 		selection := view.SelectedRange()
 		require.Equal(t, 2, selection.End.Line)
 		head := m.diffCache[m.diffKey].headSHA
-		m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {loading: true}}
+		m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {loading: true}}
 		m.receiveThreads(inlineThreadsMsg{
 			key:           m.diffKey,
 			requestedHead: head,

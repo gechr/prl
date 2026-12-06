@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/github"
 )
 
 func discoverBotAuthors(cfg *Config) map[string]bool {
@@ -29,17 +30,17 @@ func discoverBotAuthors(cfg *Config) map[string]bool {
 }
 
 func normalizeBotAuthorValue(username string, bots map[string]bool) string {
-	if strings.HasSuffix(strings.ToLower(username), BotSuffix) {
+	if strings.HasSuffix(strings.ToLower(username), github.BotSuffix) {
 		return username
 	}
 	if bots[strings.ToLower(username)] {
-		return username + BotSuffix
+		return username + github.BotSuffix
 	}
 	return username
 }
 
 func trimBotSuffix(username string) string {
-	if trimmed, ok := strings.CutSuffix(username, BotSuffix); ok {
+	if trimmed, ok := strings.CutSuffix(username, github.BotSuffix); ok {
 		return trimmed
 	}
 	return username

@@ -26,6 +26,9 @@ import (
 	"github.com/gechr/primer/layout"
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/x/ansi"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
@@ -47,7 +50,7 @@ func TestUpdateListViewAltRBypassesConfirm(t *testing.T) {
 	m := tuiModel{
 		items:    []PRRowModel{{PR: pr}},
 		rows:     []TableRow{{Item: PRRowModel{PR: pr}}},
-		selected: make(prKeys),
+		selected: make(github.PRKeys),
 	}
 
 	model, cmd := m.updateListView(tea.KeyPressMsg{Code: 'r', Text: "r"})
@@ -77,16 +80,16 @@ func TestCopilotReviewShortcut(t *testing.T) {
 				if req.Method == http.MethodPost &&
 					req.URL.Path == "/repos/owner/repo/pulls/1/requested_reviewers" {
 					<-pending
-					return jsonResponse(req, http.StatusCreated, `{}`), nil
+					return githubtest.JSONResponse(req, http.StatusCreated, `{}`), nil
 				}
 				if req.URL.Path == "/repos/owner/repo/pulls/1" {
-					return jsonResponse(
+					return githubtest.JSONResponse(
 						req,
 						http.StatusOK,
 						`{"body":"Updated review details"}`,
 					), nil
 				}
-				return jsonResponse(req, http.StatusOK, `[]`), nil
+				return githubtest.JSONResponse(req, http.StatusOK, `[]`), nil
 			})
 			h := newTUIHarness(t, m)
 			h.Key("ctrl+r").
@@ -363,7 +366,7 @@ func TestRowClickUsesDisplayedPR(t *testing.T) {
 	body, ok := m.screen.root.Frame().Rect(prListID)
 	require.True(t, ok)
 	want := m.rowKeyAt(m.listLines()[0].row)
-	items := buildPRRowModels([]PullRequest{last, middle, first}, "", nil)
+	items := buildPRRowModels([]github.PullRequest{last, middle, first}, "", nil)
 	m, _ = updateModel(t, m, refreshResultMsg{items: items})
 	require.NotEqual(t, want, m.rowKeyAt(m.listLines()[0].row))
 	require.NotEqual(t, want, m.rowKeyAt(m.cursor))
@@ -403,7 +406,7 @@ func TestDoubleClickOpensOnlyTheClickedPR(t *testing.T) {
 			m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeySpace})
 			m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 			m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeySpace})
-			selected := prKeys{m.rowKeyAt(0): true, m.rowKeyAt(1): true}
+			selected := github.PRKeys{m.rowKeyAt(0): true, m.rowKeyAt(1): true}
 			require.Equal(t, selected, m.selected)
 			m.View()
 			body, ok := m.screen.root.Frame().Rect(prListID)
@@ -425,7 +428,7 @@ func TestDoubleClickOpensOnlyTheClickedPR(t *testing.T) {
 			require.False(t, m.detailLoading)
 			click()
 			require.Equal(t, want, m.detailAwaitKey)
-			require.Equal(t, prKeys{want: true}, m.detailInFlight)
+			require.Equal(t, github.PRKeys{want: true}, m.detailInFlight)
 			m, _ = updateModel(t, m, detailFetchedMsg{
 				key: want, reviewVersion: m.reviewVersion(m.rows[row].Item.PR),
 			})
@@ -481,7 +484,7 @@ func TestDoubleClickDoesNotFollowAReplacedRow(t *testing.T) {
 	m, _ = updateModel(
 		t,
 		m,
-		refreshResultMsg{items: buildPRRowModels([]PullRequest{second, first}, "", nil)},
+		refreshResultMsg{items: buildPRRowModels([]github.PullRequest{second, first}, "", nil)},
 	)
 	m.View()
 	m, _ = updateModel(t, m, press)
@@ -524,7 +527,7 @@ func TestRefreshResultClearsRowsButKeepsHeader(t *testing.T) {
 		width:       120,
 		styles:      newTuiStyles(),
 		filterInput: textinput.New(),
-		selected:    make(prKeys),
+		selected:    make(github.PRKeys),
 		p:           testPRL,
 		cli:         testCLI(),
 	}
@@ -568,7 +571,7 @@ func TestViewListNumbersVisibleRows(t *testing.T) {
 func TestViewListFilterIndicatorIsLeftClamped(t *testing.T) {
 	m := listTUIModel()
 	m.height = 12
-	m.cli.NoBot, m.cli.State = false, valueClosed
+	m.cli.NoBot, m.cli.State = false, constant.ValueClosed
 	line := strings.Repeat("─", 38) + "┤ state:closed │ All Time ▾ │ All PRs ▾ ├─"
 	h := newTUIHarness(t, m)
 	require.Zero(t, h.Locate(reel.Contains(line)).X)
@@ -665,7 +668,7 @@ func TestRefreshTickIgnoresStaleAndInFlight(t *testing.T) {
 
 func TestExitDetailViewReschedulesWhenRefreshNotDue(t *testing.T) {
 	pr := testReviewPullRequest()
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	m := tuiModel{
 		rows:            []TableRow{{Item: PRRowModel{PR: pr}}},
 		items:           []PRRowModel{{PR: pr}},
@@ -683,7 +686,7 @@ func TestExitDetailViewReschedulesWhenRefreshNotDue(t *testing.T) {
 	bm, ok := model.(tuiModel)
 	require.True(t, ok)
 	require.Equal(t, tuiViewList, bm.view)
-	require.Equal(t, prKey(""), bm.detailKey)
+	require.Equal(t, github.PRKey(""), bm.detailKey)
 	require.False(t, bm.refreshing)
 	require.Equal(t, 1, bm.detailRefreshID)
 	require.Equal(t, 1, bm.refreshID)
@@ -691,7 +694,7 @@ func TestExitDetailViewReschedulesWhenRefreshNotDue(t *testing.T) {
 
 func TestExitDetailViewStartsImmediateRefreshWhenDue(t *testing.T) {
 	pr := testReviewPullRequest()
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	m := tuiModel{
 		rows:            []TableRow{{Item: PRRowModel{PR: pr}}},
 		items:           []PRRowModel{{PR: pr}},
@@ -709,7 +712,7 @@ func TestExitDetailViewStartsImmediateRefreshWhenDue(t *testing.T) {
 	bm, ok := model.(tuiModel)
 	require.True(t, ok)
 	require.Equal(t, tuiViewList, bm.view)
-	require.Equal(t, prKey(""), bm.detailKey)
+	require.Equal(t, github.PRKey(""), bm.detailKey)
 	require.True(t, bm.refreshing)
 	require.Equal(t, 1, bm.detailRefreshID)
 	require.Equal(t, 1, bm.refreshID)
@@ -717,13 +720,15 @@ func TestExitDetailViewStartsImmediateRefreshWhenDue(t *testing.T) {
 
 func TestStaleDetailRefreshCompletionIgnoredAfterExitAndReopen(t *testing.T) {
 	pr := testReviewPullRequest()
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	m := tuiModel{
-		rows:            []TableRow{{Item: PRRowModel{PR: pr}}},
-		items:           []PRRowModel{{PR: pr}},
-		view:            tuiViewDetail,
-		detailKey:       key,
-		detail:          PRDetail{Checks: []PRCheck{{Name: "build", Status: ciStatusPending}}},
+		rows:      []TableRow{{Item: PRRowModel{PR: pr}}},
+		items:     []PRRowModel{{PR: pr}},
+		view:      tuiViewDetail,
+		detailKey: key,
+		detail: PRDetail{
+			Checks: []PRCheck{{Name: "build", Status: github.CIStatusPending}},
+		},
 		detailLines:     []string{"old"},
 		autoRefresh:     true,
 		lastInteraction: time.Now(),
@@ -736,7 +741,7 @@ func TestStaleDetailRefreshCompletionIgnoredAfterExitAndReopen(t *testing.T) {
 
 	bm.view = tuiViewDetail
 	bm.detailKey = key
-	bm.detail = PRDetail{Checks: []PRCheck{{Name: "build", Status: ciStatusPending}}}
+	bm.detail = PRDetail{Checks: []PRCheck{{Name: "build", Status: github.CIStatusPending}}}
 	bm.detailLines = []string{"old"}
 
 	model, cmd := bm.Update(detailChecksRefreshedMsg{
@@ -745,20 +750,20 @@ func TestStaleDetailRefreshCompletionIgnoredAfterExitAndReopen(t *testing.T) {
 		checks: []PRCheck{{
 			Name:       "build",
 			Status:     ciStatusCompleted,
-			Conclusion: ciStatusSuccess,
+			Conclusion: github.CIStatusSuccess,
 		}},
 	})
 
 	require.Nil(t, cmd)
 	after, ok := model.(tuiModel)
 	require.True(t, ok)
-	require.Equal(t, ciStatusPending, after.detail.Checks[0].Status)
+	require.Equal(t, github.CIStatusPending, after.detail.Checks[0].Status)
 }
 
 func TestDetailApproveUsesImmediateRefreshPathWhenDue(t *testing.T) {
 	pr := testReviewPullRequest()
-	pr.State = valueOpen
-	key := makePRKey(pr)
+	pr.State = constant.ValueOpen
+	key := github.MakePRKey(pr)
 	m := tuiModel{
 		rows:            []TableRow{{Item: PRRowModel{PR: pr}}},
 		items:           []PRRowModel{{PR: pr}},
@@ -779,7 +784,7 @@ func TestDetailApproveUsesImmediateRefreshPathWhenDue(t *testing.T) {
 	require.Equal(t, tuiViewList, bm.view)
 	require.Equal(t, tuiActionApprove, bm.confirmAction)
 	require.True(t, bm.refreshing)
-	require.Equal(t, prKey(""), bm.detailKey)
+	require.Equal(t, github.PRKey(""), bm.detailKey)
 }
 
 func TestExitDiffViewStartsImmediateRefreshWhenDue(t *testing.T) {
@@ -788,7 +793,7 @@ func TestExitDiffViewStartsImmediateRefreshWhenDue(t *testing.T) {
 		rows:            []TableRow{{Item: PRRowModel{PR: pr}}},
 		items:           []PRRowModel{{PR: pr}},
 		view:            tuiViewDiff,
-		diffKey:         makePRKey(pr),
+		diffKey:         github.MakePRKey(pr),
 		diff:            "diff",
 		autoRefresh:     true,
 		lastInteraction: time.Now(),
@@ -802,7 +807,7 @@ func TestExitDiffViewStartsImmediateRefreshWhenDue(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, tuiViewList, bm.view)
 	require.True(t, bm.refreshing)
-	require.Equal(t, prKey(""), bm.diffKey)
+	require.Equal(t, github.PRKey(""), bm.diffKey)
 }
 
 func TestDetailViewReviewAndStatusIcons(t *testing.T) {
@@ -811,7 +816,7 @@ func TestDetailViewReviewAndStatusIcons(t *testing.T) {
 		state, review, status string
 	}{
 		{IconUnicode, "", "🤖 Copilot", "Unknown"},
-		{IconNerd, valueMerged, " Copilot", " Merged"},
+		{IconNerd, constant.ValueMerged, " Copilot", " Merged"},
 	} {
 		t.Run(tc.mode.String(), func(t *testing.T) {
 			previous := activeIcons
@@ -844,7 +849,7 @@ func TestRenderReviewIconStylesApprovalGreen(t *testing.T) {
 	require.Equal(
 		t,
 		styleOK.Render("\u2714"),
-		renderReviewIcon(PRReview{State: valueReviewApproved}),
+		renderReviewIcon(PRReview{State: constant.ReviewApproved}),
 	)
 }
 
@@ -856,29 +861,29 @@ func TestRenderReviewIconKeepsUnicodeApproval(t *testing.T) {
 	require.Equal(
 		t,
 		"✅",
-		renderReviewIcon(PRReview{State: valueReviewApproved}),
+		renderReviewIcon(PRReview{State: constant.ReviewApproved}),
 	)
 }
 
 func TestDetailFetchReplacesUnknownListStatus(t *testing.T) {
 	pr := testReviewPullRequest()
-	pr.State = valueOpen
-	pr.MergeStatus = MergeStatusUnknown
-	status := MergeStatusReady
+	pr.State = constant.ValueOpen
+	pr.MergeStatus = github.MergeStatusUnknown
+	status := github.MergeStatusReady
 	m := tuiModel{
-		items:     []PRRowModel{{PR: pr, MergeStatus: MergeStatusUnknown}},
-		rows:      []TableRow{{Item: PRRowModel{PR: pr, MergeStatus: MergeStatusUnknown}}},
-		detailKey: makePRKey(pr),
+		items:     []PRRowModel{{PR: pr, MergeStatus: github.MergeStatusUnknown}},
+		rows:      []TableRow{{Item: PRRowModel{PR: pr, MergeStatus: github.MergeStatusUnknown}}},
+		detailKey: github.MakePRKey(pr),
 		p:         testPRL,
 		resolver:  NewAuthorResolver(&Config{}),
 		width:     80,
 	}
 
 	m.confirmed = newConfirmedPRList(m.items)
-	m.applyDetailMergeStatus(makePRKey(pr), &status)
+	m.applyDetailMergeStatus(github.MakePRKey(pr), &status)
 
-	require.Equal(t, MergeStatusReady, m.rows[0].Item.PR.MergeStatus)
-	require.Equal(t, MergeStatusReady, m.items[0].PR.MergeStatus)
+	require.Equal(t, github.MergeStatusReady, m.rows[0].Item.PR.MergeStatus)
+	require.Equal(t, github.MergeStatusReady, m.items[0].PR.MergeStatus)
 	rendered := ansi.Strip(strings.Join(m.renderDetailContent(), nl))
 	require.Equal(
 		t,
@@ -895,65 +900,65 @@ func TestRenderDetailStatusUsesGitHubPillsInNerdMode(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		pr         PullRequest
+		pr         github.PullRequest
 		label      string
 		glyph      string
 		background color.Color
 	}{
 		{
 			"draft",
-			PullRequest{State: valueOpen, IsDraft: true},
+			github.PullRequest{State: constant.ValueOpen, IsDraft: true},
 			"Draft",
 			activeIcons.StatusDraft,
 			colorGitHubDraft,
 		},
 		{
 			"merged",
-			PullRequest{State: valueMerged},
+			github.PullRequest{State: constant.ValueMerged},
 			"Merged",
 			activeIcons.StatusMerged,
 			colorGitHubDone,
 		},
 		{
 			"closed",
-			PullRequest{State: valueClosed},
+			github.PullRequest{State: constant.ValueClosed},
 			"Closed",
 			activeIcons.StatusClosed,
 			colorGitHubClosed,
 		},
 		{
 			"ready",
-			PullRequest{State: valueOpen, MergeStatus: MergeStatusReady},
+			github.PullRequest{State: constant.ValueOpen, MergeStatus: github.MergeStatusReady},
 			"Ready to merge",
 			activeIcons.StatusReady,
 			colorGitHubOpen,
 		},
 		{
 			"ci pending",
-			PullRequest{State: valueOpen, MergeStatus: MergeStatusCIPending},
+			github.PullRequest{State: constant.ValueOpen, MergeStatus: github.MergeStatusCIPending},
 			"CI pending",
 			activeIcons.StatusCIPending,
 			colorGitHubAttention,
 		},
 		{
 			"ci failed",
-			PullRequest{State: valueOpen, MergeStatus: MergeStatusCIFailed},
+			github.PullRequest{State: constant.ValueOpen, MergeStatus: github.MergeStatusCIFailed},
 			"CI failed",
 			activeIcons.StatusCIFailed,
 			colorGitHubClosed,
 		},
 		{
 			"needs review",
-			PullRequest{State: valueOpen, MergeStatus: MergeStatusBlocked},
+			github.PullRequest{State: constant.ValueOpen, MergeStatus: github.MergeStatusBlocked},
 			"Needs review",
 			activeIcons.StatusNeedsReview,
 			colorGitHubAttention,
 		},
 		{
 			"changes requested",
-			PullRequest{
-				State: valueOpen, MergeStatus: MergeStatusBlocked,
-				ReviewDecision: valueReviewChanges, reviewDecisionLoaded: true,
+			github.PullRequest{
+				State: constant.ValueOpen, MergeStatus: github.MergeStatusBlocked,
+				ReviewDecision: constant.ReviewChanges, ReviewDecisionLoaded: true,
 			},
 			"Changes requested",
 			"",
@@ -961,12 +966,18 @@ func TestRenderDetailStatusUsesGitHubPillsInNerdMode(t *testing.T) {
 		},
 		{
 			"conflict",
-			PullRequest{State: valueOpen, MergeStatus: MergeStatusConflict},
+			github.PullRequest{State: constant.ValueOpen, MergeStatus: github.MergeStatusConflict},
 			"Merge conflicts",
 			activeIcons.StatusConflict,
 			colorGitHubClosed,
 		},
-		{valueUnknown, PullRequest{}, "Unknown", activeIcons.StatusUnknown, colorGitHubDraft},
+		{
+			constant.ValueUnknown,
+			github.PullRequest{},
+			"Unknown",
+			activeIcons.StatusUnknown,
+			colorGitHubDraft,
+		},
 	}
 
 	for _, tt := range tests {
@@ -990,7 +1001,7 @@ func TestRenderDetailStatusKeepsUnicodeLabelsPlain(t *testing.T) {
 	require.Equal(
 		t,
 		styleClosed.Render("Closed"),
-		(tuiModel{}).renderDetailStatus(PullRequest{State: valueClosed}),
+		(tuiModel{}).renderDetailStatus(github.PullRequest{State: constant.ValueClosed}),
 	)
 }
 
@@ -1002,30 +1013,46 @@ func TestRenderDetailContentStylesCheckIcons(t *testing.T) {
 	pr := testReviewPullRequest()
 	pr.Author.Login = "alice"
 	checks := []PRCheck{
-		{Name: "pending", Status: ciStatusPending},
+		{Name: "pending", Status: github.CIStatusPending},
 		{
 			Name:       "success",
 			Status:     ciStatusCompleted,
-			Conclusion: ciStatusSuccess,
+			Conclusion: github.CIStatusSuccess,
 			Duration:   5 * time.Second,
 		},
-		{Name: "failure", Status: ciStatusCompleted, Conclusion: ciStatusFailure},
-		{Name: ciConclusionCancelled, Status: ciStatusCompleted, Conclusion: ciConclusionCancelled},
-		{Name: ciConclusionSkipped, Status: ciStatusCompleted, Conclusion: ciConclusionSkipped},
-		{Name: "timed out", Status: ciStatusCompleted, Conclusion: ciConclusionTimedOut},
+		{Name: "failure", Status: ciStatusCompleted, Conclusion: github.CIStatusFailure},
+		{
+			Name:       github.CIConclusionCancelled,
+			Status:     ciStatusCompleted,
+			Conclusion: github.CIConclusionCancelled,
+		},
+		{
+			Name:       github.CIConclusionSkipped,
+			Status:     ciStatusCompleted,
+			Conclusion: github.CIConclusionSkipped,
+		},
+		{Name: "timed out", Status: ciStatusCompleted, Conclusion: github.CIConclusionTimedOut},
 		{
 			Name:       "action required",
 			Status:     ciStatusCompleted,
-			Conclusion: ciConclusionActionRequired,
+			Conclusion: github.CIConclusionActionRequired,
 		},
-		{Name: ciConclusionNeutral, Status: ciStatusCompleted, Conclusion: ciConclusionNeutral},
-		{Name: ciConclusionStale, Status: ciStatusCompleted, Conclusion: ciConclusionStale},
-		{Name: valueUnknown, Status: ciStatusCompleted, Conclusion: valueUnknown},
+		{
+			Name:       github.CIConclusionNeutral,
+			Status:     ciStatusCompleted,
+			Conclusion: github.CIConclusionNeutral,
+		},
+		{
+			Name:       github.CIConclusionStale,
+			Status:     ciStatusCompleted,
+			Conclusion: github.CIConclusionStale,
+		},
+		{Name: constant.ValueUnknown, Status: ciStatusCompleted, Conclusion: constant.ValueUnknown},
 	}
 	m := tuiModel{
 		p:         testPRL,
 		rows:      []TableRow{{Item: PRRowModel{PR: pr}}},
-		detailKey: makePRKey(pr),
+		detailKey: github.MakePRKey(pr),
 		detail:    PRDetail{Checks: checks},
 		resolver:  NewAuthorResolver(&Config{}),
 		width:     80,
@@ -1146,7 +1173,7 @@ func TestViewDiffFillsTerminalRectangle(t *testing.T) {
 	m := tuiModel{
 		p:       testPRL,
 		rows:    []TableRow{{Item: PRRowModel{PR: pr}}},
-		diffKey: makePRKey(pr),
+		diffKey: github.MakePRKey(pr),
 		diff:    "+small",
 		height:  8,
 		width:   120,
@@ -1182,7 +1209,7 @@ func TestViewListDiffingStatusDoesNotAddFooterLines(t *testing.T) {
 				width:       width,
 				styles:      newTuiStyles(),
 				filterInput: textinput.New(),
-				selected:    make(prKeys),
+				selected:    make(github.PRKeys),
 				p:           testPRL,
 				cli:         testCLI(),
 			}
@@ -1256,7 +1283,7 @@ func TestDetailScrollbar(t *testing.T) {
 	pr := testReviewPullRequest()
 	m := approvalTestModel("", pr)
 	m.view = tuiViewDetail
-	m.detailKey = makePRKey(pr)
+	m.detailKey = github.MakePRKey(pr)
 	m.resolver = &AuthorResolver{}
 	const last = "End of description."
 	m.detail.Body = strings.Repeat("A paragraph.\n\n", 30) + last
@@ -1340,7 +1367,7 @@ func assertRenderedFullScreen(t *testing.T, content string, width, height int) {
 }
 
 func TestClosingLastVisibleRowKeepsCursorOnScreen(t *testing.T) {
-	prs := make([]PullRequest, 5)
+	prs := make([]github.PullRequest, 5)
 	for i := range prs {
 		prs[i] = approvalTestPR(i + 1)
 		prs[i].Title = fmt.Sprintf("Change %d", i+1)
@@ -1349,7 +1376,7 @@ func TestClosingLastVisibleRowKeepsCursorOnScreen(t *testing.T) {
 	m.height, m.sortColumn, m.sortAsc = 5, colTitle, true
 	h := newTUIHarness(t, m)
 	h.Key("G").Wait("❯ 5  Change 5").AssertNot("Change 4")
-	h.SendProgram(actionMsg{key: makePRKey(prs[4]), action: tuiActionClosed}).
+	h.SendProgram(actionMsg{key: github.MakePRKey(prs[4]), action: tuiActionClosed}).
 		Wait("❯ 4  Change 4").AssertNot("Change 5")
 }
 
@@ -1361,7 +1388,7 @@ func TestBatchActionFailuresSurfaceDetails(t *testing.T) {
 		count:  1,
 		failed: 1,
 		failures: []batchResult{
-			{key: makePRKey(pr), ref: pr.Ref(), url: pr.URL, err: errors.New("boom")},
+			{key: github.MakePRKey(pr), ref: pr.Ref(), url: pr.URL, err: errors.New("boom")},
 		},
 	}).Wait("Approve failed:").Assert(pr.Ref() + ": boom")
 	h.Locate(reel.Contains("OK")).LeftClick().WaitNot("Approve failed:").Assert("❯ 1 ")
@@ -1369,9 +1396,9 @@ func TestBatchActionFailuresSurfaceDetails(t *testing.T) {
 
 func TestMergeRefreshKeepsKeyedStateAcrossReorder(t *testing.T) {
 	prA := testReviewPullRequest()
-	prB := PullRequest{
+	prB := github.PullRequest{
 		Number: 43,
-		Repository: Repository{
+		Repository: github.Repository{
 			Name:          "repo",
 			NameWithOwner: "owner/repo",
 		},
@@ -1392,19 +1419,19 @@ func TestMergeRefreshKeepsKeyedStateAcrossReorder(t *testing.T) {
 		width:       80,
 		styles:      newTuiStyles(),
 		filterInput: textinput.New(),
-		selected: prKeys{
-			makePRKey(prB): true,
+		selected: github.PRKeys{
+			github.MakePRKey(prB): true,
 		},
-		diffQueue: []prKey{makePRKey(prB)},
+		diffQueue: []github.PRKey{github.MakePRKey(prB)},
 	}
 
 	m.replaceListItems([]PRRowModel{{PR: prB}, {PR: prA}})
 	bm := m.mergeRefresh(newRows)
 
-	require.True(t, bm.selected[makePRKey(prB)])
+	require.True(t, bm.selected[github.MakePRKey(prB)])
 	require.Equal(t, 0, bm.cursor)
 	require.Equal(t, []int{0, 1}, bm.visibleIndices())
-	require.Equal(t, []prKey{makePRKey(prB)}, bm.diffQueue)
+	require.Equal(t, []github.PRKey{github.MakePRKey(prB)}, bm.diffQueue)
 }
 
 func TestParseFilterTerm(t *testing.T) {
@@ -1570,20 +1597,20 @@ func TestUpdateOptionsOverlayNavigation(t *testing.T) {
 	waitFilterRow(h, filterRowStacks)
 	h.Key("k").Key("k").Key("l")
 	waitFilterRow(h, filterRowState)
-	waitFilterChoice(t, h, filterRowState, valueClosed)
+	waitFilterChoice(t, h, filterRowState, constant.ValueClosed)
 }
 
 func TestUpdateOptionsOverlayChangeValue(t *testing.T) {
 	h := newTUIHarness(t, filterClickTestModel())
 	h.Key("l")
-	waitFilterChoice(t, h, filterRowState, valueClosed)
+	waitFilterChoice(t, h, filterRowState, constant.ValueClosed)
 	h.Key("h")
-	waitFilterChoice(t, h, filterRowState, valueOpen)
+	waitFilterChoice(t, h, filterRowState, constant.ValueOpen)
 }
 
 func TestUpdateOptionsOverlaySpaceCyclesAndWraps(t *testing.T) {
 	h := newTUIHarness(t, filterClickTestModel())
-	for _, choice := range []string{valueClosed, valueMerged, valueReady, valueAll, valueOpen} {
+	for _, choice := range []string{constant.ValueClosed, constant.ValueMerged, constant.ValueReady, constant.ValueAll, constant.ValueOpen} {
 		h.Key("space")
 		waitFilterChoice(t, h, filterRowState, choice)
 	}
@@ -1606,9 +1633,9 @@ func TestUpdateOptionsOverlayCLIRowsAreEditable(t *testing.T) {
 	m.optionsPicker = m.newFilterPicker()
 	h := newTUIHarness(t, m)
 	h.Key("l")
-	waitFilterChoice(t, h, filterRowState, valueClosed)
+	waitFilterChoice(t, h, filterRowState, constant.ValueClosed)
 	h.KeyBackspace()
-	waitFilterChoice(t, h, filterRowState, valueOpen)
+	waitFilterChoice(t, h, filterRowState, constant.ValueOpen)
 }
 
 func TestApplyFilterOptionsSavesOnlyChangedCLIRows(t *testing.T) {
@@ -1616,8 +1643,8 @@ func TestApplyFilterOptionsSavesOnlyChangedCLIRows(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", "")
 
 	cli := testCLI()
-	cli.State, cli.stateExplicit = valueMerged, true
-	cli.Review, cli.reviewExplicit = valueReviewFilterApproved, true
+	cli.State, cli.stateExplicit = constant.ValueMerged, true
+	cli.Review, cli.reviewExplicit = constant.ReviewFilterApproved, true
 	m := tuiModel{
 		showOptions: true,
 		cli:         cli,
@@ -1625,30 +1652,30 @@ func TestApplyFilterOptionsSavesOnlyChangedCLIRows(t *testing.T) {
 		styles:      newTuiStyles(),
 	}
 	m.optionsPicker = m.newFilterPicker()
-	m.optionsPicker.Values[filterRowState] = filterChoiceIndex(filterRowState, valueClosed)
+	m.optionsPicker.Values[filterRowState] = filterChoiceIndex(filterRowState, constant.ValueClosed)
 
 	model, _ := m.applyFilterOptions()
 	bm, ok := model.(tuiModel)
 	require.True(t, ok)
-	require.Equal(t, valueClosed, bm.cli.State)
-	require.Equal(t, valueReviewFilterApproved, bm.cli.Review)
-	require.Equal(t, valueClosed, bm.cfg.TUI.Filters.State)
+	require.Equal(t, constant.ValueClosed, bm.cli.State)
+	require.Equal(t, constant.ReviewFilterApproved, bm.cli.Review)
+	require.Equal(t, constant.ValueClosed, bm.cfg.TUI.Filters.State)
 	require.Empty(t, bm.cfg.TUI.Filters.Review, "an unchanged flag stays session-only")
 }
 
 func TestRenderOptionsOverlayCLIRowMatchesOtherRows(t *testing.T) {
 	m := filterClickTestModel()
-	m.cli.State, m.cli.stateExplicit = valueMerged, true
+	m.cli.State, m.cli.stateExplicit = constant.ValueMerged, true
 	m.optionsPicker = m.newFilterPicker()
 	m.optionsPicker.Cursor = int(filterRowDraft)
 	h := newTUIHarness(t, m)
-	merged := cellStyle(h, filterChoiceButton(t, h, filterRowState, valueMerged))
+	merged := cellStyle(h, filterChoiceButton(t, h, filterRowState, constant.ValueMerged))
 	require.Equal(t, vt.AttrBold, merged.Attrs)
 	requireScreenColor(t, merged.Fg, styleTitle.GetForeground())
-	open := cellStyle(h, filterChoiceButton(t, h, filterRowState, valueOpen))
+	open := cellStyle(h, filterChoiceButton(t, h, filterRowState, constant.ValueOpen))
 	require.Equal(t, vt.AttrFaint, open.Attrs)
 	requireScreenColor(t, open.Fg, m.styles.defaultChoice.GetForeground())
-	closed := cellStyle(h, filterChoiceButton(t, h, filterRowState, valueClosed))
+	closed := cellStyle(h, filterChoiceButton(t, h, filterRowState, constant.ValueClosed))
 	require.Equal(t, vt.AttrFaint, closed.Attrs)
 	require.Nil(t, closed.Fg.Color)
 }
@@ -1674,12 +1701,12 @@ func TestRenderOptionsOverlayHighlightsActiveRow(t *testing.T) {
 func TestRenderOptionsOverlayStylesDefaultChoices(t *testing.T) {
 	m := filterClickTestModel()
 	h := newTUIHarness(t, m)
-	open := filterChoiceButton(t, h, filterRowState, valueOpen)
+	open := filterChoiceButton(t, h, filterRowState, constant.ValueOpen)
 	base := cellStyle(h, open)
 	require.Equal(t, vt.AttrBold, base.Attrs)
 	requireScreenColor(t, base.Fg, styleTitle.GetForeground())
 	h.KeyRight()
-	waitFilterChoice(t, h, filterRowState, valueClosed)
+	waitFilterChoice(t, h, filterRowState, constant.ValueClosed)
 	requireScreenColor(t, cellStyle(h, open).Fg, m.styles.defaultChoice.GetForeground())
 	require.Equal(t, vt.AttrFaint, cellStyle(h, open).Attrs)
 	h.KeyBackspace()
@@ -1688,14 +1715,14 @@ func TestRenderOptionsOverlayStylesDefaultChoices(t *testing.T) {
 
 func TestUpdateOptionsOverlayResetUsesConfigDefaults(t *testing.T) {
 	m := filterClickTestModel()
-	m.cfg.Default.State = valueMerged
+	m.cfg.Default.State = constant.ValueMerged
 	m.optionsPicker = m.newFilterPicker()
 	h := newTUIHarness(t, m)
 	for _, tc := range []struct {
 		row           filterRow
 		staged, reset string
 	}{
-		{filterRowState, valueClosed, valueMerged},
+		{filterRowState, constant.ValueClosed, constant.ValueMerged},
 		{filterRowBots, tuiHelpShow, valueHide},
 		{filterRowDraft, valueHide, tuiHelpShow},
 		{filterRowArchived, tuiHelpShow, valueHide},
@@ -1719,7 +1746,7 @@ func TestActiveFilterTagsNoBotsFromTestCLI(t *testing.T) {
 }
 
 func TestActiveFilterTagsEmptyWhenAllDefaults(t *testing.T) {
-	cli := &CLI{State: valueOpen}
+	cli := &CLI{State: constant.ValueOpen}
 	m := tuiModel{cli: cli}
 
 	tags := m.activeFilterTags()
@@ -1763,7 +1790,7 @@ func TestActiveFilterTagsNilCLI(t *testing.T) {
 
 func TestListViewportAccountsForFilterIndicator(t *testing.T) {
 	// CLI with no active filter tags → no indicator line.
-	cliClean := &CLI{State: valueOpen}
+	cliClean := &CLI{State: constant.ValueOpen}
 	m := tuiModel{
 		height:      20,
 		width:       80,
@@ -1795,7 +1822,7 @@ func TestStaleRefreshResultWithOldQueryGenDiscarded(t *testing.T) {
 		width:       120,
 		styles:      newTuiStyles(),
 		filterInput: textinput.New(),
-		selected:    make(prKeys),
+		selected:    make(github.PRKeys),
 		p:           testPRL,
 		cli:         testCLI(),
 		queryGen:    2,
@@ -1841,7 +1868,7 @@ func TestRefreshResultCompletesSilently(t *testing.T) {
 		height:      12,
 		styles:      newTuiStyles(),
 		filterInput: textinput.New(),
-		selected:    make(prKeys),
+		selected:    make(github.PRKeys),
 		p:           testPRL,
 		cli:         testCLI(),
 		refreshing:  true,
@@ -1866,7 +1893,7 @@ func TestHeadValidationMsgStartsRefreshWhenChanged(t *testing.T) {
 		view:        tuiViewList,
 		styles:      newTuiStyles(),
 		filterInput: textinput.New(),
-		selected:    make(prKeys),
+		selected:    make(github.PRKeys),
 		p:           testPRL,
 		cli:         testCLI(),
 		queryGen:    2,
@@ -1910,8 +1937,8 @@ func TestBrowseNamedPRsAcrossStates(t *testing.T) {
 	cli.Drift = "7d"
 	cli.ClosedBy.Values = []string{"someone"}
 	saved := TUIFiltersConfig{
-		State: valueOpen, Draft: new(false), Bots: new(true), Archived: new(false),
-		CI: ciStatusSuccess, Review: valueReviewFilterRequired,
+		State: constant.ValueOpen, Draft: new(false), Bots: new(true), Archived: new(false),
+		CI: github.CIStatusSuccess, Review: constant.ReviewFilterRequired,
 		Preset: "Mergeable", Time: "1 day",
 	}
 	cfg := &Config{TUI: TUIConfig{Filters: saved}}
@@ -1922,7 +1949,7 @@ func TestBrowseNamedPRsAcrossStates(t *testing.T) {
 	require.Empty(t, cli.ClosedBy.Values)
 
 	m := tuiModel{cli: cli, cfg: cfg}
-	for i, state := range []string{valueOpen, valueClosed, valueMerged} {
+	for i, state := range []string{constant.ValueOpen, constant.ValueClosed, constant.ValueMerged} {
 		m.rows = append(m.rows, testFilterRow(i+1, func(item *PRRowModel) {
 			item.PR.State = state
 			item.PR.IsDraft = true
@@ -1941,9 +1968,9 @@ func TestApplyTUIFilterDefaultsSetsNonExplicitFields(t *testing.T) {
 	cli.Normalize(&Config{
 		Default: Defaults{
 			Limit:  defaultLimit,
-			State:  valueOpen,
+			State:  constant.ValueOpen,
 			Output: valueTable,
-			Sort:   valueName,
+			Sort:   constant.ValueName,
 			Match:  "title",
 		},
 	})
@@ -1972,9 +1999,9 @@ func TestApplyTUIFilterDefaultsSkipsExplicitFields(t *testing.T) {
 	cli.Normalize(&Config{
 		Default: Defaults{
 			Limit:  defaultLimit,
-			State:  valueOpen,
+			State:  constant.ValueOpen,
 			Output: valueTable,
-			Sort:   valueName,
+			Sort:   constant.ValueName,
 			Match:  "title",
 		},
 	})
@@ -1998,9 +2025,9 @@ func TestApplyTUIFilterDefaultsIgnoresLegacyDraftTrue(t *testing.T) {
 	cli.Normalize(&Config{
 		Default: Defaults{
 			Limit:  defaultLimit,
-			State:  valueOpen,
+			State:  constant.ValueOpen,
 			Output: valueTable,
-			Sort:   valueName,
+			Sort:   constant.ValueName,
 			Match:  "title",
 		},
 	})
@@ -2021,10 +2048,10 @@ func TestApplyTUIFilterDefaultsIgnoresLegacyDraftTrue(t *testing.T) {
 
 func testFilterRow(number int, mutate func(*PRRowModel)) TableRow {
 	item := PRRowModel{
-		PR: PullRequest{
+		PR: github.PullRequest{
 			Number:     number,
-			State:      valueOpen,
-			Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
+			State:      constant.ValueOpen,
+			Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
 		},
 	}
 	if mutate != nil {
@@ -2053,7 +2080,7 @@ func TestApplyFilterOptionsHidesNonMatchingRowsImmediately(t *testing.T) {
 		height:      20,
 		width:       120,
 		filterInput: textinput.New(),
-		selected:    make(prKeys),
+		selected:    make(github.PRKeys),
 		p:           testPRL,
 	}
 	m.optionsPicker = m.newFilterPicker()
@@ -2068,8 +2095,8 @@ func TestApplyFilterOptionsHidesNonMatchingRowsImmediately(t *testing.T) {
 	// Rows stay loaded, but the bot and draft PRs drop out of view right away.
 	require.Len(t, bm.rows, 3)
 	require.Equal(t, []int{0}, bm.visibleIndices())
-	require.True(t, bm.filterHidden[makePRKey(bot.Item.PR)])
-	require.True(t, bm.filterHidden[makePRKey(draft.Item.PR)])
+	require.True(t, bm.filterHidden[github.MakePRKey(bot.Item.PR)])
+	require.True(t, bm.filterHidden[github.MakePRKey(draft.Item.PR)])
 }
 
 func TestRefreshResultClearsLocalFilterHiding(t *testing.T) {
@@ -2084,9 +2111,9 @@ func TestRefreshResultClearsLocalFilterHiding(t *testing.T) {
 		height:      20,
 		width:       120,
 		filterInput: textinput.New(),
-		selected:    make(prKeys),
-		filterHidden: prKeys{
-			makePRKey(row.Item.PR): true,
+		selected:    make(github.PRKeys),
+		filterHidden: github.PRKeys{
+			github.MakePRKey(row.Item.PR): true,
 		},
 		p: testPRL,
 	}
@@ -2105,21 +2132,21 @@ func TestRefreshResultClearsLocalFilterHiding(t *testing.T) {
 
 func TestMatchesLocalFiltersKeepsUnknownReviewDecision(t *testing.T) {
 	cli := testCLI()
-	cli.Review = valueReviewFilterApproved
+	cli.Review = constant.ReviewFilterApproved
 	m := tuiModel{cli: cli}
 
 	unhydrated := testFilterRow(1, nil).Item
 	require.True(t, m.matchesLocalFilters(unhydrated))
 
 	approved := testFilterRow(2, func(item *PRRowModel) {
-		item.PR.ReviewDecision = valueReviewApproved
-		item.PR.reviewDecisionLoaded = true
+		item.PR.ReviewDecision = constant.ReviewApproved
+		item.PR.ReviewDecisionLoaded = true
 	}).Item
 	require.True(t, m.matchesLocalFilters(approved))
 
 	changes := testFilterRow(3, func(item *PRRowModel) {
-		item.PR.ReviewDecision = valueReviewChanges
-		item.PR.reviewDecisionLoaded = true
+		item.PR.ReviewDecision = constant.ReviewChanges
+		item.PR.ReviewDecisionLoaded = true
 	}).Item
 	require.False(t, m.matchesLocalFilters(changes))
 }
@@ -2135,9 +2162,9 @@ func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T)
 	cfg := &Config{
 		Default: Defaults{
 			Limit:  defaultLimit,
-			State:  valueMerged,
+			State:  constant.ValueMerged,
 			Output: valueTable,
-			Sort:   valueName,
+			Sort:   constant.ValueName,
 			Match:  "title",
 			Bots:   false,
 		},
@@ -2145,7 +2172,7 @@ func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T)
 
 	cli := &CLI{}
 	cli.Normalize(cfg)
-	cli.State = valueClosed
+	cli.State = constant.ValueClosed
 	cli.NoBot = false
 	cli.Archived = true
 
@@ -2153,7 +2180,7 @@ func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T)
 		cli:      cli,
 		cfg:      cfg,
 		styles:   newTuiStyles(),
-		selected: make(prKeys),
+		selected: make(github.PRKeys),
 		p:        testPRL,
 	}
 	m.optionsPicker = m.newFilterPicker()
@@ -2165,7 +2192,7 @@ func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T)
 	require.NotNil(t, cmd)
 	bm, ok := model.(tuiModel)
 	require.True(t, ok)
-	require.Equal(t, valueMerged, bm.cli.State)
+	require.Equal(t, constant.ValueMerged, bm.cli.State)
 	require.True(t, bm.cli.NoBot)
 	require.False(t, bm.cli.Archived)
 
@@ -2192,10 +2219,10 @@ func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T)
 	require.Nil(t, loaded.TUI.Filters.Archived)
 }
 
-func testReviewPullRequest() PullRequest {
-	return PullRequest{
+func testReviewPullRequest() github.PullRequest {
+	return github.PullRequest{
 		Number: 42,
-		Repository: Repository{
+		Repository: github.Repository{
 			Name:          "repo",
 			NameWithOwner: "owner/repo",
 		},
@@ -2218,7 +2245,11 @@ func TestCurrentFilterValuesMapsCINotFailing(t *testing.T) {
 
 	vals := m.currentFilterValues()
 
-	require.Equal(t, ciFilterNotFailing, m.filterChoices(filterRowCI)[vals[filterRowCI]].value)
+	require.Equal(
+		t,
+		github.CIFilterNotFailing,
+		m.filterChoices(filterRowCI)[vals[filterRowCI]].value,
+	)
 }
 
 func TestApplyFilterOptionsKeepsUnrepresentedCIExpression(t *testing.T) {
@@ -2227,9 +2258,9 @@ func TestApplyFilterOptionsKeepsUnrepresentedCIExpression(t *testing.T) {
 
 	cfg := &Config{Default: Defaults{
 		Limit:  defaultLimit,
-		State:  valueOpen,
+		State:  constant.ValueOpen,
 		Output: valueTable,
-		Sort:   valueName,
+		Sort:   constant.ValueName,
 		Match:  "title",
 	}}
 	cli := &CLI{}

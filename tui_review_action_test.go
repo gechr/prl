@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,7 +23,7 @@ func reviewTestBase() diffBase {
 func TestDetailReviewWaitsForCurrentContent(t *testing.T) {
 	old := approvalTestPR(1)
 	old.HeadSHA = "before"
-	key := makePRKey(old)
+	key := github.MakePRKey(old)
 	m := listTUIModel(old)
 	m.eventStreams = testEventStreams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.close)
@@ -34,12 +37,12 @@ func TestDetailReviewWaitsForCurrentContent(t *testing.T) {
 	require.Zero(t, m.actionsInFlight)
 	require.Equal(t, tuiViewDetail, m.view)
 	delete(m.eventStreams.pending, key)
-	m.prEventGen = map[prKey]int{key: 1}
+	m.prEventGen = map[github.PRKey]int{key: 1}
 	m.readingEvents = prEvents{key: eventNewHead | eventReviews}
 	next := old
 	next.HeadSHA = "after"
 	m, _ = updateModel(t, m, changedPRsMsg{
-		events: m.readingEvents, items: buildPRRowModels([]PullRequest{next}, "", nil),
+		events: m.readingEvents, items: buildPRRowModels([]github.PullRequest{next}, "", nil),
 	})
 	require.False(t, m.eventReadPending(key))
 	require.True(t, m.detailInFlight[key])
@@ -59,7 +62,7 @@ func TestReviewConfirmationRejectsChanges(t *testing.T) {
 		for _, buffered := range []bool{true, false} {
 			pr := approvalTestPR(1)
 			m := listTUIModel(pr)
-			key := makePRKey(pr)
+			key := github.MakePRKey(pr)
 			m.view, m.detailKey = tuiViewDetail, key
 			m, _ = pressKey(t, m, binding)
 			require.NotNil(t, m.confirmReview)
@@ -67,7 +70,7 @@ func TestReviewConfirmationRejectsChanges(t *testing.T) {
 			if buffered {
 				m.pendingEvents = prEvents{key: eventNewHead}
 			} else {
-				m.prEventGen = map[prKey]int{key: 1}
+				m.prEventGen = map[github.PRKey]int{key: 1}
 			}
 			m, _ = pressKey(t, m, "y")
 			require.Zero(t, m.actionsInFlight)
@@ -85,22 +88,22 @@ func TestReviewedApprovalAndMergePinEveryWrite(t *testing.T) {
 	const auto = "mutation EnableAutomerge($id: ID!, $head: GitObjectID) { " +
 		"enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $head}) { clientMutationId } }"
 	var writes []string
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch {
 		case req.Method == http.MethodGet:
-			return jsonResponse(req, http.StatusOK, reviewTestComparison), nil
+			return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
 		case strings.HasSuffix(req.URL.Path, "/reviews"):
 			var body map[string]string
 			require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 			require.Equal(t, head, body["commit_id"])
 			writes = append(writes, "approve")
-			return jsonResponse(req, http.StatusCreated, "{}"), nil
+			return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 		case strings.HasSuffix(req.URL.Path, "/merge"):
 			var body map[string]string
 			require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 			require.Equal(t, head, body["sha"])
 			writes = append(writes, "merge")
-			return jsonResponse(req, http.StatusMethodNotAllowed, "{}"), nil
+			return githubtest.JSONResponse(req, http.StatusMethodNotAllowed, "{}"), nil
 		default:
 			var body struct {
 				Query     string         `json:"query"`
@@ -108,13 +111,13 @@ func TestReviewedApprovalAndMergePinEveryWrite(t *testing.T) {
 			}
 			require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 			if strings.HasPrefix(body.Query, "query") {
-				return jsonResponse(req, http.StatusOK, `{"data":{"nodes":[]}}`), nil
+				return githubtest.JSONResponse(req, http.StatusOK, `{"data":{"nodes":[]}}`), nil
 			}
 			require.Equal(t, head, body.Variables["head"])
 			mutation := strings.Join(strings.Fields(body.Query), " ")
 			if mutation == queue {
 				writes = append(writes, "queue")
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"errors":[{"message":"queue unavailable"}]}`,
@@ -122,12 +125,12 @@ func TestReviewedApprovalAndMergePinEveryWrite(t *testing.T) {
 			}
 			require.Equal(t, auto, mutation)
 			writes = append(writes, "automerge")
-			return jsonResponse(req, http.StatusOK, `{"data":{}}`), nil
+			return githubtest.JSONResponse(req, http.StatusOK, `{"data":{}}`), nil
 		}
 	})
 	actions := testActionRunner(t, transport)
 	var err error
-	actions.gql, err = api.NewGraphQLClient(testClientOptions(transport))
+	actions.gql, err = api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	_, _, err = approveAndMerge(actions, pr, &reviewedRevision{head: head, base: reviewTestBase()})
 	require.NoError(t, err)
@@ -150,7 +153,7 @@ func TestReviewWaitsForMissingComparisonMetadata(t *testing.T) {
 			m.cfg.TUI.Diff.ReviewComments = new(false)
 			m.gql = eventTestClient(t, "", eventStatusAndReviews)
 			key := m.diffKey
-			m.diffCache = map[prKey]diffFetchedMsg{key: {
+			m.diffCache = map[github.PRKey]diffFetchedMsg{key: {
 				key:              key,
 				visited:          true,
 				requestedHeadSHA: legacy.HeadSHA,
@@ -190,7 +193,7 @@ func TestReviewWithoutCommentMetadataVerifiesDiff(t *testing.T) {
 		written := false
 		actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 			if req.Method == http.MethodGet {
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"head":{"sha":"revision"},"base":{"sha":"parent","ref":"main"}}`,
@@ -200,10 +203,10 @@ func TestReviewWithoutCommentMetadataVerifiesDiff(t *testing.T) {
 			require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 			require.Equal(t, "revision", body["commit_id"])
 			written = true
-			return jsonResponse(req, http.StatusCreated, "{}"), nil
+			return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 		})
 		actions.diffClient = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
-			return jsonResponse(req, http.StatusOK, current), nil
+			return githubtest.JSONResponse(req, http.StatusOK, current), nil
 		}).rest
 		err := revision.approve(actions, pr).err
 		if current == raw {
@@ -231,26 +234,30 @@ func TestRetargetBetweenReviewWrites(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pr := approvalTestPR(1)
 			var writes []string
-			transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				switch {
 				case req.Method == http.MethodGet:
 					if len(writes) >= tc.changed {
-						return jsonResponse(req, http.StatusOK, retarget), nil
+						return githubtest.JSONResponse(req, http.StatusOK, retarget), nil
 					}
-					return jsonResponse(req, http.StatusOK, reviewTestComparison), nil
+					return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
 				case strings.HasSuffix(req.URL.Path, "/reviews"):
 					writes = append(writes, "approve")
-					return jsonResponse(req, http.StatusCreated, "{}"), nil
+					return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 				case strings.HasSuffix(req.URL.Path, "/merge"):
 					writes = append(writes, "merge")
-					return jsonResponse(req, http.StatusMethodNotAllowed, "{}"), nil
+					return githubtest.JSONResponse(req, http.StatusMethodNotAllowed, "{}"), nil
 				default:
-					request := decodeGraphQLBody(t, readBody(t, req.Body))
+					request := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 					if strings.HasPrefix(request.Query, "query") {
-						return jsonResponse(req, http.StatusOK, `{"data":{"nodes":[]}}`), nil
+						return githubtest.JSONResponse(
+							req,
+							http.StatusOK,
+							`{"data":{"nodes":[]}}`,
+						), nil
 					}
 					writes = append(writes, "queue")
-					return jsonResponse(
+					return githubtest.JSONResponse(
 						req,
 						http.StatusOK,
 						`{"errors":[{"message":"queue unavailable"}]}`,
@@ -259,7 +266,7 @@ func TestRetargetBetweenReviewWrites(t *testing.T) {
 			})
 			actions := testActionRunner(t, transport)
 			var err error
-			actions.gql, err = api.NewGraphQLClient(testClientOptions(transport))
+			actions.gql, err = api.NewGraphQLClient(githubtest.ClientOptions(transport))
 			require.NoError(t, err)
 			m := diffTestModel(pr)
 			m.cacheDiffForTest(m.diffKey, "reviewed")
@@ -291,26 +298,26 @@ func TestDiffReviewRechecksPatchOnBaseAdvance(t *testing.T) {
 				key: m.diffKey, headSHA: "reviewed", base: reviewTestBase(), diff: displayed,
 				patchDigest: hashString(displayed),
 			}
-			m.diffCache = map[prKey]diffFetchedMsg{m.diffKey: cached}
+			m.diffCache = map[github.PRKey]diffFetchedMsg{m.diffKey: cached}
 			m.diff = displayed
 			written := false
 			actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodGet {
-					return jsonResponse(
+					return githubtest.JSONResponse(
 						req,
 						http.StatusOK,
 						`{"head":{"sha":"reviewed"},"base":{"sha":"newer","ref":"main"}}`,
 					), nil
 				}
 				written = true
-				return jsonResponse(req, http.StatusCreated, "{}"), nil
+				return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 			})
 			reads := 0
 			actions.diffClient = testActionRunner(
 				t,
 				func(req *http.Request) (*http.Response, error) {
 					reads++
-					return jsonResponse(req, http.StatusOK, tc.current), nil
+					return githubtest.JSONResponse(req, http.StatusOK, tc.current), nil
 				},
 			).rest
 			err := m.reviewedRevision().approve(actions, pr).err
@@ -339,15 +346,15 @@ func TestDetailReviewChecksBaseRef(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			pr := approvalTestPR(1)
 			m := listTUIModel(pr)
-			m.view, m.detailKey = tuiViewDetail, makePRKey(pr)
+			m.view, m.detailKey = tuiViewDetail, github.MakePRKey(pr)
 			m.detail = PRDetail{headSHA: "reviewed", baseRef: "main"}
 			written := false
 			actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodGet {
-					return jsonResponse(req, http.StatusOK, tc.current), nil
+					return githubtest.JSONResponse(req, http.StatusOK, tc.current), nil
 				}
 				written = true
-				return jsonResponse(req, http.StatusCreated, "{}"), nil
+				return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 			})
 			err := m.reviewedRevision().approve(actions, pr).err
 			if tc.approve {
@@ -363,18 +370,18 @@ func TestDetailReviewChecksBaseRef(t *testing.T) {
 func TestDirectReopenSupersedesPendingClose(t *testing.T) {
 	old := approvalTestPR(1)
 	m := approvalTestModel("", old)
-	key := makePRKey(old)
+	key := github.MakePRKey(old)
 	m.applyActionState(key, tuiActionClosed)
 	m, _ = updateModel(t, m, refreshResultMsg{items: []PRRowModel{{PR: old}}})
-	require.Equal(t, valueClosed, m.prForKey(key).State)
+	require.Equal(t, constant.ValueClosed, m.prForKey(key).State)
 	m, _ = updateModel(
 		t,
 		m,
 		changedPRsMsg{events: prEvents{key: eventStatus}, items: []PRRowModel{{PR: old}}},
 	)
-	require.Equal(t, valueOpen, m.prForKey(key).State)
+	require.Equal(t, constant.ValueOpen, m.prForKey(key).State)
 	stale := old
-	stale.State = valueClosed
+	stale.State = constant.ValueClosed
 	m, _ = updateModel(t, m, refreshResultMsg{items: []PRRowModel{{PR: stale}}})
-	require.Equal(t, valueOpen, m.prForKey(key).State)
+	require.Equal(t, constant.ValueOpen, m.prForKey(key).State)
 }

@@ -9,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/x/human"
 )
 
@@ -41,7 +42,7 @@ func configuredTimeField(cfg *Config) string {
 	if cfg != nil && cfg.TUI.Presets.Time.Field != "" {
 		return cfg.TUI.Presets.Time.Field
 	}
-	return valueUpdated
+	return constant.ValueUpdated
 }
 
 func configuredTimePresets(cfg *Config) []TUITimePresetConfig {
@@ -72,7 +73,7 @@ func parseTimePresetAge(value string) (time.Duration, error) {
 }
 
 func validateTimePresets(cfg TUITimePresetsConfig) error {
-	if cfg.Field != "" && cfg.Field != valueUpdated && cfg.Field != valueCreated {
+	if cfg.Field != "" && cfg.Field != constant.ValueUpdated && cfg.Field != constant.ValueCreated {
 		return fmt.Errorf(
 			"invalid tui.presets.time.field %q (expected updated or created)",
 			cfg.Field,

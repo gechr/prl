@@ -6,6 +6,8 @@ import (
 
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 )
 
 // A stamp records what the list and event stream knew when a read started.
@@ -18,15 +20,15 @@ type reviewStamp struct {
 type reviewVersion struct {
 	head, base, state, review string
 	updatedAt                 time.Time
-	mergeStatus               MergeStatus
+	mergeStatus               github.MergeStatus
 	draft                     bool
 	gen                       int
 	eventGen                  int
 	headGen                   int
 }
 
-func (m tuiModel) reviewVersion(pr PullRequest) reviewVersion {
-	key := makePRKey(pr)
+func (m tuiModel) reviewVersion(pr github.PullRequest) reviewVersion {
+	key := github.MakePRKey(pr)
 	return reviewVersion{
 		head: pr.HeadSHA, base: pr.BaseRefName, state: pr.State, draft: pr.IsDraft,
 		updatedAt: pr.UpdatedAt, review: pr.ReviewDecision, mergeStatus: pr.MergeStatus,
@@ -34,12 +36,12 @@ func (m tuiModel) reviewVersion(pr PullRequest) reviewVersion {
 	}
 }
 
-func (m tuiModel) reviewFresh(pr PullRequest, stamp reviewStamp) bool {
+func (m tuiModel) reviewFresh(pr github.PullRequest, stamp reviewStamp) bool {
 	return stamp.reviewVersion == m.reviewVersion(pr) &&
-		m.reviewReadFresh(makePRKey(pr), stamp.fetchedAt)
+		m.reviewReadFresh(github.MakePRKey(pr), stamp.fetchedAt)
 }
 
-func (m tuiModel) reviewReadFresh(key prKey, fetchedAt time.Time) bool {
+func (m tuiModel) reviewReadFresh(key github.PRKey, fetchedAt time.Time) bool {
 	// Even a live stream can miss body edits, dismissed reviews and base changes.
 	if !m.streamFailed && m.eventStreams != nil && m.eventStreams.listeners[key] != nil {
 		return time.Since(fetchedAt) < quietStatusInterval
@@ -58,7 +60,7 @@ func (m *tuiModel) openCurrentDetail() tea.Cmd {
 func (m *tuiModel) openDetail(idx int, from fx.Direction) tea.Cmd {
 	m.stopDetailRefresh(false)
 	pr := m.rows[idx].Item.PR
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	if cached, ok := m.detailCache[key]; ok &&
 		(cached.visited || cached.reviewVersion == m.reviewVersion(pr)) {
 		cached.visited = true
@@ -86,12 +88,12 @@ func (m *tuiModel) refetchDetail() tea.Cmd {
 
 func (m *tuiModel) fetchDetailCmd(idx int) tea.Cmd {
 	pr := m.rows[idx].Item.PR
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	if m.detailInFlight[key] {
 		return nil
 	}
 	if m.detailInFlight == nil {
-		m.detailInFlight = make(prKeys)
+		m.detailInFlight = make(github.PRKeys)
 	}
 	m.detailInFlight[key] = true
 	version, actions := m.reviewVersion(pr), m.actions
@@ -138,14 +140,14 @@ func (m *tuiModel) handleDetailFetched(msg detailFetchedMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if m.rows[idx].Item.PR.State == valueOpen && msg.detail.MergeStatus != nil &&
+	if m.rows[idx].Item.PR.State == constant.ValueOpen && msg.detail.MergeStatus != nil &&
 		*msg.detail.MergeStatus != msg.mergeStatus {
 		m.applyDetailMergeStatus(msg.key, msg.detail.MergeStatus)
 		msg.mergeStatus = *msg.detail.MergeStatus
 		idx = m.resolveIndex(msg.key, idx)
 	}
 	if m.detailCache == nil {
-		m.detailCache = make(map[prKey]detailFetchedMsg)
+		m.detailCache = make(map[github.PRKey]detailFetchedMsg)
 	}
 	msg.visited = awaited || visible || m.detailCache[msg.key].visited
 	m.detailCache[msg.key] = msg
@@ -169,7 +171,12 @@ func (m *tuiModel) setDetailContent(detail PRDetail) {
 	m.syncDetailView()
 }
 
-func (m *tuiModel) showDetail(key prKey, detail PRDetail, idx int, from fx.Direction) tea.Cmd {
+func (m *tuiModel) showDetail(
+	key github.PRKey,
+	detail PRDetail,
+	idx int,
+	from fx.Direction,
+) tea.Cmd {
 	m.refreshTerminalSize()
 	var slide tea.Cmd
 	if from != 0 && m.view == tuiViewDetail && m.detailKey != key {
@@ -183,7 +190,7 @@ func (m *tuiModel) showDetail(key prKey, detail PRDetail, idx int, from fx.Direc
 	var prefetch tea.Cmd
 	if _, next := m.detailNeighbors(); next >= 0 {
 		pr := m.rows[next].Item.PR
-		if cached, ok := m.detailCache[makePRKey(pr)]; !ok ||
+		if cached, ok := m.detailCache[github.MakePRKey(pr)]; !ok ||
 			!m.reviewFresh(pr, cached.reviewStamp) {
 			prefetch = m.fetchDetailCmd(next)
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/gechr/prl/internal/app"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	"github.com/gofrs/flock"
@@ -31,7 +32,7 @@ func (*draftConflictError) Error() string { return "draft changed in another prl
 // Drafts live outside the terminal resume cache: quitting an interactive
 // session must leave unpublished text available on the next launch.
 type storedInlineDraft struct {
-	PR          prKey          `json:"pr"`
+	PR          github.PRKey   `json:"pr"`
 	Head        string         `json:"head,omitempty"`
 	Base        diffBase       `json:"base,omitzero"`
 	PatchDigest string         `json:"patch_digest,omitempty"`
@@ -83,7 +84,7 @@ func (m *tuiModel) loadInlineState(login string) error {
 	}
 	account := strings.ToLower(login)
 	if account == "" {
-		account = hashString(githubToken())
+		account = hashString(github.Token())
 	}
 	accountDir := hashString(account)
 	m.draftDir = filepath.Join(dir, app.Name, "drafts", accountDir)

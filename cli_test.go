@@ -9,6 +9,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	clib "github.com/gechr/clib/cli/kong"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
 
@@ -65,21 +66,21 @@ func TestNormalize_NegatedTeamImpliesAuthorAny(t *testing.T) {
 	c := &CLI{Team: CSVFlag{Values: []string{"!ops"}}}
 	c.Normalize(&Config{})
 	require.NotNil(t, c.Author)
-	require.Equal(t, []string{valueAll}, c.Author.Values)
+	require.Equal(t, []string{constant.ValueAll}, c.Author.Values)
 }
 
 func TestNormalize_PositiveTeamOverridesDefaultAuthors(t *testing.T) {
 	c := &CLI{Team: CSVFlag{Values: []string{"ops"}}}
 	c.Normalize(&Config{Default: Defaults{Authors: []string{"@me"}}})
 	require.NotNil(t, c.Author)
-	require.Equal(t, []string{valueAll}, c.Author.Values)
+	require.Equal(t, []string{constant.ValueAll}, c.Author.Values)
 }
 
 func TestNormalize_MixedTeamsOverrideDefaultAuthors(t *testing.T) {
 	c := &CLI{Team: CSVFlag{Values: []string{"ops", "!frontend"}}}
 	c.Normalize(&Config{Default: Defaults{Authors: []string{"@me"}}})
 	require.NotNil(t, c.Author)
-	require.Equal(t, []string{valueAll}, c.Author.Values)
+	require.Equal(t, []string{constant.ValueAll}, c.Author.Values)
 }
 
 func TestNormalize_PreservesNegationWhenResolvingTeamAlias(t *testing.T) {
@@ -328,7 +329,7 @@ func TestValidate_CountOverridesGroup(t *testing.T) {
 func TestValidate_AllowsGroupWithFilters(t *testing.T) {
 	cli := &CLI{
 		Group: CSVFlag{Values: []string{"author", "repo"}},
-		State: valueAll,
+		State: constant.ValueAll,
 		NoBot: true,
 	}
 	require.NoError(t, cli.Validate())
@@ -414,10 +415,10 @@ func TestValidate_NormalizesReviewFilterHyphens(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"changes-requested", valueReviewFilterChanges},
-		{"changes_requested", valueReviewFilterChanges},
-		{"self-required", valueReviewFilterSelfRequired},
-		{"self_required", valueReviewFilterSelfRequired},
+		{"changes-requested", constant.ReviewFilterChanges},
+		{"changes_requested", constant.ReviewFilterChanges},
+		{"self-required", constant.ReviewFilterSelfRequired},
+		{"self_required", constant.ReviewFilterSelfRequired},
 	}
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {

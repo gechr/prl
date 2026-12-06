@@ -20,41 +20,27 @@ const valueEllipsis = "…"
 
 // Filter/state string values.
 const (
-	valueAdded    = "added"
-	valueAll      = "all"
-	valueAny      = "any"
-	valueAsc      = "asc"
-	valueAtMe     = "@me"
-	valueAuto     = "auto"
-	valueBehind   = "behind"
-	valueBlocked  = "blocked"
-	valueBullet   = "bullet"
-	valueChannel  = "channel"
-	valueClosed   = "closed"
-	valueConflict = "conflict"
-	valueCopilot  = "copilot"
-	valueCreated  = "created"
-	valueDeleted  = "deleted"
-	valueDesc     = "desc"
-	valueDraft    = "draft"
-	valueHide     = "hide"
-	valueLabel    = "label"
-	valueMerged   = "merged"
-	valueName     = "name"
-	valueNerd     = "nerd"
-	valueOpen     = "open"
-	valueReady    = "ready"
-	valueRejected = "rejected"
-	valueRemoved  = "removed"
-	valueRenamed  = "renamed"
-	valueRepo     = "repo"
-	valueTable    = "table"
-	valueUnicode  = "unicode"
-	valueUnknown  = "unknown"
-	valueUpdated  = "updated"
-	valueURL      = "url"
-	valueUser     = "user"
-	valueUsers    = "users"
+	valueAdded   = "added"
+	valueAsc     = "asc"
+	valueAtMe    = "@me"
+	valueAuto    = "auto"
+	valueBullet  = "bullet"
+	valueChannel = "channel"
+	valueCopilot = "copilot"
+	valueDeleted = "deleted"
+	valueDesc    = "desc"
+	valueDraft   = "draft"
+	valueHide    = "hide"
+	valueLabel   = "label"
+	valueNerd    = "nerd"
+	valueRemoved = "removed"
+	valueRenamed = "renamed"
+	valueRepo    = "repo"
+	valueTable   = "table"
+	valueUnicode = "unicode"
+	valueURL     = "url"
+	valueUser    = "user"
+	valueUsers   = "users"
 
 	colAuthor = "author"
 	colI      = "i"
@@ -101,23 +87,6 @@ const (
 	outputJSON = "json"
 )
 
-// MergeStatus.String() display strings. Distinct from the GitHub API
-// check-state enum values below (valueCIPending, valueCIFailure).
-const (
-	valueMergeCIError   = "ci_error"
-	valueMergeCIFailed  = "ci_failed"
-	valueMergeCIPending = "ci_pending"
-)
-
-// PR table-model status strings (pr_table_model.go). valueMergeCIError and
-// valueMergeCIPending above are shared.
-const (
-	valueCIFail        = "ci_fail"
-	valueMergeConflict = "merge_conflict"
-	valueNeedsReview   = "needs_review"
-	valueReadyToMerge  = "ready_to_merge"
-)
-
 // GitHub API status values.
 const (
 	valueCIError          = "ERROR"
@@ -135,18 +104,6 @@ const (
 	valueMergeStateBehind = "BEHIND"
 	valueMergeStateClean  = "CLEAN"
 	valueMergeStateDirty  = "DIRTY"
-	valueReviewApproved   = "APPROVED"
-	valueReviewChanges    = "CHANGES_REQUESTED"
-	valueReviewDismissed  = "DISMISSED"
-	valueReviewRequired   = "REVIEW_REQUIRED"
-)
-
-const (
-	valueReviewFilterNone         = "none"
-	valueReviewFilterRequired     = "required"
-	valueReviewFilterSelfRequired = "self_required"
-	valueReviewFilterApproved     = "approved"
-	valueReviewFilterChanges      = "changes_requested"
 )
 
 // Defaults.
@@ -160,16 +117,6 @@ const (
 	maxGroupResults = 1000
 	maxTitleLen     = 100
 	daysPerWeek     = 7
-)
-
-// GitHub API pacing and rate-limit backoff.
-const (
-	headerRetryAfter         = "Retry-After"
-	headerRateLimitRemaining = "X-Ratelimit-Remaining"
-	headerRateLimitReset     = "X-Ratelimit-Reset"
-
-	githubSecondaryRetryFallback = 30 * time.Second
-	githubRateLimitResetSkew     = 1 * time.Second
 )
 
 // Layout: terminal width thresholds and column width estimates.

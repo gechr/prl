@@ -12,50 +12,11 @@ import (
 
 	cliapi "github.com/cli/cli/v2/api"
 	"github.com/cli/cli/v2/pkg/cmd/event/client"
-	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/eventstream"
+	"github.com/gechr/prl/internal/github"
 )
-
-func newEventClient() (client.EventClient, error) {
-	// Event streams are long-lived. The ordinary REST transport buffers GETs for conditional reads.
-	httpClient, err := newGitHubHTTPClient(
-		api.ClientOptions{Host: githubHost, LogIgnoreEnv: true},
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &githubEventClient{
-		EventClient: client.NewEventClient(httpClient, githubHost),
-		api:         cliapi.NewClientFromHTTP(httpClient),
-	}, nil
-}
-
-type githubEventClient struct {
-	client.EventClient
-
-	api *cliapi.Client
-}
-
-// The CLI client's DeleteSubscription currently drops ctx. Pass the cleanup
-// deadline through to the HTTP request so detaching cannot hang shutdown.
-func (c *githubEventClient) DeleteSubscription(ctx context.Context, id string) error {
-	if id == "" || id == "." || id == ".." {
-		return errors.New("invalid event subscription ID")
-	}
-	resp, err := c.api.RequestWithContext(ctx, githubHost, http.MethodDelete,
-		"event-subscriptions/"+url.PathEscape(id), nil, cliapi.WithoutFollowingRedirects())
-	if err != nil {
-		if e, ok := errors.AsType[cliapi.HTTPError](
-			err,
-		); ok &&
-			e.StatusCode == http.StatusNotFound {
-			return nil
-		}
-		return err
-	}
-	return resp.Body.Close()
-}
 
 const eventCleanupTimeout = 5 * time.Second
 
@@ -180,7 +141,7 @@ func (b *eventBackoff) wait(ctx context.Context, err error) error {
 				httpErr.StatusCode != http.StatusTooManyRequests {
 			return err
 		}
-		retryAfter, _ := parseRetryAfter(httpErr.Headers.Get(headerRetryAfter))
+		retryAfter, _ := github.ParseRetryAfter(httpErr.Headers.Get(constant.HeaderRetryAfter))
 		wait = max(wait, retryAfter)
 	} else if _, networkError := errors.AsType[*url.Error](err); err != nil && !networkError {
 		return err

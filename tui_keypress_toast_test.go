@@ -8,21 +8,24 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
 func keypressToastTransport(req *http.Request) (*http.Response, error) {
 	if req.URL.Path == "/user" {
-		return jsonResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
+		return githubtest.JSONResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
 	}
-	return jsonResponse(req, http.StatusOK, "{}"), nil
+	return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
 }
 
-func keypressToastModel(t *testing.T, prs ...PullRequest) tuiModel {
+func keypressToastModel(t *testing.T, prs ...github.PullRequest) tuiModel {
 	t.Helper()
 	m := listTUIModel(prs...)
 	m.actions = testActionRunner(t, keypressToastTransport)
-	rest, err := api.NewRESTClient(testClientOptions(keypressToastTransport))
+	rest, err := api.NewRESTClient(githubtest.ClientOptions(keypressToastTransport))
 	require.NoError(t, err)
 	m.rest = rest
 	return m
@@ -38,10 +41,10 @@ func toastTexts(m tuiModel) []string {
 	return texts
 }
 
-func selectPRs(m *tuiModel, prs ...PullRequest) {
-	m.selected = make(prKeys)
+func selectPRs(m *tuiModel, prs ...github.PullRequest) {
+	m.selected = make(github.PRKeys)
 	for _, pr := range prs {
-		m.selected[makePRKey(pr)] = true
+		m.selected[github.MakePRKey(pr)] = true
 	}
 }
 
@@ -74,12 +77,12 @@ func findActionDone(msg tea.Msg) (actionDoneMsg, bool) {
 }
 
 func TestBulkKeyPressesShowOneToastEach(t *testing.T) {
-	prs := make([]PullRequest, 5)
+	prs := make([]github.PullRequest, 5)
 	for i := range prs {
 		prs[i] = approvalTestPR(i + 1)
 	}
 	m := keypressToastModel(t, prs...)
-	closeSelection := func(m tuiModel, selection ...PullRequest) (tuiModel, actionDoneMsg) {
+	closeSelection := func(m tuiModel, selection ...github.PullRequest) (tuiModel, actionDoneMsg) {
 		t.Helper()
 		selectPRs(&m, selection...)
 		m, _ = pressKey(t, m, tuiKeybindClose)
@@ -103,39 +106,39 @@ func TestBulkKeyPressesShowOneToastEach(t *testing.T) {
 }
 
 func TestUnconfirmedKeyPressesShowPendingToast(t *testing.T) {
-	closed := func(pr PullRequest) PullRequest {
-		pr.State = valueClosed
+	closed := func(pr github.PullRequest) github.PullRequest {
+		pr.State = constant.ValueClosed
 		return pr
 	}
 	for name, tc := range map[string]struct {
 		key  string
-		prs  []PullRequest
+		prs  []github.PullRequest
 		want string
 	}{
 		"approve": {
 			key:  tuiKeybindApproveNoConfirm,
-			prs:  []PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)},
+			prs:  []github.PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)},
 			want: "Approving 3 PRs",
 		},
 		"reopen": {
 			key:  tuiKeybindClose,
-			prs:  []PullRequest{closed(approvalTestPR(1)), closed(approvalTestPR(2))},
+			prs:  []github.PullRequest{closed(approvalTestPR(1)), closed(approvalTestPR(2))},
 			want: "Reopening 2 PRs",
 		},
 		"reopen one": {
 			key:  tuiKeybindClose,
-			prs:  []PullRequest{closed(approvalTestPR(1))},
+			prs:  []github.PullRequest{closed(approvalTestPR(1))},
 			want: "Reopening owner/repo#1",
 		},
 		"unassign": {
 			key:  tuiKeybindUnassignNoConfirm,
-			prs:  []PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)},
+			prs:  []github.PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)},
 			want: "Unassigning 3 PRs",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := keypressToastModel(t, tc.prs...)
-			m.cli.State = valueAll
+			m.cli.State = constant.ValueAll
 			selectPRs(&m, tc.prs...)
 			m, cmd := pressKey(t, m, tc.key)
 			require.Equal(t, []string{tc.want}, toastTexts(m))

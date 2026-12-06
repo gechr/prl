@@ -10,15 +10,18 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestFilterBots(t *testing.T) {
-	prs := []PullRequest{
-		{Author: Author{Login: "user1"}},
-		{Author: Author{Login: "dependabot[bot]"}},
-		{Author: Author{Login: "user2"}},
-		{Author: Author{Login: "renovate[bot]"}},
+	prs := []github.PullRequest{
+		{Author: github.Author{Login: "user1"}},
+		{Author: github.Author{Login: "dependabot[bot]"}},
+		{Author: github.Author{Login: "user2"}},
+		{Author: github.Author{Login: "renovate[bot]"}},
 	}
 	got := filterBots(prs)
 	require.Len(t, got, 2)
@@ -28,7 +31,7 @@ func TestFilterBots(t *testing.T) {
 
 func TestFilterByDrift(t *testing.T) {
 	now := time.Now().UTC()
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{
 			CreatedAt: now.Add(-48 * time.Hour),
 			UpdatedAt: now.Add(-47 * time.Hour),
@@ -64,18 +67,18 @@ func TestFilterByDrift(t *testing.T) {
 }
 
 func TestAllAutomergeLoaded(t *testing.T) {
-	prs := []PullRequest{
-		{automergeLoaded: true},
-		{automergeLoaded: true},
+	prs := []github.PullRequest{
+		{AutomergeLoaded: true},
+		{AutomergeLoaded: true},
 	}
 	require.True(t, allAutomergeLoaded(prs))
 
-	prs[1].automergeLoaded = false
+	prs[1].AutomergeLoaded = false
 	require.False(t, allAutomergeLoaded(prs))
 }
 
 func TestFilterByAutomergeState(t *testing.T) {
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{URL: "https://example.com/1", Automerge: true},
 		{URL: "https://example.com/2", Automerge: false},
 		{URL: "https://example.com/3", Automerge: true},
@@ -95,18 +98,18 @@ func TestFetchAutomergeStatusOnlyQueriesMissingIDs(t *testing.T) {
 	t.Helper()
 
 	var calls int
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 		calls++
 
-		body := readBody(t, req.Body)
+		body := githubtest.ReadBody(t, req.Body)
 		var got struct {
 			Variables map[string][]string `json:"variables"`
 		}
 		require.NoError(t, json.Unmarshal([]byte(body), &got))
 		require.Equal(t, map[string][]string{"ids": {"PR_2"}}, got.Variables)
 
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{"nodes":[{"id":"PR_2","autoMergeRequest":{"enabledAt":"2026-04-10T00:00:00Z"}}]}}`,
@@ -120,8 +123,8 @@ func TestFetchAutomergeStatusOnlyQueriesMissingIDs(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{
-		{NodeID: "PR_1", Automerge: false, automergeLoaded: true},
+	prs := []github.PullRequest{
+		{NodeID: "PR_1", Automerge: false, AutomergeLoaded: true},
 		{NodeID: "PR_2"},
 	}
 
@@ -132,37 +135,37 @@ func TestFetchAutomergeStatusOnlyQueriesMissingIDs(t *testing.T) {
 
 	applyAutomergeStatus(prs, enabled)
 	require.False(t, prs[0].Automerge)
-	require.True(t, prs[0].automergeLoaded)
+	require.True(t, prs[0].AutomergeLoaded)
 	require.True(t, prs[1].Automerge)
-	require.True(t, prs[1].automergeLoaded)
+	require.True(t, prs[1].AutomergeLoaded)
 }
 
 func TestAllReviewDecisionsLoaded(t *testing.T) {
-	prs := []PullRequest{
-		{reviewDecisionLoaded: true},
-		{reviewDecisionLoaded: true},
+	prs := []github.PullRequest{
+		{ReviewDecisionLoaded: true},
+		{ReviewDecisionLoaded: true},
 	}
 	require.True(t, allReviewDecisionsLoaded(prs))
 
-	prs[0].reviewDecisionLoaded = false
+	prs[0].ReviewDecisionLoaded = false
 	require.False(t, allReviewDecisionsLoaded(prs))
 }
 
 func TestApplyReviewDecisions(t *testing.T) {
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{NodeID: "pr-1"},
 		{NodeID: "pr-2"},
 	}
 
 	applyReviewDecisions(prs, map[string]string{
-		"pr-1": valueReviewApproved,
-		"pr-2": valueReviewChanges,
+		"pr-1": constant.ReviewApproved,
+		"pr-2": constant.ReviewChanges,
 	})
 
-	require.Equal(t, valueReviewApproved, prs[0].ReviewDecision)
-	require.True(t, prs[0].reviewDecisionLoaded)
-	require.Equal(t, valueReviewChanges, prs[1].ReviewDecision)
-	require.True(t, prs[1].reviewDecisionLoaded)
+	require.Equal(t, constant.ReviewApproved, prs[0].ReviewDecision)
+	require.True(t, prs[0].ReviewDecisionLoaded)
+	require.Equal(t, constant.ReviewChanges, prs[1].ReviewDecision)
+	require.True(t, prs[1].ReviewDecisionLoaded)
 }
 
 func viewerReviewNode(id, login, state string) listViewerReviewNode {
@@ -182,39 +185,39 @@ func viewerReviewNode(id, login, state string) listViewerReviewNode {
 }
 
 func TestApplyListViewerReviewNodes(t *testing.T) {
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{NodeID: "pr-1"},
 		{NodeID: "pr-2"},
 		{NodeID: "pr-3"},
 	}
 
 	applyListViewerReviewNodes(prs, "alice", []listViewerReviewNode{
-		viewerReviewNode("pr-1", "alice", valueReviewApproved),
-		viewerReviewNode("pr-2", "alice", valueReviewChanges),
+		viewerReviewNode("pr-1", "alice", constant.ReviewApproved),
+		viewerReviewNode("pr-2", "alice", constant.ReviewChanges),
 	})
 
-	require.True(t, prs[0].viewerApprovalLoaded)
-	require.True(t, prs[0].viewerApproved)
-	require.True(t, prs[1].viewerApprovalLoaded)
-	require.False(t, prs[1].viewerApproved)
-	require.False(t, prs[2].viewerApprovalLoaded)
+	require.True(t, prs[0].ViewerApprovalLoaded)
+	require.True(t, prs[0].ViewerApproved)
+	require.True(t, prs[1].ViewerApprovalLoaded)
+	require.False(t, prs[1].ViewerApproved)
+	require.False(t, prs[2].ViewerApprovalLoaded)
 }
 
 func TestFilterByViewerApproval(t *testing.T) {
-	prs := []PullRequest{
-		{NodeID: "pr-1", viewerApprovalLoaded: true, viewerApproved: true},
-		{NodeID: "pr-2", viewerApprovalLoaded: true, viewerApproved: false},
+	prs := []github.PullRequest{
+		{NodeID: "pr-1", ViewerApprovalLoaded: true, ViewerApproved: true},
+		{NodeID: "pr-2", ViewerApprovalLoaded: true, ViewerApproved: false},
 		{NodeID: "pr-3"},
-		{NodeID: "pr-4", viewerApprovalLoaded: true, viewerIsAuthor: true},
+		{NodeID: "pr-4", ViewerApprovalLoaded: true, ViewerIsAuthor: true},
 	}
 
 	got := filterByViewerApproval(prs)
 
-	require.Equal(t, []PullRequest{prs[1], prs[2]}, got)
+	require.Equal(t, []github.PullRequest{prs[1], prs[2]}, got)
 }
 
 func TestFilterByTimelineActorsLoaded(t *testing.T) {
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{
 			NodeID: "pr-1",
 			URL:    "https://example.com/1",
@@ -256,11 +259,11 @@ func TestHydrateListMetadataBatchesGraphQLRequests(t *testing.T) {
 	t.Helper()
 
 	var calls int
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 		calls++
 
-		body := readBody(t, req.Body)
+		body := githubtest.ReadBody(t, req.Body)
 		var got struct {
 			Query     string              `json:"query"`
 			Variables map[string][]string `json:"variables"`
@@ -282,7 +285,7 @@ func TestHydrateListMetadataBatchesGraphQLRequests(t *testing.T) {
 			got.Variables,
 		)
 
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{
@@ -307,9 +310,9 @@ func TestHydrateListMetadataBatchesGraphQLRequests(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{
-		{NodeID: "PR_1", State: valueOpen},
-		{NodeID: "PR_2", State: valueClosed},
+	prs := []github.PullRequest{
+		{NodeID: "PR_1", State: constant.ValueOpen},
+		{NodeID: "PR_2", State: constant.ValueClosed},
 	}
 
 	actors, err := hydrateListMetadata(gql, prs, listMetadataRequest{
@@ -321,28 +324,28 @@ func TestHydrateListMetadataBatchesGraphQLRequests(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
 
-	require.Equal(t, MergeStatusReady, prs[0].MergeStatus)
-	require.True(t, prs[0].automergeLoaded)
-	require.Equal(t, valueReviewApproved, prs[0].ReviewDecision)
-	require.True(t, prs[0].reviewDecisionLoaded)
+	require.Equal(t, github.MergeStatusReady, prs[0].MergeStatus)
+	require.True(t, prs[0].AutomergeLoaded)
+	require.Equal(t, constant.ReviewApproved, prs[0].ReviewDecision)
+	require.True(t, prs[0].ReviewDecisionLoaded)
 
 	require.True(t, prs[1].Automerge)
-	require.True(t, prs[1].automergeLoaded)
+	require.True(t, prs[1].AutomergeLoaded)
 
 	require.Equal(t, "alice", actors.closed["PR_1"])
 	require.Equal(t, "bob", actors.merged["PR_2"])
 }
 
 func TestHydrateListMetadataKeepsReviewDecisionOnConflicts(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
-		readBody(t, req.Body)
-		return jsonResponse(
+		githubtest.ReadBody(t, req.Body)
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			fmt.Sprintf(`{"data":{"mergeNodes":[
 				{"id":"PR_1","headRefOid":"sha-1","mergeStateStatus":%q,"reviewDecision":%q,"commits":{"nodes":[]}}
-			]}}`, valueMergeStateDirty, valueReviewChanges),
+			]}}`, valueMergeStateDirty, constant.ReviewChanges),
 		), nil
 	})
 
@@ -353,29 +356,29 @@ func TestHydrateListMetadataKeepsReviewDecisionOnConflicts(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{{NodeID: "PR_1", State: valueOpen}}
+	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
 	require.NoError(t, err)
 
 	// A conflicted PR still has a review decision; reporting it as loaded but
 	// empty renders the review column as "none".
-	require.Equal(t, MergeStatusConflict, prs[0].MergeStatus)
-	require.True(t, prs[0].reviewDecisionLoaded)
-	require.Equal(t, valueReviewChanges, prs[0].ReviewDecision)
+	require.Equal(t, github.MergeStatusConflict, prs[0].MergeStatus)
+	require.True(t, prs[0].ReviewDecisionLoaded)
+	require.Equal(t, constant.ReviewChanges, prs[0].ReviewDecision)
 }
 
 func TestHydrateListMetadataMarksBehindBranches(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
-		readBody(t, req.Body)
-		return jsonResponse(
+		githubtest.ReadBody(t, req.Body)
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			fmt.Sprintf(`{"data":{"mergeNodes":[
 				{"id":"PR_1","headRefOid":"sha-1","mergeStateStatus":%q,"reviewDecision":%q,"commits":{"nodes":[]}},
 				{"id":"PR_2","headRefOid":"sha-2","mergeStateStatus":%q,"reviewDecision":%q,"commits":{"nodes":[]}}
-			]}}`, valueMergeStateBehind, valueReviewApproved, valueMergeStateClean, valueReviewApproved),
+			]}}`, valueMergeStateBehind, constant.ReviewApproved, valueMergeStateClean, constant.ReviewApproved),
 		), nil
 	})
 
@@ -386,27 +389,27 @@ func TestHydrateListMetadataMarksBehindBranches(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{
-		{NodeID: "PR_1", State: valueOpen},
-		{NodeID: "PR_2", State: valueOpen, behind: true},
+	prs := []github.PullRequest{
+		{NodeID: "PR_1", State: constant.ValueOpen},
+		{NodeID: "PR_2", State: constant.ValueOpen, Behind: true},
 	}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
 	require.NoError(t, err)
 
-	require.True(t, prs[0].behind)
-	require.False(t, prs[1].behind)
+	require.True(t, prs[0].Behind)
+	require.False(t, prs[1].Behind)
 }
 
 func TestHydrateListMetadataKeepsPartialResponseData(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
-		readBody(t, req.Body)
+		githubtest.ReadBody(t, req.Body)
 		// GitHub's shape when a token cannot read a PR's check suites: the node
 		// itself is intact, the suites it withheld are null, and field-level
 		// errors describe what is missing. The merge state is deliberately not
 		// CLEAN so the resolved status depends on the CI signal surviving.
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			fmt.Sprintf(`{
@@ -414,7 +417,7 @@ func TestHydrateListMetadataKeepsPartialResponseData(t *testing.T) {
 					{"id":"PR_1","headRefOid":"sha-1","mergeStateStatus":%q,"reviewDecision":%q,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":%q},"checkSuites":{"totalCount":1,"nodes":[null]}}}]}}
 				]},
 				"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by personal access token","path":["mergeNodes",0,"commits","nodes",0,"commit","checkSuites","nodes",0]}]
-			}`, "BLOCKED", valueReviewApproved, valueCISuccess),
+			}`, "BLOCKED", constant.ReviewApproved, valueCISuccess),
 		), nil
 	})
 
@@ -425,22 +428,22 @@ func TestHydrateListMetadataKeepsPartialResponseData(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{{NodeID: "PR_1", State: valueOpen}}
+	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
 	require.NoError(t, err)
-	require.True(t, prs[0].reviewDecisionLoaded)
-	require.Equal(t, valueReviewApproved, prs[0].ReviewDecision)
+	require.True(t, prs[0].ReviewDecisionLoaded)
+	require.Equal(t, constant.ReviewApproved, prs[0].ReviewDecision)
 	// Unreadable suites must defer to statusCheckRollup rather than pass
 	// themselves off as an authoritative "no CI here".
-	require.Equal(t, MergeStatusReady, prs[0].MergeStatus)
+	require.Equal(t, github.MergeStatusReady, prs[0].MergeStatus)
 }
 
 func TestHydrateListMetadataRejectsNullOnlyNodes(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		readBody(t, req.Body)
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		githubtest.ReadBody(t, req.Body)
 		// Every node withheld. The slice is non-empty, but only of zero values.
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{"mergeNodes":[null]},"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by personal access token","path":["mergeNodes",0,"commits","nodes",0,"commit","checkSuites","nodes",0]}]}`,
@@ -453,21 +456,21 @@ func TestHydrateListMetadataRejectsNullOnlyNodes(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{{NodeID: "PR_1", State: valueOpen}}
+	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
 	require.Error(t, err)
-	require.False(t, prs[0].reviewDecisionLoaded)
+	require.False(t, prs[0].ReviewDecisionLoaded)
 }
 
 func TestHydrateListMetadataPropagatesErrorsOutsideCIRollup(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		readBody(t, req.Body)
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		githubtest.ReadBody(t, req.Body)
 		// Every requested root came back with a usable node, so only the error's
 		// location disqualifies this response: a review decision that failed to
 		// resolve is a value the apply and cache paths would record as loaded
 		// despite never arriving.
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			fmt.Sprintf(`{
@@ -486,7 +489,7 @@ func TestHydrateListMetadataPropagatesErrorsOutsideCIRollup(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{{NodeID: "PR_1", State: valueOpen}}
+	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
 	_, err = hydrateListMetadata(
 		gql,
@@ -497,9 +500,9 @@ func TestHydrateListMetadataPropagatesErrorsOutsideCIRollup(t *testing.T) {
 }
 
 func TestHydrateListMetadataFailsWhenResponseHasNoData(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		readBody(t, req.Body)
-		return jsonResponse(
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		githubtest.ReadBody(t, req.Body)
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{},"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by personal access token"}]}`,
@@ -512,19 +515,19 @@ func TestHydrateListMetadataFailsWhenResponseHasNoData(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{{NodeID: "PR_1", State: valueOpen}}
+	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen}}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
 	require.Error(t, err)
-	require.False(t, prs[0].reviewDecisionLoaded)
+	require.False(t, prs[0].ReviewDecisionLoaded)
 }
 
 func TestHydrateListMetadataHalvesChunkAfterGatewayTimeout(t *testing.T) {
 	var mu sync.Mutex
 	var sizes []int
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		ids, _ := decodeGraphQLBody(t, readBody(t, req.Body)).Variables["mergeIDs"].([]any)
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		ids, _ := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body)).Variables["mergeIDs"].([]any)
 
 		mu.Lock()
 		sizes = append(sizes, len(ids))
@@ -532,7 +535,7 @@ func TestHydrateListMetadataHalvesChunkAfterGatewayTimeout(t *testing.T) {
 
 		// GitHub gives up on the whole batch; only smaller ones come back.
 		if len(ids) > 2 {
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusGatewayTimeout,
 				`{"message":"Gateway Timeout"}`,
@@ -544,10 +547,10 @@ func TestHydrateListMetadataHalvesChunkAfterGatewayTimeout(t *testing.T) {
 				`{"id":%q,"headRefOid":"sha","mergeStateStatus":%q,"reviewDecision":%q,"commits":{"nodes":[]}}`,
 				id,
 				valueMergeStateClean,
-				valueReviewApproved,
+				constant.ReviewApproved,
 			))
 		}
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			fmt.Sprintf(`{"data":{"mergeNodes":[%s]}}`, strings.Join(nodes, ",")),
@@ -561,9 +564,9 @@ func TestHydrateListMetadataHalvesChunkAfterGatewayTimeout(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := make([]PullRequest, 8)
+	prs := make([]github.PullRequest, 8)
 	for i := range prs {
-		prs[i] = PullRequest{NodeID: fmt.Sprintf("PR_%d", i), State: valueOpen}
+		prs[i] = github.PullRequest{NodeID: fmt.Sprintf("PR_%d", i), State: constant.ValueOpen}
 	}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
@@ -571,8 +574,8 @@ func TestHydrateListMetadataHalvesChunkAfterGatewayTimeout(t *testing.T) {
 
 	require.Greater(t, len(sizes), 1, "expected the failed batch to be retried in halves")
 	for i := range prs {
-		require.True(t, prs[i].reviewDecisionLoaded, "PR %d never enriched", i)
-		require.Equal(t, MergeStatusReady, prs[i].MergeStatus)
+		require.True(t, prs[i].ReviewDecisionLoaded, "PR %d never enriched", i)
+		require.Equal(t, github.MergeStatusReady, prs[i].MergeStatus)
 	}
 }
 
@@ -580,12 +583,12 @@ func TestHydrateListMetadataDoesNotRetryNonTimeoutFailures(t *testing.T) {
 	var mu sync.Mutex
 	calls := 0
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		readBody(t, req.Body)
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		githubtest.ReadBody(t, req.Body)
 		mu.Lock()
 		calls++
 		mu.Unlock()
-		return jsonResponse(req, http.StatusForbidden, `{"message":"Forbidden"}`), nil
+		return githubtest.JSONResponse(req, http.StatusForbidden, `{"message":"Forbidden"}`), nil
 	})
 	gql, err := api.NewGraphQLClient(api.ClientOptions{
 		AuthToken: "test",
@@ -594,9 +597,9 @@ func TestHydrateListMetadataDoesNotRetryNonTimeoutFailures(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := make([]PullRequest, 8)
+	prs := make([]github.PullRequest, 8)
 	for i := range prs {
-		prs[i] = PullRequest{NodeID: fmt.Sprintf("PR_%d", i), State: valueOpen}
+		prs[i] = github.PullRequest{NodeID: fmt.Sprintf("PR_%d", i), State: constant.ValueOpen}
 	}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
@@ -612,10 +615,10 @@ func TestHydrateListMetadataChunksLargeResultSets(t *testing.T) {
 	var mu sync.Mutex
 	var batchSizes []int
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 
-		gqlReq := decodeGraphQLBody(t, readBody(t, req.Body))
+		gqlReq := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		ids, ok := gqlReq.Variables["mergeIDs"].([]any)
 		require.True(t, ok)
 
@@ -629,10 +632,10 @@ func TestHydrateListMetadataChunksLargeResultSets(t *testing.T) {
 				`{"id":%q,"headRefOid":"sha","mergeStateStatus":%q,"reviewDecision":%q,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}`,
 				id,
 				valueMergeStateClean,
-				valueReviewApproved,
+				constant.ReviewApproved,
 			))
 		}
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			fmt.Sprintf(`{"data":{"mergeNodes":[%s]}}`, strings.Join(nodes, ",")),
@@ -646,9 +649,9 @@ func TestHydrateListMetadataChunksLargeResultSets(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := make([]PullRequest, total)
+	prs := make([]github.PullRequest, total)
 	for i := range prs {
-		prs[i] = PullRequest{NodeID: fmt.Sprintf("PR_%d", i), State: valueOpen}
+		prs[i] = github.PullRequest{NodeID: fmt.Sprintf("PR_%d", i), State: constant.ValueOpen}
 	}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{mergeStatus: true})
@@ -666,18 +669,24 @@ func TestHydrateListMetadataChunksLargeResultSets(t *testing.T) {
 
 	// Every PR is enriched - no silent truncation of the oldest results.
 	for i := range prs {
-		require.True(t, prs[i].reviewDecisionLoaded, "PR %d missing review decision", i)
-		require.Equal(t, MergeStatusReady, prs[i].MergeStatus, "PR %d missing merge status", i)
+		require.True(t, prs[i].ReviewDecisionLoaded, "PR %d missing review decision", i)
+		require.Equal(
+			t,
+			github.MergeStatusReady,
+			prs[i].MergeStatus,
+			"PR %d missing merge status",
+			i,
+		)
 	}
 }
 
 func TestHydrateListMetadataSkipsAutomergeFieldWhenNotRequested(t *testing.T) {
 	t.Helper()
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 
-		body := readBody(t, req.Body)
+		body := githubtest.ReadBody(t, req.Body)
 		var got struct {
 			Query     string              `json:"query"`
 			Variables map[string][]string `json:"variables"`
@@ -691,7 +700,7 @@ func TestHydrateListMetadataSkipsAutomergeFieldWhenNotRequested(t *testing.T) {
 		)
 		require.Equal(t, map[string][]string{"mergeIDs": {"PR_1"}}, got.Variables)
 
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{
@@ -709,28 +718,28 @@ func TestHydrateListMetadataSkipsAutomergeFieldWhenNotRequested(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{
-		{NodeID: "PR_1", State: valueOpen},
+	prs := []github.PullRequest{
+		{NodeID: "PR_1", State: constant.ValueOpen},
 	}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{
 		mergeStatus: true,
 	})
 	require.NoError(t, err)
-	require.Equal(t, MergeStatusReady, prs[0].MergeStatus)
+	require.Equal(t, github.MergeStatusReady, prs[0].MergeStatus)
 	require.False(t, prs[0].Automerge)
-	require.False(t, prs[0].automergeLoaded)
-	require.Equal(t, valueReviewApproved, prs[0].ReviewDecision)
-	require.True(t, prs[0].reviewDecisionLoaded)
+	require.False(t, prs[0].AutomergeLoaded)
+	require.Equal(t, constant.ReviewApproved, prs[0].ReviewDecision)
+	require.True(t, prs[0].ReviewDecisionLoaded)
 }
 
 func TestHydrateListMetadataLoadsViewerApproval(t *testing.T) {
 	t.Helper()
 
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 
-		body := readBody(t, req.Body)
+		body := githubtest.ReadBody(t, req.Body)
 		var got struct {
 			Query     string              `json:"query"`
 			Variables map[string][]string `json:"variables"`
@@ -744,7 +753,7 @@ func TestHydrateListMetadataLoadsViewerApproval(t *testing.T) {
 		)
 		require.Equal(t, map[string][]string{"viewerReviewIDs": {"PR_1", "PR_2"}}, got.Variables)
 
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{
@@ -764,29 +773,29 @@ func TestHydrateListMetadataLoadsViewerApproval(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	prs := []PullRequest{
-		{NodeID: "PR_1", State: valueOpen},
-		{NodeID: "PR_2", State: valueOpen},
+	prs := []github.PullRequest{
+		{NodeID: "PR_1", State: constant.ValueOpen},
+		{NodeID: "PR_2", State: constant.ValueOpen},
 	}
 
 	_, err = hydrateListMetadata(gql, prs, listMetadataRequest{
 		viewerApproval: true,
 	})
 	require.NoError(t, err)
-	require.True(t, prs[0].viewerApprovalLoaded)
-	require.True(t, prs[0].viewerApproved)
-	require.True(t, prs[1].viewerApprovalLoaded)
-	require.False(t, prs[1].viewerApproved)
+	require.True(t, prs[0].ViewerApprovalLoaded)
+	require.True(t, prs[0].ViewerApproved)
+	require.True(t, prs[1].ViewerApprovalLoaded)
+	require.False(t, prs[1].ViewerApproved)
 }
 
 func TestHydrateListMetadataCachedReusesUnchangedPRMetadata(t *testing.T) {
 	t.Helper()
 
 	var calls int
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 		calls++
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{
@@ -808,37 +817,37 @@ func TestHydrateListMetadataCachedReusesUnchangedPRMetadata(t *testing.T) {
 	req := listMetadataRequest{mergeStatus: true}
 	cache := newListMetadataCache()
 
-	prs := []PullRequest{{NodeID: "PR_1", State: valueOpen, UpdatedAt: updatedAt}}
+	prs := []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen, UpdatedAt: updatedAt}}
 	_, err = hydrateListMetadataCached(gql, prs, req, cache)
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
-	require.Equal(t, MergeStatusReady, prs[0].MergeStatus)
+	require.Equal(t, github.MergeStatusReady, prs[0].MergeStatus)
 
-	prs = []PullRequest{{NodeID: "PR_1", State: valueOpen, UpdatedAt: updatedAt}}
+	prs = []github.PullRequest{{NodeID: "PR_1", State: constant.ValueOpen, UpdatedAt: updatedAt}}
 	_, err = hydrateListMetadataCached(gql, prs, req, cache)
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
-	require.Equal(t, MergeStatusReady, prs[0].MergeStatus)
-	require.Equal(t, valueReviewApproved, prs[0].ReviewDecision)
-	require.True(t, prs[0].reviewDecisionLoaded)
+	require.Equal(t, github.MergeStatusReady, prs[0].MergeStatus)
+	require.Equal(t, constant.ReviewApproved, prs[0].ReviewDecision)
+	require.True(t, prs[0].ReviewDecisionLoaded)
 }
 
 func TestHydrateListMetadataCachedRefreshesCIOnUnchangedCommit(t *testing.T) {
 	states := []struct {
 		ciState string
-		want    MergeStatus
+		want    github.MergeStatus
 	}{
-		{valueCIFailure, MergeStatusCIFailed},
-		{valueCIPending, MergeStatusCIPending},
-		{valueCISuccess, MergeStatusReady},
-		{valueCIFailure, MergeStatusCIFailed},
+		{valueCIFailure, github.MergeStatusCIFailed},
+		{valueCIPending, github.MergeStatusCIPending},
+		{valueCISuccess, github.MergeStatusReady},
+		{valueCIFailure, github.MergeStatusCIFailed},
 	}
 	var calls int
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Less(t, calls, len(states))
 		state := states[calls].ciState
 		calls++
-		return jsonResponse(req, http.StatusOK, fmt.Sprintf(`{"data":{"mergeNodes":[{
+		return githubtest.JSONResponse(req, http.StatusOK, fmt.Sprintf(`{"data":{"mergeNodes":[{
 			"id":"PR_1","headRefOid":"sha-1","reviewDecision":"APPROVED",
 			"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":%q}}}]}
 		}]}}`, state)), nil
@@ -850,9 +859,9 @@ func TestHydrateListMetadataCachedRefreshesCIOnUnchangedCommit(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	pr := PullRequest{
+	pr := github.PullRequest{
 		NodeID:    "PR_1",
-		State:     valueOpen,
+		State:     constant.ValueOpen,
 		HeadSHA:   "sha-1",
 		UpdatedAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC),
 	}
@@ -862,14 +871,14 @@ func TestHydrateListMetadataCachedRefreshesCIOnUnchangedCommit(t *testing.T) {
 	require.True(t, ok)
 
 	for i, state := range states {
-		prs := []PullRequest{pr}
+		prs := []github.PullRequest{pr}
 		_, err = hydrateListMetadataCached(gql, prs, req, cache)
 		require.NoError(t, err)
 		require.Equal(t, i+1, calls)
 		require.Equal(t, state.want, prs[0].MergeStatus)
 
 		// Fresh entries still avoid duplicate requests.
-		prs = []PullRequest{pr}
+		prs = []github.PullRequest{pr}
 		_, err = hydrateListMetadataCached(gql, prs, req, cache)
 		require.NoError(t, err)
 		require.Equal(t, i+1, calls)
@@ -883,17 +892,17 @@ func TestHydrateListMetadataCachedRefreshesCIOnUnchangedCommit(t *testing.T) {
 }
 
 func TestListMetadataCacheExpiresFieldsIndependently(t *testing.T) {
-	pr := PullRequest{
+	pr := github.PullRequest{
 		NodeID:               "PR_1",
-		State:                valueOpen,
+		State:                constant.ValueOpen,
 		HeadSHA:              "sha-1",
-		MergeStatus:          MergeStatusReady,
-		ReviewDecision:       valueReviewApproved,
-		reviewDecisionLoaded: true,
+		MergeStatus:          github.MergeStatusReady,
+		ReviewDecision:       constant.ReviewApproved,
+		ReviewDecisionLoaded: true,
 		Automerge:            true,
-		automergeLoaded:      true,
-		viewerApproved:       true,
-		viewerApprovalLoaded: true,
+		AutomergeLoaded:      true,
+		ViewerApproved:       true,
+		ViewerApprovalLoaded: true,
 	}
 	all := listMetadataRequest{mergeStatus: true, automerge: true, viewerApproval: true}
 	for _, tt := range []struct {
@@ -922,16 +931,16 @@ func TestListMetadataCacheExpiresFieldsIndependently(t *testing.T) {
 			for _, req := range []listMetadataRequest{
 				{mergeStatus: true}, {automerge: true}, {viewerApproval: true},
 			} {
-				fresh := PullRequest{NodeID: pr.NodeID, State: pr.State, HeadSHA: pr.HeadSHA}
+				fresh := github.PullRequest{NodeID: pr.NodeID, State: pr.State, HeadSHA: pr.HeadSHA}
 				require.Equal(t, req == tt.req, cache.apply(&fresh, req, &actors))
 				if req == tt.req {
 					switch {
 					case req.mergeStatus:
-						require.Equal(t, MergeStatusReady, fresh.MergeStatus)
+						require.Equal(t, github.MergeStatusReady, fresh.MergeStatus)
 					case req.automerge:
 						require.True(t, fresh.Automerge)
 					case req.viewerApproval:
-						require.True(t, fresh.viewerApproved)
+						require.True(t, fresh.ViewerApproved)
 					}
 				}
 			}
@@ -943,16 +952,16 @@ func TestListMetadataCacheRejectsChangedHead(t *testing.T) {
 	cache := newListMetadataCache()
 	actors := newTimelineActors()
 	req := listMetadataRequest{mergeStatus: true}
-	pr := PullRequest{
+	pr := github.PullRequest{
 		NodeID:               "PR_1",
-		State:                valueOpen,
+		State:                constant.ValueOpen,
 		HeadSHA:              "sha-1",
-		MergeStatus:          MergeStatusReady,
-		ReviewDecision:       valueReviewApproved,
-		reviewDecisionLoaded: true,
+		MergeStatus:          github.MergeStatusReady,
+		ReviewDecision:       constant.ReviewApproved,
+		ReviewDecisionLoaded: true,
 	}
-	pr.viewerApproved = true
-	pr.viewerApprovalLoaded = true
+	pr.ViewerApproved = true
+	pr.ViewerApprovalLoaded = true
 	cache.store(pr, listMetadataRequest{mergeStatus: true, viewerApproval: true}, actors)
 	pr.HeadSHA = "sha-2"
 	require.False(t, cache.apply(&pr, req, &actors))
@@ -967,7 +976,7 @@ func TestHydrateListMetadataCachedRefetchesWhenPRUpdatedAtChanges(t *testing.T) 
 	t.Helper()
 
 	var calls int
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 		calls++
 
@@ -976,7 +985,7 @@ func TestHydrateListMetadataCachedRefetchesWhenPRUpdatedAtChanges(t *testing.T) 
 			state = "PENDING"
 		}
 
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{
@@ -997,40 +1006,40 @@ func TestHydrateListMetadataCachedRefetchesWhenPRUpdatedAtChanges(t *testing.T) 
 	req := listMetadataRequest{mergeStatus: true}
 	cache := newListMetadataCache()
 
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{
 			NodeID:    "PR_1",
-			State:     valueOpen,
+			State:     constant.ValueOpen,
 			UpdatedAt: time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC),
 		},
 	}
 	_, err = hydrateListMetadataCached(gql, prs, req, cache)
 	require.NoError(t, err)
 	require.Equal(t, 1, calls)
-	require.Equal(t, MergeStatusReady, prs[0].MergeStatus)
+	require.Equal(t, github.MergeStatusReady, prs[0].MergeStatus)
 
-	prs = []PullRequest{
+	prs = []github.PullRequest{
 		{
 			NodeID:    "PR_1",
-			State:     valueOpen,
+			State:     constant.ValueOpen,
 			UpdatedAt: time.Date(2026, 4, 23, 12, 1, 0, 0, time.UTC),
 		},
 	}
 	_, err = hydrateListMetadataCached(gql, prs, req, cache)
 	require.NoError(t, err)
 	require.Equal(t, 2, calls)
-	require.Equal(t, MergeStatusCIPending, prs[0].MergeStatus)
+	require.Equal(t, github.MergeStatusCIPending, prs[0].MergeStatus)
 }
 
 func TestValidateCachedHeadsInvalidatesChangedEntries(t *testing.T) {
 	t.Helper()
 
 	var calls int
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 		calls++
 
-		body := readBody(t, req.Body)
+		body := githubtest.ReadBody(t, req.Body)
 		var got struct {
 			Query     string              `json:"query"`
 			Variables map[string][]string `json:"variables"`
@@ -1044,7 +1053,7 @@ func TestValidateCachedHeadsInvalidatesChangedEntries(t *testing.T) {
 		)
 		require.Equal(t, map[string][]string{"ids": {"PR_1"}}, got.Variables)
 
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{"nodes":[{"id":"PR_1","headRefOid":"sha-2"}]}}`,
@@ -1059,59 +1068,59 @@ func TestValidateCachedHeadsInvalidatesChangedEntries(t *testing.T) {
 	require.NoError(t, err)
 
 	cache := newListMetadataCache()
-	pr := PullRequest{
+	pr := github.PullRequest{
 		NodeID:         "PR_1",
-		State:          valueOpen,
+		State:          constant.ValueOpen,
 		UpdatedAt:      time.Date(2026, 4, 23, 12, 0, 0, 0, time.UTC),
 		HeadSHA:        "sha-1",
-		MergeStatus:    MergeStatusReady,
-		ReviewDecision: valueReviewApproved,
+		MergeStatus:    github.MergeStatusReady,
+		ReviewDecision: constant.ReviewApproved,
 	}
 	cache.store(pr, listMetadataRequest{mergeStatus: true}, newTimelineActors())
 
-	changed, err := validateCachedHeads(gql, []PullRequest{{
+	changed, err := validateCachedHeads(gql, []github.PullRequest{{
 		NodeID:    "PR_1",
-		State:     valueOpen,
+		State:     constant.ValueOpen,
 		UpdatedAt: pr.UpdatedAt,
 	}}, cache)
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.Equal(t, 1, calls)
-	require.Empty(t, cache.pendingHeadChecks([]PullRequest{{
+	require.Empty(t, cache.pendingHeadChecks([]github.PullRequest{{
 		NodeID:    "PR_1",
-		State:     valueOpen,
+		State:     constant.ValueOpen,
 		UpdatedAt: pr.UpdatedAt,
 	}}))
 }
 
 func TestSortPRs(t *testing.T) {
 	now := time.Now().UTC()
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{
-			Repository: Repository{Name: "charlie"},
+			Repository: github.Repository{Name: "charlie"},
 			CreatedAt:  now.Add(-3 * time.Hour),
 			UpdatedAt:  now.Add(-1 * time.Hour),
 		},
 		{
-			Repository: Repository{Name: "alpha"},
+			Repository: github.Repository{Name: "alpha"},
 			CreatedAt:  now.Add(-1 * time.Hour),
 			UpdatedAt:  now.Add(-3 * time.Hour),
 		},
 		{
-			Repository: Repository{Name: "bravo"},
+			Repository: github.Repository{Name: "bravo"},
 			CreatedAt:  now.Add(-2 * time.Hour),
 			UpdatedAt:  now.Add(-2 * time.Hour),
 		},
 	}
 
 	// Sort by name
-	sortPRs(prs, SortName)
+	sortPRs(prs, github.SortName)
 	require.Equal(t, "alpha", prs[0].Repository.Name)
 	require.Equal(t, "bravo", prs[1].Repository.Name)
 	require.Equal(t, "charlie", prs[2].Repository.Name)
 
 	// Sort by created
-	sortPRs(prs, SortCreated)
+	sortPRs(prs, github.SortCreated)
 	require.Equal(
 		t,
 		"charlie",
@@ -1120,7 +1129,7 @@ func TestSortPRs(t *testing.T) {
 	)
 
 	// Sort by updated
-	sortPRs(prs, SortUpdated)
+	sortPRs(prs, github.SortUpdated)
 	require.Equal(
 		t,
 		"alpha",
@@ -1130,12 +1139,12 @@ func TestSortPRs(t *testing.T) {
 }
 
 func TestRenderRepos(t *testing.T) {
-	prs := []PullRequest{
-		{Repository: Repository{Name: "zulu"}},
-		{Repository: Repository{Name: "alpha"}},
-		{Repository: Repository{Name: "zulu"}},
-		{Repository: Repository{Name: "bravo"}},
-		{Repository: Repository{Name: "alpha"}},
+	prs := []github.PullRequest{
+		{Repository: github.Repository{Name: "zulu"}},
+		{Repository: github.Repository{Name: "alpha"}},
+		{Repository: github.Repository{Name: "zulu"}},
+		{Repository: github.Repository{Name: "bravo"}},
+		{Repository: github.Repository{Name: "alpha"}},
 	}
 	got := renderRepos(prs)
 	require.Equal(t, `alpha
@@ -1144,7 +1153,7 @@ zulu`, got)
 }
 
 func TestRenderURLs(t *testing.T) {
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{URL: "https://github.com/owner/repo1/pull/1"},
 		{URL: "https://github.com/owner/repo2/pull/2"},
 	}
@@ -1155,7 +1164,7 @@ https://github.com/owner/repo2/pull/2`
 }
 
 func TestRenderBullets(t *testing.T) {
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{URL: "https://github.com/owner/repo1/pull/1"},
 	}
 	got := renderBullets(prs)
@@ -1164,47 +1173,47 @@ func TestRenderBullets(t *testing.T) {
 }
 
 func TestResolveMergeStatus(t *testing.T) {
-	approved := valueReviewApproved
-	changes := valueReviewChanges
+	approved := constant.ReviewApproved
+	changes := constant.ReviewChanges
 
 	tests := []struct {
 		name             string
 		ciState          string
 		reviewDecision   *string
 		mergeStateStatus string
-		want             MergeStatus
+		want             github.MergeStatus
 	}{
-		{"ci failed", valueCIFailure, &approved, "", MergeStatusCIFailed},
+		{"ci failed", valueCIFailure, &approved, "", github.MergeStatusCIFailed},
 		{
 			"clean with failed CI",
 			valueCIError,
 			&approved,
 			valueMergeStateClean,
-			MergeStatusCIFailed,
+			github.MergeStatusCIFailed,
 		},
-		{"ci startup failure", valueCIStartupFailed, &approved, "", MergeStatusCIError},
-		{"ci pending", valueCIPending, &approved, "", MergeStatusCIPending},
-		{"ci success + approved", valueCISuccess, &approved, "", MergeStatusReady},
+		{"ci startup failure", valueCIStartupFailed, &approved, "", github.MergeStatusCIError},
+		{"ci pending", valueCIPending, &approved, "", github.MergeStatusCIPending},
+		{"ci success + approved", valueCISuccess, &approved, "", github.MergeStatusReady},
 		{
 			"behind + ci success + approved",
 			valueCISuccess,
 			&approved,
 			valueMergeStateBehind,
-			MergeStatusBehind,
+			github.MergeStatusBehind,
 		},
 		{
 			"behind + ci failed",
 			valueCIFailure,
 			&approved,
 			valueMergeStateBehind,
-			MergeStatusCIFailed,
+			github.MergeStatusCIFailed,
 		},
 		{
 			"behind + ci success + no approval",
 			valueCISuccess,
 			nil,
 			valueMergeStateBehind,
-			MergeStatusBlocked,
+			github.MergeStatusBlocked,
 		},
 		// CODEOWNERS-only repos: required_reviewers=0 leaves reviewDecision empty but mergeStateStatus=CLEAN
 		{
@@ -1212,11 +1221,23 @@ func TestResolveMergeStatus(t *testing.T) {
 			valueCISuccess,
 			nil,
 			valueMergeStateClean,
-			MergeStatusReady,
+			github.MergeStatusReady,
 		},
 		// repos with no CI checks: ciState="" but mergeStateStatus=CLEAN
-		{"clean + no ci + empty reviewDecision", "", nil, valueMergeStateClean, MergeStatusReady},
-		{"ci success + no approval + not clean", valueCISuccess, nil, "", MergeStatusBlocked},
+		{
+			"clean + no ci + empty reviewDecision",
+			"",
+			nil,
+			valueMergeStateClean,
+			github.MergeStatusReady,
+		},
+		{
+			"ci success + no approval + not clean",
+			valueCISuccess,
+			nil,
+			"",
+			github.MergeStatusBlocked,
+		},
 		// Repos without a required-review rule report CLEAN even when a reviewer
 		// asked for changes.
 		{
@@ -1224,21 +1245,21 @@ func TestResolveMergeStatus(t *testing.T) {
 			valueCISuccess,
 			&changes,
 			valueMergeStateClean,
-			MergeStatusBlocked,
+			github.MergeStatusBlocked,
 		},
 		{
 			"ci success + changes requested + not clean",
 			valueCISuccess,
 			&changes,
 			"",
-			MergeStatusBlocked,
+			github.MergeStatusBlocked,
 		},
 		{
 			"ci success + no approval + dirty",
 			valueCISuccess,
 			nil,
 			valueMergeStateDirty,
-			MergeStatusBlocked,
+			github.MergeStatusBlocked,
 		},
 	}
 
@@ -1288,8 +1309,8 @@ func TestHiddenSuitesWithoutRollupUseMergeState(t *testing.T) {
 	require.Empty(t, state)
 	require.Equal(
 		t,
-		MergeStatusReady,
-		resolveMergeStatus(state, new(valueReviewApproved), valueMergeStateClean),
+		github.MergeStatusReady,
+		resolveMergeStatus(state, new(constant.ReviewApproved), valueMergeStateClean),
 	)
 }
 

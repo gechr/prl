@@ -12,6 +12,8 @@ import (
 
 	"getsteep.dev/steep/reel"
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	"github.com/gechr/x/terminal/emulator"
@@ -522,14 +524,14 @@ func TestReviewMergedPR(t *testing.T) {
 		tuiViewList: tuiModel.listHelpPairs, tuiViewDetail: tuiModel.detailHelpPairs, tuiViewDiff: tuiModel.diffHelpPairs,
 	} {
 		m := actionViewTestModel(view, pr)
-		m.cli.State = valueAll
+		m.cli.State = constant.ValueAll
 		require.Contains(t, hints(m), key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
 		m, _ = pressKey(t, m, tuiKeybindReview)
 		require.Equal(t, tuiActionReview, m.confirmAction, "view %v", view)
 		require.Equal(t, pr.URL, m.confirmReviewPR.URL)
 	}
 	m := actionViewTestModel(tuiViewList, pr)
-	m.cli.State = valueAll
+	m.cli.State = constant.ValueAll
 	m, _ = pressKey(t, m, tuiKeybindReviewNoConfirm)
 	require.Equal(t, 1, m.actionsInFlight)
 }
@@ -704,7 +706,7 @@ func TestSafeReviewPathComponentRejectsTraversal(t *testing.T) {
 	require.Equal(t, "fallback", safeReviewPathComponent("owner/repo", "fallback"))
 }
 
-func expectedAIReviewBaseCommand(pr PullRequest) string {
+func expectedAIReviewBaseCommand(pr github.PullRequest) string {
 	const promptFile = "/tmp/prl-prompt.txt"
 	reviewDir := aiReviewDir(pr, promptFile)
 	headGuard := ""

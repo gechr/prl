@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,11 +15,11 @@ func TestBuildCloneTargetsUsesRepoNumberGraphQLFallbackForMissingNodeID(t *testi
 	t.Helper()
 
 	var graphQLCalls int
-	gqlTransport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	gqlTransport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
 		graphQLCalls++
 
-		body := readBody(t, req.Body)
+		body := githubtest.ReadBody(t, req.Body)
 		var payload struct {
 			Query string `json:"query"`
 		}
@@ -28,7 +30,7 @@ func TestBuildCloneTargetsUsesRepoNumberGraphQLFallbackForMissingNodeID(t *testi
 			payload.Query,
 		)
 
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{"_repo_0":{"_pr_0_0":{"headRefName":"chore/fetch-head-via-graphql"}}}}`,
@@ -42,7 +44,7 @@ func TestBuildCloneTargetsUsesRepoNumberGraphQLFallbackForMissingNodeID(t *testi
 	})
 	require.NoError(t, err)
 
-	restTransport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	restTransport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Fatalf("unexpected REST request: %s", req.URL.Path)
 		return nil, nil //nolint:nilnil // test transport always fails the test above
 	})
@@ -54,10 +56,10 @@ func TestBuildCloneTargetsUsesRepoNumberGraphQLFallbackForMissingNodeID(t *testi
 	})
 	require.NoError(t, err)
 
-	targets := buildCloneTargets(rest, gql, []PullRequest{
+	targets := buildCloneTargets(rest, gql, []github.PullRequest{
 		{
 			Number: 1315,
-			Repository: Repository{
+			Repository: github.Repository{
 				Name:          "repo",
 				NameWithOwner: "owner/repo",
 			},

@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
-func (m *tuiModel) beginApproval(keys []prKey) { m.beginApprovalChange(keys, false) }
+func (m *tuiModel) beginApproval(keys []github.PRKey) { m.beginApprovalChange(keys, false) }
 
-func (m *tuiModel) beginApprovalChange(keys []prKey, remove bool) {
+func (m *tuiModel) beginApprovalChange(keys []github.PRKey, remove bool) {
 	targets := make([]targetPR, 0, len(keys))
 	for _, key := range keys {
 		targets = append(targets, targetPR{pr: *m.prForKey(key)})
@@ -35,11 +37,11 @@ func TestApprovalCompletionKeepsReplacementHeadState(t *testing.T) {
 			first, second := approvalTestPR(1), approvalTestPR(2)
 			first.HeadSHA = tc.input
 			second.HeadSHA = "original"
-			key := makePRKey(first)
+			key := github.MakePRKey(first)
 			m := approvalTestModel("", first, second)
 			m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodGet {
-					return jsonResponse(
+					return githubtest.JSONResponse(
 						req,
 						http.StatusOK,
 						`{"head":{"sha":"original"},"base":{"ref":"main"}}`,
@@ -48,7 +50,7 @@ func TestApprovalCompletionKeepsReplacementHeadState(t *testing.T) {
 				var body map[string]string
 				require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 				require.Equal(t, "original", body["commit_id"])
-				return jsonResponse(req, http.StatusCreated, "{}"), nil
+				return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 			})
 			targets := []targetPR{{0, first}}
 			if tc.batch {
@@ -57,18 +59,18 @@ func TestApprovalCompletionKeepsReplacementHeadState(t *testing.T) {
 			m.confirmApprovalChange(targets, false, nil, tc.review)
 			first.HeadSHA = "replacement"
 			m.applyChangedPRs(changedPRsMsg{
-				items:  buildPRRowModels([]PullRequest{first}, "", nil),
+				items:  buildPRRowModels([]github.PullRequest{first}, "", nil),
 				events: prEvents{key: eventStatusAndReviews},
 			})
 			m.confirmOnAccept(&m)
-			require.False(t, isViewerApproved(*m.prForKey(key)))
+			require.False(t, github.IsViewerApproved(*m.prForKey(key)))
 			msg := approveTargetsCmd(m.actions, targets, tc.review)()
 			m, _ = updateModel(t, m, msg)
 			require.Empty(t, m.pendingApprovals)
-			require.False(t, isViewerApproved(*m.confirmed.get(key)))
-			require.False(t, isViewerApproved(*m.prForKey(key)))
+			require.False(t, github.IsViewerApproved(*m.confirmed.get(key)))
+			require.False(t, github.IsViewerApproved(*m.prForKey(key)))
 			if tc.batch {
-				require.True(t, isViewerApproved(*m.prForKey(makePRKey(second))))
+				require.True(t, github.IsViewerApproved(*m.prForKey(github.MakePRKey(second))))
 			}
 		})
 	}
@@ -78,8 +80,8 @@ func TestUnapproveReconcilesReplacementHead(t *testing.T) {
 	for _, approved := range []bool{false, true} {
 		t.Run(fmt.Sprintf("approvedAgain=%t", approved), func(t *testing.T) {
 			pr := approvalTestPR(1)
-			pr.HeadSHA, pr.viewerApproved = "original", true
-			key := makePRKey(pr)
+			pr.HeadSHA, pr.ViewerApproved = "original", true
+			key := github.MakePRKey(pr)
 			m := approvalTestModel("", pr)
 			m.actions = dismissalTestRunner(t, func(_, _ string) int { return http.StatusOK })
 			m.confirmApprovalChange([]targetPR{{pr: pr}}, true, nil, nil)
@@ -88,50 +90,50 @@ func TestUnapproveReconcilesReplacementHead(t *testing.T) {
 
 			pr.HeadSHA = "replacement"
 			m.applyChangedPRs(changedPRsMsg{
-				items:  buildPRRowModels([]PullRequest{pr}, "", nil),
+				items:  buildPRRowModels([]github.PullRequest{pr}, "", nil),
 				events: prEvents{key: eventStatusAndReviews},
 			})
-			require.True(t, isViewerApproved(*m.prForKey(key)))
+			require.True(t, github.IsViewerApproved(*m.prForKey(key)))
 			m, _ = updateModel(t, m, result)
-			require.False(t, isViewerApproved(*m.prForKey(key)))
-			require.False(t, m.confirmed.get(key).viewerApprovalLoaded)
+			require.False(t, github.IsViewerApproved(*m.prForKey(key)))
+			require.False(t, m.confirmed.get(key).ViewerApprovalLoaded)
 			require.True(t, m.changedPRs[key])
 
-			pr.viewerApproved = approved
+			pr.ViewerApproved = approved
 			m.applyChangedPRs(changedPRsMsg{
-				items: buildPRRowModels([]PullRequest{pr}, "", nil),
-				gens:  map[prKey]int{key: m.prChangeGen[key]},
+				items: buildPRRowModels([]github.PullRequest{pr}, "", nil),
+				gens:  map[github.PRKey]int{key: m.prChangeGen[key]},
 			})
-			require.True(t, m.confirmed.get(key).viewerApprovalLoaded)
-			require.Equal(t, approved, isViewerApproved(*m.prForKey(key)))
+			require.True(t, m.confirmed.get(key).ViewerApprovalLoaded)
+			require.Equal(t, approved, github.IsViewerApproved(*m.prForKey(key)))
 		})
 	}
 }
 
 func TestApprovalStatusReadsReplacementHeadWhilePending(t *testing.T) {
 	first := approvalTestPR(1)
-	first.HeadSHA, first.viewerApproved = "original", true
-	key := makePRKey(first)
+	first.HeadSHA, first.ViewerApproved = "original", true
+	key := github.MakePRKey(first)
 	m := approvalTestModel("", first)
 	m.beginApprovalTargets([]targetPR{{0, first}}, false, nil)
-	first.HeadSHA, first.viewerApproved = "replacement", false
+	first.HeadSHA, first.ViewerApproved = "replacement", false
 	m.applyPRStatus(prStatusMsg{key: key, gen: m.approvalGen[key], pr: first})
-	require.False(t, isViewerApproved(*m.confirmed.get(key)))
-	require.False(t, isViewerApproved(*m.prForKey(key)))
+	require.False(t, github.IsViewerApproved(*m.confirmed.get(key)))
+	require.False(t, github.IsViewerApproved(*m.prForKey(key)))
 	m.settleApprovals([]approvalResult{{key: key, head: "original"}})
-	require.False(t, isViewerApproved(*m.prForKey(key)))
+	require.False(t, github.IsViewerApproved(*m.prForKey(key)))
 }
 
 func TestStatusOnlyHeadChangeRefetchesViewerApproval(t *testing.T) {
 	pr := approvalTestPR(1)
-	pr.HeadSHA, pr.viewerApproved = "original", true
-	key := makePRKey(pr)
+	pr.HeadSHA, pr.ViewerApproved = "original", true
+	key := github.MakePRKey(pr)
 	m := approvalTestModel("", pr)
 	pr.HeadSHA = "replacement"
 	m.applyChangedPRs(changedPRsMsg{
-		items:  buildPRRowModels([]PullRequest{pr}, "", nil),
+		items:  buildPRRowModels([]github.PullRequest{pr}, "", nil),
 		events: prEvents{key: eventStatus},
 	})
-	require.False(t, m.prForKey(key).viewerApprovalLoaded)
+	require.False(t, m.prForKey(key).ViewerApprovalLoaded)
 	require.Equal(t, eventReviews, m.pendingEvents[key])
 }

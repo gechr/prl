@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"getsteep.dev/steep/reel"
+	"github.com/gechr/prl/internal/constant"
 )
 
 func TestListTimeTooltips(t *testing.T) {
@@ -17,7 +18,7 @@ func TestListTimeTooltips(t *testing.T) {
 	other.UpdatedAt = time.Now().Add(-72 * time.Hour)
 	m := listTUIModel(pr, other)
 	m.width, m.height = 140, 25
-	m.cli.Columns.Values = []string{colTitle, valueCreated, valueUpdated}
+	m.cli.Columns.Values = []string{colTitle, constant.ValueCreated, constant.ValueUpdated}
 	m.header, m.rows, m.colWidths = m.rerender()
 	h := newTUIHarness(t, m)
 	updated := h.Locate(reel.Contains("2 days"))

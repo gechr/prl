@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -205,22 +206,22 @@ exit 1
 }
 
 func TestFilterSkippedPRs(t *testing.T) {
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{
 			URL:        "https://github.com/org/alpha/pull/1",
-			Repository: Repository{NameWithOwner: "org/alpha"},
+			Repository: github.Repository{NameWithOwner: "org/alpha"},
 		},
 		{
 			URL:        "https://github.com/org/alpha/pull/2",
-			Repository: Repository{NameWithOwner: "org/alpha"},
+			Repository: github.Repository{NameWithOwner: "org/alpha"},
 		},
 		{
 			URL:        "https://github.com/org/beta/pull/3",
-			Repository: Repository{NameWithOwner: "org/beta"},
+			Repository: github.Repository{NameWithOwner: "org/beta"},
 		},
 		{
 			URL:        "https://github.com/org/gamma/pull/4",
-			Repository: Repository{NameWithOwner: "org/gamma"},
+			Repository: github.Repository{NameWithOwner: "org/gamma"},
 		},
 	}
 

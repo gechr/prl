@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,8 +17,8 @@ func TestShouldDeferInitialWatchEnrichment(t *testing.T) {
 	output := outputJSON
 	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{Output: &output}, true))
 
-	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{State: valueReady}, true))
-	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{CI: ciStatusPending}, true))
+	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{State: constant.ValueReady}, true))
+	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{CI: github.CIStatusPending}, true))
 	require.False(t, shouldDeferInitialWatchEnrichment(&CLI{
 		ClosedBy: CSVFlag{Values: []string{"alice"}},
 	}, true))

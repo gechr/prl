@@ -29,7 +29,9 @@ import (
 	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/primer/table"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/markdown"
 	"github.com/gechr/prl/internal/timefmt"
 	xansi "github.com/gechr/x/ansi"
@@ -275,7 +277,7 @@ func parseMergeResult(result string) tuiAction {
 }
 
 // draftToggleHelp returns "mark ready" for draft PRs and "mark draft" otherwise.
-func draftToggleHelp(pr *PullRequest) string {
+func draftToggleHelp(pr *github.PullRequest) string {
 	if pr != nil && pr.IsDraft {
 		return tuiHelpMarkReady
 	}
@@ -284,15 +286,15 @@ func draftToggleHelp(pr *PullRequest) string {
 
 // closeReopenHelp returns "reopen" for closed PRs and "close" otherwise.
 func closeReopenHelp(state string) string {
-	if state == valueClosed {
+	if state == constant.ValueClosed {
 		return tuiHelpReopen
 	}
 	return tuiHelpClose
 }
 
 // mergeHelpForPR returns "merge" for ready PRs and "automerge" otherwise.
-func mergeHelpForPR(pr *PullRequest) string {
-	if pr != nil && pr.MergeStatus == MergeStatusReady {
+func mergeHelpForPR(pr *github.PullRequest) string {
+	if pr != nil && pr.MergeStatus == github.MergeStatusReady {
 		return tuiHelpMerge
 	}
 	return tuiHelpAutomerge
@@ -303,7 +305,7 @@ func mergeHelpForPR(pr *PullRequest) string {
 func batchMergeVerb(targets []targetPR) string {
 	var ready, notReady int
 	for _, t := range targets {
-		if t.pr.MergeStatus == MergeStatusReady {
+		if t.pr.MergeStatus == github.MergeStatusReady {
 			ready++
 		} else {
 			notReady++
@@ -322,7 +324,7 @@ func batchMergeVerb(targets []targetPR) string {
 // actionMsg is sent when an async action completes.
 type actionMsg struct {
 	index  int
-	key    prKey // stable lookup after refresh
+	key    github.PRKey // stable lookup after refresh
 	ref    string
 	url    string
 	action tuiAction
@@ -339,7 +341,7 @@ type actionMsg struct {
 type detailFetchedMsg struct {
 	reviewStamp
 
-	key     prKey
+	key     github.PRKey
 	detail  PRDetail
 	visited bool
 	err     error
@@ -349,7 +351,7 @@ type detailFetchedMsg struct {
 type diffFetchedMsg struct {
 	patch            *diff.Document
 	index            int
-	key              prKey // stable lookup after refresh
+	key              github.PRKey // stable lookup after refresh
 	diff             string
 	headSHA          string
 	base             diffBase // REST comparison behind the displayed lines
@@ -368,15 +370,15 @@ type batchActionMsg struct {
 	action    tuiAction
 	count     int
 	failed    int
-	keys      []prKey
+	keys      []github.PRKey
 	failures  []batchResult
-	warnings  []batchResult       // succeeded with a follow-up, e.g. a kept branch
-	actions   map[prKey]tuiAction // individual merge results
+	warnings  []batchResult              // succeeded with a follow-up, e.g. a kept branch
+	actions   map[github.PRKey]tuiAction // individual merge results
 	approvals []approvalResult
 }
 
 type batchResult struct {
-	key prKey
+	key github.PRKey
 	ref string
 	url string
 	err error
@@ -385,7 +387,7 @@ type batchResult struct {
 // aiReviewMsg is sent when the AI review clone+launch completes.
 type aiReviewMsg struct {
 	index int
-	key   prKey // stable lookup after refresh
+	key   github.PRKey // stable lookup after refresh
 	err   error
 }
 
@@ -403,12 +405,12 @@ type refreshTickMsg struct{ id int }
 
 type detailRefreshTickMsg struct {
 	id  int
-	key prKey
+	key github.PRKey
 }
 
 type detailChecksRefreshedMsg struct {
 	id     int
-	key    prKey
+	key    github.PRKey
 	checks []PRCheck
 	err    error
 }
@@ -462,19 +464,19 @@ type tuiModel struct {
 	nativeDiffText       bool
 	diff                 string
 	patch                *diff.Document
-	diffKey              prKey
+	diffKey              github.PRKey
 	diffView             *reviewViewport
 	diffWordWrap         *bool
 	detail               PRDetail
 	detailLines          []string
-	detailKey            prKey
+	detailKey            github.PRKey
 	detailView           *reviewViewport
 	detailRefreshID      int
 	detailLoading        bool
-	detailAwaitKey       prKey
+	detailAwaitKey       github.PRKey
 	detailAwaitFrom      fx.Direction
-	detailCache          map[prKey]detailFetchedMsg
-	detailInFlight       prKeys
+	detailCache          map[github.PRKey]detailFetchedMsg
+	detailInFlight       github.PRKeys
 	toasts               toastStack
 	completingToast      toastID
 	detailToast          toastID
@@ -487,34 +489,34 @@ type tuiModel struct {
 	width                int
 	height               int
 	styles               tuiStyles
-	selected             prKeys
+	selected             github.PRKeys
 
 	// Filter options overlay.
 	showOptions     bool
 	optionsPicker   *filterPicker
 	presetMenu      presetMenuState
 	showPresetHover bool // Keyboard and resize hide hover until the next pointer motion.
-	collapsedStacks prKeys
+	collapsedStacks github.PRKeys
 	// filterHidden holds rows hidden client-side because they no longer match
 	// the search filters just applied via the overlay, or because an approval
 	// took them out of the filter. It keeps the list responsive while the
 	// authoritative refresh runs, and is rebuilt once it lands. The CI filter
 	// and presets are separate: they always apply when rows are shown.
-	filterHidden prKeys
+	filterHidden github.PRKeys
 
 	// Confirmed actions retained while the search index catches up.
-	pendingActions map[prKey]pendingAction
+	pendingActions map[github.PRKey]pendingAction
 
 	// Successful mutations awaiting a targeted read when review ends.
-	changedPRs             prKeys
-	prChangeGen            map[prKey]int
-	prEventGen             map[prKey]int
+	changedPRs             github.PRKeys
+	prChangeGen            map[github.PRKey]int
+	prEventGen             map[github.PRKey]int
 	changedRefreshInFlight bool
 
 	// Optimistic approvals: sent but not yet confirmed. approvalGen bumps on
 	// every begin and settlement so stale status responses are ignored.
-	pendingApprovals map[prKey]pendingApproval
-	approvalGen      map[prKey]int
+	pendingApprovals map[github.PRKey]pendingApproval
+	approvalGen      map[github.PRKey]int
 
 	// Tracked actions sent but not yet returned (see trackAction).
 	actionsInFlight int
@@ -523,17 +525,17 @@ type tuiModel struct {
 	readsInFlight int
 
 	// Diff queue for sequential multi-PR review.
-	diffQueue      []prKey // remaining PR keys to diff through
-	diffHistory    []prKey // previously viewed PR keys (for going back)
-	diffQueueTotal int     // total PRs in the queue (for counter display)
-	diffQueuePos   int     // position of the displayed diff, including while the next PR loads
+	diffQueue      []github.PRKey // remaining PR keys to diff through
+	diffHistory    []github.PRKey // previously viewed PR keys (for going back)
+	diffQueueTotal int            // total PRs in the queue (for counter display)
+	diffQueuePos   int            // position of the displayed diff, including while the next PR loads
 	diffLoading    bool
-	diffAwaitKey   prKey                    // diff the view is waiting to show
-	diffAwaitFrom  fx.Direction             // slide direction for that request
-	diffCache      map[prKey]diffFetchedMsg // completed foreground and prefetched diffs
-	diffHeadGen    map[prKey]int
-	diffStatus     map[prKey]reviewStamp
-	diffInFlight   prKeys // diff fetches not yet returned
+	diffAwaitKey   github.PRKey                    // diff the view is waiting to show
+	diffAwaitFrom  fx.Direction                    // slide direction for that request
+	diffCache      map[github.PRKey]diffFetchedMsg // completed foreground and prefetched diffs
+	diffHeadGen    map[github.PRKey]int
+	diffStatus     map[github.PRKey]reviewStamp
+	diffInFlight   github.PRKeys // diff fetches not yet returned
 
 	inline           *inlineComposer
 	inlineDrafts     map[inlineTarget]inlineDraft
@@ -542,8 +544,8 @@ type tuiModel struct {
 	lastInlineDraft  inlineTarget
 	draftDir         string
 	threadFoldDir    string
-	reanchorDrafts   map[prKey]inlineTarget
-	threadCache      map[prKey]*threadCacheEntry
+	reanchorDrafts   map[github.PRKey]inlineTarget
+	threadCache      map[github.PRKey]*threadCacheEntry
 	resolvingThreads map[string]bool
 	deletingComments map[int64]bool
 
@@ -566,13 +568,13 @@ type tuiModel struct {
 	confirmCmdFn            func(confirmSubmission) tea.Cmd
 	confirmOnAccept         func(*tuiModel) // runs when the dialog is accepted
 	confirmReview           *reviewConfirmation
-	confirmOptionValues     []int             // initially selected value for each option row
-	confirmHasInput         bool              // true when the dialog includes a text input
-	confirmInputLabel       string            // label above the textarea (default: "Comment")
-	confirmInputValue       string            // initial text input value
-	confirmInputPlaceholder string            // empty text input hint
-	confirmOptions          []filterOptionDef // optional selectable rows shown in the dialog
-	confirmReviewPR         *PullRequest      // selected PR when the dialog is for AI review
+	confirmOptionValues     []int               // initially selected value for each option row
+	confirmHasInput         bool                // true when the dialog includes a text input
+	confirmInputLabel       string              // label above the textarea (default: "Comment")
+	confirmInputValue       string              // initial text input value
+	confirmInputPlaceholder string              // empty text input hint
+	confirmOptions          []filterOptionDef   // optional selectable rows shown in the dialog
+	confirmReviewPR         *github.PullRequest // selected PR when the dialog is for AI review
 	confirmDrafts           map[confirmDraftKey]string
 
 	// Background auto-refresh.
@@ -617,7 +619,7 @@ type tuiModel struct {
 }
 
 // isCurrentUserPR reports whether the given PR was authored by the authenticated user.
-func (m tuiModel) isCurrentUserPR(pr PullRequest) bool {
+func (m tuiModel) isCurrentUserPR(pr github.PullRequest) bool {
 	return m.login != "" && strings.EqualFold(pr.Author.Login, m.login)
 }
 
@@ -828,7 +830,7 @@ func refreshDelay(n int, idle time.Duration, override *time.Duration) time.Durat
 	} else if d < watchIdleMax && idle >= watchIdleDecay {
 		d = watchIdleMax
 	}
-	return refreshCooldownDelay(d)
+	return github.RefreshCooldownDelay(d)
 }
 
 // scheduleRefresh returns a tea.Cmd that fires a refreshTickMsg after a delay
@@ -847,8 +849,8 @@ func (m tuiModel) scheduleSpinnerTick() tea.Cmd {
 	return scheduleTick(m.spinner.interval, spinnerTickMsg{id: m.queryGen})
 }
 
-func prItems(items []PRRowModel) []PullRequest {
-	prs := make([]PullRequest, len(items))
+func prItems(items []PRRowModel) []github.PullRequest {
+	prs := make([]github.PullRequest, len(items))
 	for i, item := range items {
 		prs[i] = item.PR
 	}
@@ -892,12 +894,12 @@ func (m tuiModel) scheduleDetailRefresh() tea.Cmd {
 	}
 	id := m.detailRefreshID
 	key := m.detailKey
-	return tea.Tick(refreshCooldownDelay(detailCheckInterval), func(time.Time) tea.Msg {
+	return tea.Tick(github.RefreshCooldownDelay(detailCheckInterval), func(time.Time) tea.Msg {
 		return detailRefreshTickMsg{id: id, key: key}
 	})
 }
 
-func (m tuiModel) isStaleDetailRefresh(id int, key prKey) bool {
+func (m tuiModel) isStaleDetailRefresh(id int, key github.PRKey) bool {
 	return id != m.detailRefreshID || key != m.detailKey || m.view != tuiViewDetail || m.diffLoading
 }
 
@@ -1358,7 +1360,7 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.applyActionState(key, action)
 		}
 		m.resyncCursorAndOffset()
-		m.selected = make(prKeys)
+		m.selected = make(github.PRKeys)
 		status := fmt.Sprintf("%d/%d", msg.count-msg.failed, msg.count)
 		if msg.failed > 0 || len(msg.warnings) > 0 {
 			m.showInfo(renderBatchFailurePrompt(msg))
@@ -1725,7 +1727,7 @@ func (m *tuiModel) actionFlash(msg actionMsg) tea.Cmd {
 		return m.approvalFlash(msg)
 	}
 	if msg.err != nil {
-		detail := fmt.Sprint(withGitHubErrorDetail(msg.err))
+		detail := fmt.Sprint(github.WithErrorDetail(msg.err))
 		if msg.action == tuiActionClosed && msg.ref != "" {
 			return flashResult(m, "Close failed:", msg.ref+": "+detail, "", true)
 		}
@@ -1742,12 +1744,12 @@ func (m *tuiModel) actionFlash(msg actionMsg) tea.Cmd {
 
 // applyDetailMergeStatus replaces list enrichment for a single PR with the
 // uncapped status fetched specifically for its detail view.
-func (m *tuiModel) applyDetailMergeStatus(key prKey, status *MergeStatus) {
+func (m *tuiModel) applyDetailMergeStatus(key github.PRKey, status *github.MergeStatus) {
 	if status == nil {
 		return
 	}
 
-	m.updateConfirmed(key, func(pr *PullRequest) { pr.MergeStatus = *status })
+	m.updateConfirmed(key, func(pr *github.PullRequest) { pr.MergeStatus = *status })
 	m.rerenderList()
 }
 
@@ -1938,7 +1940,7 @@ func (m tuiModel) updateListView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if allSelected {
-			m.selected = make(prKeys)
+			m.selected = make(github.PRKeys)
 		} else {
 			for _, idx := range visible {
 				if !m.isCollapsedRow(idx) {
@@ -2190,9 +2192,9 @@ func (m tuiModel) viewList() tea.View {
 						cell = cell.Tooltip(row.Item.Title)
 					}
 				}
-			case valueCreated:
+			case constant.ValueCreated:
 				cell = cell.Tooltip(timefmt.Tooltip(row.Item.CreatedAt, time.Now()))
-			case valueUpdated:
+			case constant.ValueUpdated:
 				cell = cell.Tooltip(timefmt.Tooltip(row.Item.UpdatedAt, time.Now()))
 			}
 			cells = append(cells, cell)
@@ -2267,7 +2269,7 @@ func truncateTableLine(line string, width int, method cansi.Method) string {
 // rowCursor renders the cursor prefix for row idx, in the approval check's
 // green when the viewer has approved it.
 func (m tuiModel) rowCursor(idx int) string {
-	if isViewerApproved(m.rows[idx].Item.PR) {
+	if github.IsViewerApproved(m.rows[idx].Item.PR) {
 		return m.styles.statusOK.Bold(true).Render(tuiCursorPrefix)
 	}
 	return m.styles.cursor.Render(tuiCursorPrefix)
@@ -2276,7 +2278,7 @@ func (m tuiModel) rowCursor(idx int) string {
 // rowGutter returns the prefix for a non-cursor row: a check mark when the
 // viewer has approved the PR, otherwise blank.
 func (m tuiModel) rowGutter(idx int) string {
-	if !isViewerApproved(m.rows[idx].Item.PR) {
+	if !github.IsViewerApproved(m.rows[idx].Item.PR) {
 		return tuiNonCursorPrefix
 	}
 	mark := activeIcons.Check
@@ -2340,14 +2342,14 @@ func diffHeader(title, status string) bloom.Child {
 
 // renderPRStatusLine summarises a PR's CI, review and viewer-approval state
 // as pills for the diff header.
-func (m tuiModel) renderPRStatusLine(pr PullRequest) string {
-	open := strings.EqualFold(pr.State, valueOpen)
+func (m tuiModel) renderPRStatusLine(pr github.PullRequest) string {
+	open := strings.EqualFold(pr.State, constant.ValueOpen)
 	// "Needs your review" already implies both "Needs review" and a required
 	// review, so those pills are dropped alongside it.
-	needsViewer := needsReview(pr) && !m.isCurrentUserPR(pr) &&
-		pr.viewerApprovalLoaded && !pr.viewerApproved
+	needsViewer := github.NeedsReview(pr) && !m.isCurrentUserPR(pr) &&
+		pr.ViewerApprovalLoaded && !pr.ViewerApproved
 	var parts []string
-	if !needsViewer || resolvePRStatus(pr) != resolvedBlocked {
+	if !needsViewer || github.ResolveStatus(pr) != github.ResolvedBlocked {
 		if badge := m.renderDetailStatus(pr); badge != "" {
 			parts = append(parts, badge)
 		}
@@ -2359,7 +2361,7 @@ func (m tuiModel) renderPRStatusLine(pr PullRequest) string {
 		switch {
 		case m.isCurrentUserPR(pr):
 			parts = append(parts, statusBadge("Your PR", "", colorGitHubDraft, styleDim))
-		case isViewerApproved(pr):
+		case github.IsViewerApproved(pr):
 			parts = append(parts, statusBadge(
 				"Approved by you", activeIcons.Check, colorGitHubOpen, styleGreen,
 			))
@@ -2381,24 +2383,24 @@ func (m tuiModel) renderPRStatusLine(pr PullRequest) string {
 
 // renderReviewBadge renders the PR's review decision, unless another pill
 // already says the same thing.
-func renderReviewBadge(pr PullRequest, needsViewer bool) string {
-	if !pr.reviewDecisionLoaded {
+func renderReviewBadge(pr github.PullRequest, needsViewer bool) string {
+	if !pr.ReviewDecisionLoaded {
 		return ""
 	}
-	status := resolvePRStatus(pr)
+	status := github.ResolveStatus(pr)
 	switch pr.ReviewDecision {
-	case valueReviewRequired:
-		if needsViewer || status == resolvedBlocked {
+	case constant.ReviewRequired:
+		if needsViewer || status == github.ResolvedBlocked {
 			return ""
 		}
 		return statusBadge("Review required", "", colorGitHubAttention, styleWarning)
-	case valueReviewApproved:
-		if status == resolvedReady {
+	case constant.ReviewApproved:
+		if status == github.ResolvedReady {
 			return ""
 		}
 		return statusBadge("Approved", "", colorGitHubOpen, styleGreen)
-	case valueReviewChanges:
-		if status == resolvedBlocked {
+	case constant.ReviewChanges:
+		if status == github.ResolvedBlocked {
 			return ""
 		}
 		return statusBadge("Changes requested", "", colorGitHubClosed, styleClosed)
@@ -2592,7 +2594,7 @@ func (m *tuiModel) applyWindowSize(width, height int) {
 	}
 }
 
-func renderHeadBranch(pr PullRequest) string {
+func renderHeadBranch(pr github.PullRequest) string {
 	label := styleText.Render(pr.HeadRefName)
 	if pr.HeadRepoNWO == "" {
 		return label
@@ -2659,7 +2661,8 @@ func (m tuiModel) renderDetailContent() []string {
 	}
 	lines = append(lines, detailIndent+labelStyle.Render(" Status: ")+m.renderDetailStatus(pr))
 	// The Outdated badge already says so.
-	if m.detail.MergeableState == valueBehind && resolvePRStatus(pr) != resolvedBehind {
+	if m.detail.MergeableState == constant.ValueBehind &&
+		github.ResolveStatus(pr) != github.ResolvedBehind {
 		lines = append(lines, detailIndent+labelStyle.Render(" State: ")+
 			styleWarning.Render("Branch out-of-date"))
 	}
@@ -2676,28 +2679,28 @@ func (m tuiModel) renderDetailContent() []string {
 			case c.Status != ciStatusCompleted:
 				icon = activeIcons.CIInProgress
 				iconStyle = styleWarning
-			case c.Conclusion == ciStatusSuccess:
+			case c.Conclusion == github.CIStatusSuccess:
 				icon = activeIcons.Approved
 				iconStyle = styleOK
-			case c.Conclusion == ciStatusFailure:
+			case c.Conclusion == github.CIStatusFailure:
 				icon = activeIcons.Rejected
 				iconStyle = styleDanger
-			case c.Conclusion == ciConclusionCancelled:
+			case c.Conclusion == github.CIConclusionCancelled:
 				icon = activeIcons.Dismissed
 				iconStyle = styleDismiss
-			case c.Conclusion == ciConclusionSkipped:
+			case c.Conclusion == github.CIConclusionSkipped:
 				icon = activeIcons.CISkipped
 				iconStyle = styleDim
-			case c.Conclusion == ciConclusionTimedOut:
+			case c.Conclusion == github.CIConclusionTimedOut:
 				icon = activeIcons.CITimedOut
 				iconStyle = styleDanger
-			case c.Conclusion == ciConclusionActionRequired:
+			case c.Conclusion == github.CIConclusionActionRequired:
 				icon = activeIcons.CIActionRequired
 				iconStyle = styleWarning
-			case c.Conclusion == ciConclusionNeutral:
+			case c.Conclusion == github.CIConclusionNeutral:
 				icon = activeIcons.CINeutral
 				iconStyle = styleDim
-			case c.Conclusion == ciConclusionStale:
+			case c.Conclusion == github.CIConclusionStale:
 				icon = activeIcons.CIStale
 				iconStyle = styleDim
 			default:
@@ -2769,14 +2772,14 @@ func (m tuiModel) renderDetailContent() []string {
 func renderReviewIcon(review PRReview) string {
 	icon := activeIcons.Commented
 	switch review.State {
-	case valueReviewApproved:
+	case constant.ReviewApproved:
 		if activeIcons == iconsNerd {
 			return styleOK.Render(activeIcons.Approved)
 		}
 		return activeIcons.Approved
-	case valueReviewChanges:
+	case constant.ReviewChanges:
 		icon = activeIcons.Rejected
-	case valueReviewDismissed:
+	case constant.ReviewDismissed:
 		icon = activeIcons.Dismissed
 	}
 	if isAuthorBot(review.User) && icon == activeIcons.Commented {
@@ -2785,29 +2788,29 @@ func renderReviewIcon(review PRReview) string {
 	return icon
 }
 
-func (m tuiModel) renderDetailStatus(pr PullRequest) string {
-	switch resolvePRStatus(pr) {
-	case resolvedDraft, resolvedDraftCIFail:
+func (m tuiModel) renderDetailStatus(pr github.PullRequest) string {
+	switch github.ResolveStatus(pr) {
+	case github.ResolvedDraft, github.ResolvedDraftCIFail:
 		return statusBadge("Draft", activeIcons.StatusDraft, colorGitHubDraft, styleDraftLbl)
-	case resolvedMerged:
+	case github.ResolvedMerged:
 		return statusBadge("Merged", activeIcons.StatusMerged, colorGitHubDone, styleMerged)
-	case resolvedClosed:
+	case github.ResolvedClosed:
 		return statusBadge("Closed", activeIcons.StatusClosed, colorGitHubClosed, styleClosed)
-	case resolvedReady:
+	case github.ResolvedReady:
 		return statusBadge("Ready to merge", activeIcons.StatusReady, colorGitHubOpen, styleGreen)
-	case resolvedCIPending:
+	case github.ResolvedCIPending:
 		return statusBadge(
 			"CI pending",
 			activeIcons.StatusCIPending,
 			colorGitHubAttention,
 			styleWarning,
 		)
-	case resolvedCIFailed:
+	case github.ResolvedCIFailed:
 		return statusBadge("CI failed", activeIcons.StatusCIFailed, colorGitHubClosed, styleClosed)
-	case resolvedCIError:
+	case github.ResolvedCIError:
 		return statusBadge("CI error", activeIcons.StatusCIFailed, colorGitHubClosed, styleClosed)
-	case resolvedBlocked:
-		if pr.reviewDecisionLoaded && pr.ReviewDecision == valueReviewChanges {
+	case github.ResolvedBlocked:
+		if pr.ReviewDecisionLoaded && pr.ReviewDecision == constant.ReviewChanges {
 			return statusBadge("Changes requested", "", colorGitHubClosed, styleClosed)
 		}
 		return statusBadge(
@@ -2816,21 +2819,21 @@ func (m tuiModel) renderDetailStatus(pr PullRequest) string {
 			colorGitHubAttention,
 			styleWarning,
 		)
-	case resolvedConflict:
+	case github.ResolvedConflict:
 		return statusBadge(
 			"Merge conflicts",
 			activeIcons.StatusConflict,
 			colorGitHubClosed,
 			styleHeading,
 		)
-	case resolvedBehind:
+	case github.ResolvedBehind:
 		return statusBadge(
 			"Outdated",
 			activeIcons.StatusConflict,
 			colorGitHubAttention,
 			styleWarning,
 		)
-	case resolvedUnknown:
+	case github.ResolvedUnknown:
 		return statusBadge("Unknown", activeIcons.StatusUnknown, colorGitHubDraft, styleDim)
 	}
 	return ""
@@ -3033,7 +3036,7 @@ func (m *tuiModel) rerender() (string, []TableRow, []int) {
 	return header, rows, widths
 }
 
-func (m tuiModel) currentPR() *PullRequest {
+func (m tuiModel) currentPR() *github.PullRequest {
 	if m.cursor < 0 || m.cursor >= len(m.rows) || m.isRowHidden(m.cursor) ||
 		m.isCollapsedRow(m.cursor) {
 		return nil
@@ -3091,7 +3094,7 @@ func (m tuiModel) listHelpPairs() []key.Hint {
 	targets := m.targetPRs()
 	hasTargets := len(targets) > 0
 	canClose := hasTargets &&
-		(ctx.state == valueClosed || slices.ContainsFunc(targets, targetPR.isActionable))
+		(ctx.state == constant.ValueClosed || slices.ContainsFunc(targets, targetPR.isActionable))
 	if approvalTargets, _, remove := m.approvalToggleTargets(targets); len(approvalTargets) > 0 {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindApprove, Desc: approvalHelp(remove)})
 	}
@@ -3201,7 +3204,10 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 		if reason != resultApprovalPending {
 			pairs = append(
 				pairs,
-				key.Hint{Key: tuiKeybindApprove, Desc: approvalHelp(isViewerApproved(ctx.pr))},
+				key.Hint{
+					Key:  tuiKeybindApprove,
+					Desc: approvalHelp(github.IsViewerApproved(ctx.pr)),
+				},
 			)
 			pairs = append(pairs, key.Hint{Key: tuiKeybindApproveMerge, Desc: tuiHelpApproveMerge})
 		}
@@ -3210,7 +3216,7 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindUnassign, Desc: tuiHelpUnsubscribe})
 	}
 	pairs = append(pairs, key.Hint{Key: tuiKeybindComment, Desc: tuiHelpComment})
-	if ctx.state != valueMerged {
+	if ctx.state != constant.ValueMerged {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindClose, Desc: closeReopenHelp(ctx.state)})
 	}
 	pairs = append(pairs, key.Hint{Key: tuiKeybindOpen, Desc: tuiHelpOpen})
@@ -3256,7 +3262,7 @@ func (m tuiModel) detailHelpPairs() []key.Hint {
 		m.approvalBlockReason(ctx.key, ctx.pr) != resultApprovalPending {
 		pairs = append(
 			pairs,
-			key.Hint{Key: tuiKeybindApprove, Desc: approvalHelp(isViewerApproved(ctx.pr))},
+			key.Hint{Key: tuiKeybindApprove, Desc: approvalHelp(github.IsViewerApproved(ctx.pr))},
 		)
 	}
 	pairs = append(pairs, key.Hint{Key: tuiKeybindComment, Desc: tuiHelpComment})
@@ -3265,7 +3271,7 @@ func (m tuiModel) detailHelpPairs() []key.Hint {
 	if actionable {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindSlack, Desc: tuiHelpSlack})
 	}
-	if actionable && m.detail.MergeableState == valueBehind {
+	if actionable && m.detail.MergeableState == constant.ValueBehind {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindUpdateBranch, Desc: tuiHelpUpdateBranch})
 	}
 	if ok && hasAIReviewLauncher() {
@@ -3328,44 +3334,34 @@ func (m tuiModel) clearConfirm() tuiModel {
 }
 
 // styledRef returns a bold, hyperlinked PR ref for use in confirm prompts.
-func styledRef(pr *PullRequest) string {
+func styledRef(pr *github.PullRequest) string {
 	ref := styleRef.Bold(true).Render(pr.Ref())
 	return xansi.Force().Hyperlink(pr.URL, ref)
-}
-
-type (
-	prKey  string
-	prKeys map[prKey]bool
-)
-
-// makePRKey returns a unique identifier for a PR (repo + number).
-func makePRKey(pr PullRequest) prKey {
-	return prKey(fmt.Sprintf("%s#%d", pr.Repository.NameWithOwner, pr.Number))
 }
 
 // resolveIndex resolves a PR key to its current index in the model's row list.
 // If the key matches the hint index, it returns the hint directly (fast path).
 // Returns -1 if the PR is no longer in the list.
-func (m tuiModel) resolveIndex(key prKey, hint int) int {
+func (m tuiModel) resolveIndex(key github.PRKey, hint int) int {
 	if key == "" {
 		return -1
 	}
-	if hint >= 0 && hint < len(m.rows) && makePRKey(m.rows[hint].Item.PR) == key {
+	if hint >= 0 && hint < len(m.rows) && github.MakePRKey(m.rows[hint].Item.PR) == key {
 		return hint
 	}
 	for i, row := range m.rows {
-		if makePRKey(row.Item.PR) == key {
+		if github.MakePRKey(row.Item.PR) == key {
 			return i
 		}
 	}
 	return -1
 }
 
-func (m tuiModel) rowKeyAt(idx int) prKey {
+func (m tuiModel) rowKeyAt(idx int) github.PRKey {
 	if idx < 0 || idx >= len(m.rows) {
 		return ""
 	}
-	return makePRKey(m.rows[idx].Item.PR)
+	return github.MakePRKey(m.rows[idx].Item.PR)
 }
 
 // mergeRefresh replaces the model's data with fresh results while preserving
@@ -3374,14 +3370,14 @@ func (m tuiModel) mergeRefresh(newRows []TableRow) tuiModel {
 	oldRows := m.rows
 
 	// Try to keep cursor on the same PR.
-	cursorKey := prKey("")
+	cursorKey := github.PRKey("")
 	if m.cursor >= 0 && m.cursor < len(oldRows) {
-		cursorKey = makePRKey(oldRows[m.cursor].Item.PR)
+		cursorKey = github.MakePRKey(oldRows[m.cursor].Item.PR)
 	}
 	screenLine := m.cursorLinePosition(m.listLines()) - m.offset
 	newCursor := min(m.cursor, max(0, len(newRows)-1))
 	for i, row := range newRows {
-		if makePRKey(row.Item.PR) == cursorKey {
+		if github.MakePRKey(row.Item.PR) == cursorKey {
 			newCursor = i
 			break
 		}
@@ -3402,9 +3398,9 @@ func (m tuiModel) mergeRefresh(newRows []TableRow) tuiModel {
 func (m tuiModel) reindexRows(oldRows, newRows []TableRow) tuiModel {
 	screenLine := m.cursorLinePosition(m.listLines()) - m.offset
 	if m.cursor >= 0 && m.cursor < len(oldRows) {
-		key := makePRKey(oldRows[m.cursor].Item.PR)
+		key := github.MakePRKey(oldRows[m.cursor].Item.PR)
 		for i, row := range newRows {
-			if makePRKey(row.Item.PR) == key {
+			if github.MakePRKey(row.Item.PR) == key {
 				m.cursor = i
 				break
 			}
@@ -3530,7 +3526,7 @@ func (m tuiModel) toggleSort(col string) (tea.Model, tea.Cmd) {
 // Time columns default to descending (newest first); strings to ascending (A-Z).
 func defaultSortAsc(column string) bool {
 	switch column {
-	case valueUpdated, valueCreated:
+	case constant.ValueUpdated, constant.ValueCreated:
 		return false
 	default:
 		return true
@@ -3543,7 +3539,7 @@ func initialTUISnapshot(
 	cli *CLI,
 	params *SearchParams,
 	saved *savedSession,
-) ([]PullRequest, time.Time) {
+) ([]github.PullRequest, time.Time) {
 	if saved != nil {
 		return xslices.Map(saved.PRs, cachedPullRequest.pullRequest), saved.LastRefresh
 	}
@@ -3560,7 +3556,7 @@ func initialTUISnapshot(
 // runTui launches the interactive TUI.
 func runTui(
 	p *prl,
-	clients *githubClients,
+	clients *github.Clients,
 	cli *CLI,
 	cfg *Config,
 	tty bool,
@@ -3594,7 +3590,7 @@ func runTui(
 	}
 
 	resolver := NewAuthorResolver(cfg)
-	gql, err := clients.graphQL()
+	gql, err := clients.GraphQL()
 	if err != nil {
 		return err
 	}
@@ -3608,7 +3604,7 @@ func runTui(
 		err       error
 	}
 
-	buildInitialResult := func(prs []PullRequest, cache *listMetadataCache) fetchResult {
+	buildInitialResult := func(prs []github.PullRequest, cache *listMetadataCache) fetchResult {
 		items := buildPRRowModels(prs, singleOwner(cli.Owner.Values), resolver)
 		initWidth := max(0, xterminal.Width(os.Stdout)-tuiListPrefixWidth(len(items)))
 		renderer := p.newTableRenderer(cli, tty, initWidth, table.WithShowIndex(false))
@@ -3634,7 +3630,7 @@ func runTui(
 				tty:      tty,
 				gql:      gql,
 				resolver: resolver,
-				rest:     clients.rest,
+				rest:     clients.REST,
 				params:   params,
 				width:    xterminal.Width(os.Stdout),
 				cache:    cache,
@@ -3659,7 +3655,7 @@ func runTui(
 		return r.err
 	}
 
-	actions := NewActionRunner(clients.rest, gql)
+	actions := NewActionRunner(clients.REST, gql)
 
 	fi := textinput.New()
 	fi.Prompt = ""
@@ -3674,7 +3670,7 @@ func runTui(
 	if saved != nil {
 		login = saved.Login
 	} else {
-		login, _ = getCurrentLogin(clients.rest)
+		login, _ = github.CurrentLogin(clients.REST)
 	}
 
 	model := tuiModel{
@@ -3689,7 +3685,7 @@ func runTui(
 		lastRefreshAt:   time.Now(),
 		spinner:         buildSpinner(cfg.Spinner),
 		styles:          newTuiStyles(),
-		selected:        make(prKeys),
+		selected:        make(github.PRKeys),
 		collapsedStacks: foldedStackKeys(cfg.TUI.FoldedStacks),
 		filterInput:     fi,
 		p:               p,
@@ -3697,7 +3693,7 @@ func runTui(
 		cfg:             cfg,
 		tty:             tty,
 		resolver:        resolver,
-		rest:            clients.rest,
+		rest:            clients.REST,
 		gql:             gql,
 		params:          params,
 		metadataCache:   r.cache,
@@ -3710,7 +3706,7 @@ func runTui(
 	model.eventStreams = newEventStreams(
 		cfg.Features.EventStreams,
 		cfg.TUI.Diff.eventTypes(),
-		clients.events,
+		clients.Events,
 	)
 	defer model.eventStreams.close()
 

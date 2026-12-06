@@ -3,47 +3,49 @@ package main
 import (
 	"testing"
 
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
 func TestPresetFilterMatches(t *testing.T) {
 	open := approvalTestPR(1)
-	open.MergeStatus = MergeStatusBlocked
+	open.MergeStatus = github.MergeStatusBlocked
 
 	approved := open
-	approved.viewerApproved = true
+	approved.ViewerApproved = true
 
 	draft := open
 	draft.IsDraft = true
 
 	failing := open
-	failing.MergeStatus = MergeStatusCIFailed
+	failing.MergeStatus = github.MergeStatusCIFailed
 
 	ready := open
-	ready.MergeStatus = MergeStatusReady
-	ready.ReviewDecision = valueReviewApproved
+	ready.MergeStatus = github.MergeStatusReady
+	ready.ReviewDecision = constant.ReviewApproved
 
 	readyWithoutReviews := ready
 	readyWithoutReviews.ReviewDecision = ""
 
 	readyWithoutReviewMetadata := readyWithoutReviews
-	readyWithoutReviewMetadata.reviewDecisionLoaded = false
+	readyWithoutReviewMetadata.ReviewDecisionLoaded = false
 
 	readyDraft := ready
 	readyDraft.IsDraft = true
 
 	conflicted := open
-	conflicted.MergeStatus = MergeStatusConflict
+	conflicted.MergeStatus = github.MergeStatusConflict
 
 	pending := open
-	pending.MergeStatus = MergeStatusCIPending
+	pending.MergeStatus = github.MergeStatusCIPending
 
 	changesRequested := open
-	changesRequested.ReviewDecision = valueReviewChanges
+	changesRequested.ReviewDecision = constant.ReviewChanges
 
 	behind := ready
-	behind.MergeStatus = MergeStatusBehind
-	behind.behind = true
+	behind.MergeStatus = github.MergeStatusBehind
+	behind.Behind = true
 
 	failingDraft := failing
 	failingDraft.IsDraft = true
@@ -52,11 +54,11 @@ func TestPresetFilterMatches(t *testing.T) {
 	behindDraft.IsDraft = true
 
 	closedFailing := failing
-	closedFailing.State = valueClosed
+	closedFailing.State = constant.ValueClosed
 
 	tests := []struct {
 		filter string
-		pr     PullRequest
+		pr     github.PullRequest
 		own    bool
 		want   bool
 	}{
@@ -215,13 +217,13 @@ func TestWaitingForCIPresetFollowsSearchScope(t *testing.T) {
 	require.True(t, ok)
 
 	pending := approvalTestPR(1)
-	pending.MergeStatus = MergeStatusCIPending
+	pending.MergeStatus = github.MergeStatusCIPending
 
 	approved := pending
-	approved.viewerApproved = true
+	approved.ViewerApproved = true
 
 	reviewed := pending
-	reviewed.ReviewDecision = valueReviewApproved
+	reviewed.ReviewDecision = constant.ReviewApproved
 
 	draft := pending
 	draft.IsDraft = true
@@ -230,7 +232,7 @@ func TestWaitingForCIPresetFollowsSearchScope(t *testing.T) {
 
 	tests := []struct {
 		name string
-		pr   PullRequest
+		pr   github.PullRequest
 		ctx  presetContext
 		want bool
 	}{
@@ -252,8 +254,8 @@ func TestWaitingForCIPresetFollowsSearchScope(t *testing.T) {
 func TestParsePresetCondition(t *testing.T) {
 	when, err := parsePresetCondition("!scope:self")
 	require.NoError(t, err)
-	require.True(t, when(PullRequest{}, presetContext{}))
-	require.False(t, when(PullRequest{}, presetContext{selfScope: true}))
+	require.True(t, when(github.PullRequest{}, presetContext{}))
+	require.False(t, when(github.PullRequest{}, presetContext{selfScope: true}))
 
 	for input, want := range map[string][2]bool{ // [other search, self search]
 		"SCOPE:SELF":                    {false, true},
@@ -265,8 +267,8 @@ func TestParsePresetCondition(t *testing.T) {
 	} {
 		when, err := parsePresetCondition(input)
 		require.NoError(t, err, input)
-		require.Equal(t, want[0], when(PullRequest{}, presetContext{}), input)
-		require.Equal(t, want[1], when(PullRequest{}, presetContext{selfScope: true}), input)
+		require.Equal(t, want[0], when(github.PullRequest{}, presetContext{}), input)
+		require.Equal(t, want[1], when(github.PullRequest{}, presetContext{selfScope: true}), input)
 	}
 
 	for input, want := range map[string]string{

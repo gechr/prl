@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
 )
 
 const (
@@ -114,7 +115,7 @@ func reviewPageCursor(info detailPageInfo, previous *string) (*string, error) {
 	return info.EndCursor, nil
 }
 
-func (a *ActionRunner) fetchThreads(pr PullRequest) ([]diff.Thread, string, error) {
+func (a *ActionRunner) fetchThreads(pr github.PullRequest) ([]diff.Thread, string, error) {
 	const query = `query InlineReviewThreads($owner: String!, $repo: String!, $number: Int!, $after: String) {
 		repository(owner: $owner, name: $repo) {
 			pullRequest(number: $number) {
@@ -181,7 +182,7 @@ func (a *ActionRunner) fetchThreads(pr PullRequest) ([]diff.Thread, string, erro
 }
 
 func (a *ActionRunner) postInline(
-	pr PullRequest,
+	pr github.PullRequest,
 	comparison *diffComparison,
 	lines diff.LineRange,
 	reply int64,
@@ -222,16 +223,16 @@ func (a *ActionRunner) postInline(
 	return a.rest.Post(path+"/comments", jsonBody(payload), nil)
 }
 
-func inlineCommentPath(pr PullRequest, id int64) string {
+func inlineCommentPath(pr github.PullRequest, id int64) string {
 	owner, repo := prOwnerRepo(pr)
 	return fmt.Sprintf("repos/%s/%s/pulls/comments/%d", owner, repo, id)
 }
 
-func (a *ActionRunner) editInlineComment(pr PullRequest, id int64, body string) error {
+func (a *ActionRunner) editInlineComment(pr github.PullRequest, id int64, body string) error {
 	return a.rest.Patch(inlineCommentPath(pr, id), jsonBody(map[string]string{keyBody: body}), nil)
 }
 
-func (a *ActionRunner) deleteInlineComment(pr PullRequest, id int64) error {
+func (a *ActionRunner) deleteInlineComment(pr github.PullRequest, id int64) error {
 	return a.rest.Delete(inlineCommentPath(pr, id), nil)
 }
 

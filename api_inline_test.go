@@ -11,14 +11,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestInlineReviewThreadPagination(t *testing.T) {
 	pr := testReviewPullRequest()
 	var calls []string
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		g := decodeGraphQLBody(t, readBody(t, req.Body))
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		g := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		require.Equal(t, 1, strings.Count(g.Query, " url createdAt "))
 		require.Equal(t, 1, strings.Count(g.Query, "viewerCanDelete"))
 		require.Equal(t, 1, strings.Count(g.Query, "viewerCanUpdate"))
@@ -44,9 +46,9 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 			calls = append(calls, "second")
 			data = `{"repository":{"pullRequest":{"headRefOid":"current","reviewThreads":{"nodes":[{"id":"old","path":"prior.txt","diffSide":"LEFT","isOutdated":true,"isResolved":true,"viewerCanUnresolve":true,"originalLine":17}]}}}}`
 		}
-		return jsonResponse(req, http.StatusOK, `{"data":`+data+"}"), nil
+		return githubtest.JSONResponse(req, http.StatusOK, `{"data":`+data+"}"), nil
 	})
-	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	threads, head, err := NewActionRunner(nil, gql).fetchThreads(pr)
 	require.NoError(t, err)
@@ -84,12 +86,12 @@ func TestInlineReviewThreadPagination(t *testing.T) {
 }
 
 func TestDiffReviewCommentsDisabled(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		t.Errorf("unexpected comment request: %s", req.Method)
 		return nil, errUnexpectedGraphQLCall
 	})
 	m := inlineDiffModel(t, 100, themeDark, transport)
-	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	m.actions.gql = gql
 	m.cfg.TUI.Diff.ReviewComments = new(false)
@@ -111,14 +113,14 @@ func TestDiffReviewCommentsDisabled(t *testing.T) {
 
 func TestInlineStreamSupersedesOutstandingThreadRead(t *testing.T) {
 	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	key := m.diffKey
 	count := 0
 	gql, err := api.NewGraphQLClient(
-		testClientOptions(func(req *http.Request) (*http.Response, error) {
+		githubtest.ClientOptions(func(req *http.Request) (*http.Response, error) {
 			count++
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"repository":{"pullRequest":{"headRefOid":"revision-one","reviewThreads":{"nodes":[]}}}}}`,
@@ -130,7 +132,7 @@ func TestInlineStreamSupersedesOutstandingThreadRead(t *testing.T) {
 	read := m.refreshThreads()
 	require.NotNil(t, read)
 	m.eventStreams = &eventStreams{
-		listeners: map[prKey]context.CancelFunc{key: func() {}},
+		listeners: map[github.PRKey]context.CancelFunc{key: func() {}},
 		pending:   prEvents{key: eventReviews},
 	}
 	m.queueReviewEvents()
@@ -158,13 +160,17 @@ func TestFetchDiffRechecksComparisonAroundPatch(t *testing.T) {
 					base = "next"
 				}
 				data := fmt.Sprintf(`{"head":{"sha":"topic"},"base":{"ref":%q,"sha":"base"}}`, base)
-				return jsonResponse(req, http.StatusOK, data), nil
+				return githubtest.JSONResponse(req, http.StatusOK, data), nil
 			})
 			actions.diffClient = testActionRunner(
 				t,
 				func(req *http.Request) (*http.Response, error) {
 					diffReads++
-					return jsonResponse(req, http.StatusOK, fmt.Sprintf("patch %d", diffReads)), nil
+					return githubtest.JSONResponse(
+						req,
+						http.StatusOK,
+						fmt.Sprintf("patch %d", diffReads),
+					), nil
 				},
 			).rest
 			raw, comparison, err := actions.fetchDiff("org", "repo", 2, true)
@@ -185,23 +191,23 @@ func TestFetchDiffRechecksComparisonAroundPatch(t *testing.T) {
 }
 
 func TestThreadResolutionSupersedesOutstandingRead(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		g := decodeGraphQLBody(t, readBody(t, req.Body))
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		g := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		if strings.Contains(g.Query, "mutation") {
-			return jsonResponse(req, http.StatusOK, `{"data":{"update":{"thread":{
+			return githubtest.JSONResponse(req, http.StatusOK, `{"data":{"update":{"thread":{
 				"id":"topic","isResolved":true,"viewerCanUnresolve":true}}}}`), nil
 		}
-		return jsonResponse(req, http.StatusOK, `{"data":{"repository":{"pullRequest":{
+		return githubtest.JSONResponse(req, http.StatusOK, `{"data":{"repository":{"pullRequest":{
 			"headRefOid":"revision-one","reviewThreads":{"nodes":[{"id":"topic","viewerCanResolve":true}]}}}}}`), nil
 	})
 	m := inlineDiffModel(t, 100, themeDark, transport)
-	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	m.actions.gql = gql
 	initial := &threadSnapshot{
 		head: "revision-one", threads: []diff.Thread{{ID: "topic", CanChangeResolution: true}},
 	}
-	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: initial}}
+	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: initial}}
 
 	// Delay delivery of an unresolved thread read until the mutation has completed.
 	read := m.refreshThreads()

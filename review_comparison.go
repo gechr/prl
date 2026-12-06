@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	"github.com/gechr/prl/internal/github"
 )
 
 type diffBase struct {
@@ -26,7 +28,7 @@ func newDiffComparison(head string, base diffBase, patchDigest string) *diffComp
 	return c
 }
 
-func selectedPRHead(pr PullRequest) *diffComparison {
+func selectedPRHead(pr github.PullRequest) *diffComparison {
 	c := &diffComparison{headOnly: true}
 	c.Head.SHA = pr.HeadSHA
 	return c

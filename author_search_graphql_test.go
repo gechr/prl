@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,8 +18,8 @@ func TestCompactAuthorSearchOrdersMatchesAcrossWindows(t *testing.T) {
 	const prefix = "(" + base + ") AND created:2025-03-01T12:00:"
 	const middle = "Z..2025-03-01T12:00:"
 	const suffix = "Z sort:created-desc"
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := decodeGraphQLBody(t, readBody(t, req.Body))
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		switch body.Query {
 		case compactAuthorPage:
 			// The newest range needs two pages. The next range supplies the
@@ -61,10 +63,10 @@ func TestCompactAuthorSearchOrdersMatchesAcrossWindows(t *testing.T) {
 			if err != nil {
 				return nil, err
 			}
-			return jsonResponse(req, 200, string(payload)), nil
+			return githubtest.JSONResponse(req, 200, string(payload)), nil
 		default:
 			require.Equal(t, []any{"newer", "older"}, body.Variables["ids"])
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				200,
 				`{"data":{"nodes":[{"id":"newer","number":7},{"id":"older","number":5}]}}`,
@@ -80,7 +82,7 @@ func TestCompactAuthorSearchOrdersMatchesAcrossWindows(t *testing.T) {
 		gql,
 		base,
 		"sample-user",
-		valueCreated,
+		constant.ValueCreated,
 		valueDesc,
 		2,
 		searchWindow{start, start.Add(7 * time.Second)},

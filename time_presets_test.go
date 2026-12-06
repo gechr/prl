@@ -13,6 +13,7 @@ import (
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/clib/theme"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,7 +64,7 @@ func TestTimePresetCombinesWithStatusPreset(t *testing.T) {
 	recent, stale, failing := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
 	recent.Title, stale.Title, failing.Title = "Recent review", "Older review", "Failing check"
 	recent.UpdatedAt, stale.UpdatedAt, failing.UpdatedAt = now, now.Add(-2*time.Hour), now
-	failing.MergeStatus = MergeStatusCIFailed
+	failing.MergeStatus = github.MergeStatusCIFailed
 	h := newTUIHarness(t, listTUIModel(recent, stale, failing))
 	h.Key("f").Wait("Needs your review ▾")
 	h.Locate(reel.Contains("All Time ▾")).LeftClick().Wait("✓ All Time")

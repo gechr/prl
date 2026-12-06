@@ -3,10 +3,13 @@ package main
 import (
 	"fmt"
 	"strings"
+
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 )
 
 // unapprovePR dismisses only approving reviews authored by the authenticated user.
-func (a *ActionRunner) unapprovePR(pr PullRequest, message string) error {
+func (a *ActionRunner) unapprovePR(pr github.PullRequest, message string) error {
 	if strings.TrimSpace(message) == "" {
 		return fmt.Errorf("an approval dismissal message is required")
 	}
@@ -35,7 +38,8 @@ func (a *ActionRunner) unapprovePR(pr PullRequest, message string) error {
 			return err
 		}
 		for _, review := range reviews {
-			if strings.EqualFold(review.User.Login, login) && review.State == valueReviewApproved {
+			if strings.EqualFold(review.User.Login, login) &&
+				review.State == constant.ReviewApproved {
 				ids = append(ids, review.ID)
 			}
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/titlebox"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
 )
 
 const (
@@ -38,7 +39,7 @@ var errInlineHeadChanged = errors.New(
 )
 
 type inlineTarget struct {
-	key         prKey
+	key         github.PRKey
 	head        string
 	base        diffBase // a tip SHA exists only on older, digest-less drafts
 	patchDigest string
@@ -69,7 +70,7 @@ type inlineComposer struct {
 	sending      bool
 }
 
-func (m tuiModel) draftTargets(key prKey) []inlineTarget {
+func (m tuiModel) draftTargets(key github.PRKey) []inlineTarget {
 	var targets []inlineTarget
 	for t := range m.inlineDrafts {
 		if t.key == key {
@@ -96,7 +97,7 @@ func (m tuiModel) draftTargets(key prKey) []inlineTarget {
 	return targets
 }
 
-func (m tuiModel) diffDrafts(key prKey) map[diff.Anchor]diff.Draft {
+func (m tuiModel) diffDrafts(key github.PRKey) map[diff.Anchor]diff.Draft {
 	targets := m.draftTargets(key)
 	if len(targets) == 0 {
 		return nil
@@ -152,17 +153,17 @@ type inlineButtonMsg struct {
 }
 
 type inlineFoldMsg struct {
-	key    prKey
+	key    github.PRKey
 	thread string
 }
 
 type inlineReplyMsg struct {
-	key    prKey
+	key    github.PRKey
 	thread string
 }
 
 type inlineEditMsg struct {
-	key    prKey
+	key    github.PRKey
 	thread string
 	id     int64
 }
@@ -329,7 +330,7 @@ func (e *inlineComposer) titleRow(width int, replyTo *diff.LineRange, accent lg.
 	return rail.Render(left+" ") + e.palette.ThreadTitle.Render(title) + rail.Render(" "+rule+right)
 }
 
-func (m tuiModel) canCommentOnDiff(key prKey) bool {
+func (m tuiModel) canCommentOnDiff(key github.PRKey) bool {
 	return m.diffConfig().reviewCommentsEnabled() && m.actions != nil && m.actions.rest != nil &&
 		m.diffCache[key].headSHA != ""
 }
@@ -516,7 +517,7 @@ func (m *tuiModel) revealInlineEditor() {
 
 func (m *tuiModel) reanchorInline(t inlineTarget) {
 	if m.reanchorDrafts == nil {
-		m.reanchorDrafts = make(map[prKey]inlineTarget)
+		m.reanchorDrafts = make(map[github.PRKey]inlineTarget)
 	}
 	m.reanchorDrafts[t.key] = t
 }

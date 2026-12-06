@@ -12,6 +12,8 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -81,7 +83,7 @@ func TestFilterChoiceHover(t *testing.T) {
 			for _, target := range []struct {
 				row   filterRow
 				label string
-			}{{filterRowState, valueOpen}, {filterRowBots, tuiHelpShow}} {
+			}{{filterRowState, constant.ValueOpen}, {filterRowBots, tuiHelpShow}} {
 				first := filterChoiceButton(t, h, target.row, target.label)
 				last := first.Offset(len(target.label)-1, 0)
 				gap := last.Offset(1, 0)
@@ -101,13 +103,13 @@ func TestFilterChoiceHover(t *testing.T) {
 
 func TestOptionsOverlayClickChangesCLIRows(t *testing.T) {
 	m := filterClickTestModel()
-	m.cli.State, m.cli.stateExplicit = valueMerged, true
+	m.cli.State, m.cli.stateExplicit = constant.ValueMerged, true
 	m.optionsPicker = m.newFilterPicker()
 	m.optionsPicker.Cursor = int(filterRowReview)
 	h := newTUIHarness(t, m)
-	filterChoiceButton(t, h, filterRowState, valueClosed).LeftClick()
+	filterChoiceButton(t, h, filterRowState, constant.ValueClosed).LeftClick()
 	waitFilterRow(h, filterRowState)
-	waitFilterChoice(t, h, filterRowState, valueClosed)
+	waitFilterChoice(t, h, filterRowState, constant.ValueClosed)
 }
 
 func TestOptionsOverlayClickCustomCIAtDifferentWidths(t *testing.T) {
@@ -152,30 +154,30 @@ func TestOptionsOverlayIgnoresOtherClicks(t *testing.T) {
 	m.cursor = 1
 	m.optionsPicker.Cursor = int(filterRowReview)
 	h := newTUIHarness(t, m)
-	open := filterChoiceButton(t, h, filterRowState, valueOpen)
+	open := filterChoiceButton(t, h, filterRowState, constant.ValueOpen)
 	h.RightClick(open.X, open.Y)
-	open.Offset(len(valueOpen), 0).LeftClick()
+	open.Offset(len(constant.ValueOpen), 0).LeftClick()
 	h.Locate(reel.Contains("╭")).LeftClick()
 	h.KeyLeft()
 	waitFilterRow(h, filterRowReview)
-	waitFilterChoice(t, h, filterRowReview, valueReviewFilterNone)
-	waitFilterChoice(t, h, filterRowState, valueOpen)
+	waitFilterChoice(t, h, filterRowReview, constant.ReviewFilterNone)
+	waitFilterChoice(t, h, filterRowState, constant.ValueOpen)
 	h.KeyEsc().WaitNot("enter apply").Assert("❯ 2")
 }
 
 func TestOptionsOverlayClickedChoiceAppliesOrCancels(t *testing.T) {
 	h := newTUIHarness(t, filterClickTestModel())
-	filterChoiceButton(t, h, filterRowCI, ciStatusFailure).LeftClick()
+	filterChoiceButton(t, h, filterRowCI, github.CIStatusFailure).LeftClick()
 	h.Locate(reel.Contains("enter apply")).LeftClick().WaitNot("enter apply").Assert("ci:fail")
 	st, err := loadTUIState()
 	require.NoError(t, err)
-	require.Equal(t, ciStatusFailure, st.Filters.CI)
+	require.Equal(t, github.CIStatusFailure, st.Filters.CI)
 
 	h.Key("O").Wait("enter apply")
-	filterChoiceButton(t, h, filterRowState, valueClosed).LeftClick()
+	filterChoiceButton(t, h, filterRowState, constant.ValueClosed).LeftClick()
 	h.Locate(reel.Contains("esc cancel")).LeftClick().WaitNot("enter apply")
 	h.Key("O").Wait("enter apply")
-	waitFilterChoice(t, h, filterRowState, valueOpen)
+	waitFilterChoice(t, h, filterRowState, constant.ValueOpen)
 }
 
 func TestOptionsFooterCyclesAndResetsAfterWrapping(t *testing.T) {
@@ -199,7 +201,7 @@ func TestOptionsFooterCyclesAndResetsAfterWrapping(t *testing.T) {
 func TestOptionTagsUseDotDividers(t *testing.T) {
 	m := filterClickTestModel()
 	m.cli.NoBot = false
-	m.cli.CI, m.cli.Review = ciStatusFailure, valueReviewFilterRequired
+	m.cli.CI, m.cli.Review = github.CIStatusFailure, constant.ReviewFilterRequired
 	text := "┤ ci:fail · review:required │ All Time ▾ │ All PRs ▾ ├─"
 	expected := strings.Repeat("─", m.width-ansi.StringWidth(text)) + text
 	require.Equal(t, expected, testListSeparator(&m))
@@ -209,7 +211,7 @@ func TestOptionsOverlayOnlyEscDiscardsStagedChoices(t *testing.T) {
 	for _, exit := range []string{"q", "O", "tags", "outside", "esc"} {
 		t.Run(exit, func(t *testing.T) {
 			h := newTUIHarness(t, filterClickTestModel())
-			filterChoiceButton(t, h, filterRowCI, ciStatusFailure).LeftClick()
+			filterChoiceButton(t, h, filterRowCI, github.CIStatusFailure).LeftClick()
 			switch exit {
 			case "tags":
 				h.Locate(reel.Contains("bots:hide")).LeftClick()
@@ -234,7 +236,7 @@ func TestOptionsOverlayCoversTagsUnderneath(t *testing.T) {
 	for height := 12; height <= 22; height++ {
 		m := filterClickTestModel()
 		m.width, m.height, m.header = 80, height, "PR"
-		m.cli.State, m.cli.stateExplicit = valueClosed, true
+		m.cli.State, m.cli.stateExplicit = constant.ValueClosed, true
 		m.optionsPicker = m.newFilterPicker()
 		m.View()
 		rect, ok := m.screen.root.Frame().Rect(optionsModalID)

@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,24 +50,24 @@ func TestAuthorSearchFallback(t *testing.T) {
 			)
 			require.NoError(t, err)
 			probes, pages := 0, 0
-			transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				switch req.URL.Path {
 				case "/users/sample-user":
 					if !tc.resolves {
-						return jsonResponse(req, 404, `{}`), nil
+						return githubtest.JSONResponse(req, 404, `{}`), nil
 					}
-					return jsonResponse(req, 200, `{"login":"sample-user"}`), nil
+					return githubtest.JSONResponse(req, 200, `{"login":"sample-user"}`), nil
 				case "/search/issues":
 					values := req.URL.Query()
 					switch q := values.Get("q"); q {
 					case params.Query:
-						return jsonResponse(req, 422, invalid), nil
+						return githubtest.JSONResponse(req, 422, invalid), nil
 					case "is:pr author:sample-user":
 						probes++
 						if tc.searchable {
-							return jsonResponse(req, 200, `{}`), nil
+							return githubtest.JSONResponse(req, 200, `{}`), nil
 						}
-						return jsonResponse(req, 422, invalid), nil
+						return githubtest.JSONResponse(req, 422, invalid), nil
 					default:
 						require.Equal(
 							t,
@@ -79,10 +81,10 @@ func TestAuthorSearchFallback(t *testing.T) {
 								searchResponse{Items: make([]searchItem, 100), TotalCount: 101},
 							)
 							require.NoError(t, marshalErr)
-							return jsonResponse(req, 200, string(body)), nil
+							return githubtest.JSONResponse(req, 200, string(body)), nil
 						}
 						require.Equal(t, "2", values.Get("page"))
-						return jsonResponse(
+						return githubtest.JSONResponse(
 							req,
 							200,
 							`{"total_count":101,"items":[{"number":17,"user":{"login":"Sample-User"}}]}`,
@@ -133,10 +135,12 @@ func TestAuthorSearchRejectsIncompleteCounts(t *testing.T) {
 				api.ClientOptions{
 					Host:      "github.com",
 					AuthToken: "test",
-					Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-						require.Equal(t, "1", req.URL.Query().Get("page"))
-						return jsonResponse(req, 200, string(body)), nil
-					}),
+					Transport: githubtest.RoundTripFunc(
+						func(req *http.Request) (*http.Response, error) {
+							require.Equal(t, "1", req.URL.Query().Get("page"))
+							return githubtest.JSONResponse(req, 200, string(body)), nil
+						},
+					),
 				},
 			)
 			require.NoError(t, err)
@@ -144,7 +148,7 @@ func TestAuthorSearchRejectsIncompleteCounts(t *testing.T) {
 				rest,
 				"is:pr",
 				"sample-user",
-				valueCreated,
+				constant.ValueCreated,
 				valueDesc,
 				0,
 				searchWindow{time.Unix(1, 0), time.Unix(1, 0)},
@@ -160,7 +164,7 @@ func TestAuthorSearchPrefetchKeepsOrderAndCancels(t *testing.T) {
 	fourthDone := make(chan struct{})
 	rest, err := api.NewRESTClient(api.ClientOptions{
 		Host: "github.com", AuthToken: "test",
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			switch req.URL.Query().Get("page") {
 			case "1":
 				body, marshalErr := json.Marshal(
@@ -169,7 +173,7 @@ func TestAuthorSearchPrefetchKeepsOrderAndCancels(t *testing.T) {
 				if marshalErr != nil {
 					return nil, marshalErr
 				}
-				return jsonResponse(req, 200, string(body)), nil
+				return githubtest.JSONResponse(req, 200, string(body)), nil
 			case "2":
 				for _, ready := range []chan struct{}{thirdReady, fourthStarted} {
 					select {
@@ -178,14 +182,14 @@ func TestAuthorSearchPrefetchKeepsOrderAndCancels(t *testing.T) {
 						return nil, errors.New("timed out waiting for concurrent page")
 					}
 				}
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					200,
 					`{"total_count":400,"items":[{"number":12,"user":{"login":"sample-user"}}]}`,
 				), nil
 			case "3":
 				close(thirdReady)
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					200,
 					`{"total_count":400,"items":[{"number":13,"user":{"login":"sample-user"}}]}`,
@@ -205,7 +209,7 @@ func TestAuthorSearchPrefetchKeepsOrderAndCancels(t *testing.T) {
 		rest,
 		"is:pr",
 		"sample-user",
-		valueCreated,
+		constant.ValueCreated,
 		valueDesc,
 		1,
 		searchWindow{time.Unix(1, 0), time.Now()},
@@ -237,39 +241,41 @@ func TestAuthorSearchSplitsBusyWindows(t *testing.T) {
 				api.ClientOptions{
 					Host:      "github.com",
 					AuthToken: "test",
-					Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-						q := req.URL.Query().Get("q")
-						seen = append(seen, q)
-						var resp searchResponse
-						switch q {
-						case query, prefix + "04Z..2025-04-11T00:00:07Z":
-							resp.TotalCount = 1200
-							// A match from the parent page must not be counted twice.
-							resp.Items = []searchItem{
-								{Number: 4, User: searchUser{Login: "sample-user"}},
+					Transport: githubtest.RoundTripFunc(
+						func(req *http.Request) (*http.Response, error) {
+							q := req.URL.Query().Get("q")
+							seen = append(seen, q)
+							var resp searchResponse
+							switch q {
+							case query, prefix + "04Z..2025-04-11T00:00:07Z":
+								resp.TotalCount = 1200
+								// A match from the parent page must not be counted twice.
+								resp.Items = []searchItem{
+									{Number: 4, User: searchUser{Login: "sample-user"}},
+								}
+							case prefix + "06Z..2025-04-11T00:00:07Z":
+								resp.Items = []searchItem{
+									{Number: 4, User: searchUser{Login: "sample-user"}},
+								}
+							case prefix + "04Z..2025-04-11T00:00:05Z":
+								resp.Items = []searchItem{
+									{Number: 3, User: searchUser{Login: "sample-user"}},
+								}
+							case prefix + "00Z..2025-04-11T00:00:03Z":
+								resp.Items = []searchItem{
+									{Number: 2, User: searchUser{Login: "sample-user"}},
+									{Number: 1, User: searchUser{Login: "sample-user"}},
+								}
+							default:
+								return nil, errors.New("unexpected window: " + q)
 							}
-						case prefix + "06Z..2025-04-11T00:00:07Z":
-							resp.Items = []searchItem{
-								{Number: 4, User: searchUser{Login: "sample-user"}},
+							body, marshalErr := json.Marshal(resp)
+							if marshalErr != nil {
+								return nil, marshalErr
 							}
-						case prefix + "04Z..2025-04-11T00:00:05Z":
-							resp.Items = []searchItem{
-								{Number: 3, User: searchUser{Login: "sample-user"}},
-							}
-						case prefix + "00Z..2025-04-11T00:00:03Z":
-							resp.Items = []searchItem{
-								{Number: 2, User: searchUser{Login: "sample-user"}},
-								{Number: 1, User: searchUser{Login: "sample-user"}},
-							}
-						default:
-							return nil, errors.New("unexpected window: " + q)
-						}
-						body, marshalErr := json.Marshal(resp)
-						if marshalErr != nil {
-							return nil, marshalErr
-						}
-						return jsonResponse(req, http.StatusOK, string(body)), nil
-					}),
+							return githubtest.JSONResponse(req, http.StatusOK, string(body)), nil
+						},
+					),
 				},
 			)
 			require.NoError(t, err)
@@ -278,7 +284,7 @@ func TestAuthorSearchSplitsBusyWindows(t *testing.T) {
 				rest,
 				query,
 				"sample-user",
-				valueUpdated,
+				constant.ValueUpdated,
 				valueDesc,
 				tc.limit,
 				searchWindow{start, start.Add(7 * time.Second)},
@@ -301,10 +307,10 @@ func TestAuthorSearchSplitsBusyWindows(t *testing.T) {
 func TestAuthorWindowBounds(t *testing.T) {
 	now := time.Date(2025, 6, 20, 12, 30, 0, 0, time.UTC)
 	day := time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)
-	created, ok := authorSearchWindow("2025-05-01", valueCreated, now)
+	created, ok := authorSearchWindow("2025-05-01", constant.ValueCreated, now)
 	require.True(t, ok)
 	require.Equal(t, searchWindow{day, day.Add(24*time.Hour - time.Second)}, created)
-	updated, ok := authorSearchWindow("2025-05-01", valueUpdated, now)
+	updated, ok := authorSearchWindow("2025-05-01", constant.ValueUpdated, now)
 	require.True(t, ok)
 	require.Equal(t, searchWindow{day, now}, updated)
 }
@@ -315,11 +321,11 @@ func TestAuthorSearchRetriesThrottledPage(t *testing.T) {
 		api.ClientOptions{
 			Host:      "github.com",
 			AuthToken: "test",
-			Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 				calls++
 				require.Equal(t, "1", req.URL.Query().Get("page"))
 				if calls == 1 {
-					resp := jsonResponse(
+					resp := githubtest.JSONResponse(
 						req,
 						http.StatusTooManyRequests,
 						`{"message":"rate limit"}`,
@@ -327,7 +333,7 @@ func TestAuthorSearchRetriesThrottledPage(t *testing.T) {
 					resp.Header.Set("Retry-After", "0")
 					return resp, nil
 				}
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"total_count":1,"items":[{"user":{"login":"sample-user"}}]}`,
@@ -336,7 +342,14 @@ func TestAuthorSearchRetriesThrottledPage(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	rows, split, err := scanAuthorWindow(rest, "is:pr", "sample-user", valueCreated, valueDesc, 1)
+	rows, split, err := scanAuthorWindow(
+		rest,
+		"is:pr",
+		"sample-user",
+		constant.ValueCreated,
+		valueDesc,
+		1,
+	)
 	require.NoError(t, err)
 	require.False(t, split)
 	require.Len(t, rows, 1)

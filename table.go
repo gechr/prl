@@ -10,6 +10,7 @@ import (
 	"bloomfx.dev/bloom/flex"
 	"github.com/gechr/clog"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/x/ansi"
 	xterminal "github.com/gechr/x/terminal"
 )
@@ -192,16 +193,16 @@ func (p *prl) allColumnDefs(layout tableLayout) map[string]Column {
 				return table.TextCell(row.State)
 			},
 		},
-		valueCreated: {
-			Name:   valueCreated,
+		constant.ValueCreated: {
+			Name:   constant.ValueCreated,
 			Header: "CREATED",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
 				text := p.renderTimeAgo(row.CreatedAt, layout.compact, ctx.Ansi.Terminal())
 				return table.TimeCell(text, row.CreatedAt)
 			},
 		},
-		valueUpdated: {
-			Name:   valueUpdated,
+		constant.ValueUpdated: {
+			Name:   constant.ValueUpdated,
 			Header: "UPDATED",
 			Render: func(row PRRowModel, ctx *table.RenderContext) table.Cell {
 				text := p.renderTimeAgo(row.UpdatedAt, layout.compact, ctx.Ansi.Terminal())
@@ -227,20 +228,41 @@ func (p *prl) renderTimeAgo(stamp time.Time, compact, tty bool) string {
 
 // defaultColumns returns the default column names for standard mode.
 func defaultColumns() []string {
-	return []string{colIndex, colTitle, colRef, valueCreated, valueUpdated}
+	return []string{colIndex, colTitle, colRef, constant.ValueCreated, constant.ValueUpdated}
 }
 
 // defaultColumnsWithAuthor returns columns with the author column added.
 func defaultColumnsWithAuthor() []string {
-	return []string{colIndex, colTitle, colRef, valueCreated, valueUpdated, colAuthor}
+	return []string{
+		colIndex,
+		colTitle,
+		colRef,
+		constant.ValueCreated,
+		constant.ValueUpdated,
+		colAuthor,
+	}
 }
 
 // columnNames lists every name --columns and default.columns accept. It mirrors
 // the keys of allColumnDefs, which TestColumnNamesMatchDefs enforces.
 var columnNames = []string{
-	colIndex, colIdx, colI,
-	colOwner, colRef, valueRepo, colNumber, colTitle, colLabels, colAuthor,
-	colState, colStatus, colReason, colReview, valueCreated, valueUpdated, valueURL,
+	colIndex,
+	colIdx,
+	colI,
+	colOwner,
+	colRef,
+	valueRepo,
+	colNumber,
+	colTitle,
+	colLabels,
+	colAuthor,
+	colState,
+	colStatus,
+	colReason,
+	colReview,
+	constant.ValueCreated,
+	constant.ValueUpdated,
+	valueURL,
 }
 
 // knownColumn reports whether name is a recognised column.
@@ -294,17 +316,17 @@ var columnWidthEstimate = map[string]int{
 	colRef: 20, valueRepo: 15, colOwner: 25,
 	colNumber: 5, colAuthor: 12, colState: 6, colLabels: 15,
 	colStatus: 8, colReason: 12, colReview: 17, valueURL: 50,
-	valueCreated: 14, valueUpdated: 14,
+	constant.ValueCreated: 14, constant.ValueUpdated: 14,
 	colTitle: 30,
 }
 
 //nolint:mnd // width estimates are inherently magic numbers
 var columnWidthEstimateCompact = map[string]int{
-	valueCreated: 7, valueUpdated: 7,
+	constant.ValueCreated: 7, constant.ValueUpdated: 7,
 }
 
 // Optional columns in the order they disappear as the terminal narrows.
-var collapsibleColumns = []string{valueCreated, valueUpdated, colTitle}
+var collapsibleColumns = []string{constant.ValueCreated, constant.ValueUpdated, colTitle}
 
 func compactTimeAtWidth(width int) bool {
 	return width > 0 && width < compactTimeThreshold
@@ -344,7 +366,7 @@ func estimatedColumnWidth(name string, compact bool) int {
 // hasTimeColumns returns true if any time column (created, updated) is present.
 func hasTimeColumns(columns []string) bool {
 	for _, col := range columns {
-		if col == valueCreated || col == valueUpdated {
+		if col == constant.ValueCreated || col == constant.ValueUpdated {
 			return true
 		}
 	}

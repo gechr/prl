@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 )
 
@@ -45,7 +46,7 @@ func (f threadFolds) withFold(id string, collapsed bool) threadFolds {
 	return f
 }
 
-func (m tuiModel) threadFoldPath(key prKey) string {
+func (m tuiModel) threadFoldPath(key github.PRKey) string {
 	return filepath.Join(m.threadFoldDir, hashString(strings.ToLower(string(key)))+".json")
 }
 
@@ -65,7 +66,7 @@ func readThreadFolds(path string) (threadFolds, error) {
 	return folds, nil
 }
 
-func (m tuiModel) loadThreadFolds(key prKey) threadFolds {
+func (m tuiModel) loadThreadFolds(key github.PRKey) threadFolds {
 	if m.threadFoldDir != "" {
 		folds, err := readThreadFolds(m.threadFoldPath(key))
 		if err == nil {
@@ -77,7 +78,7 @@ func (m tuiModel) loadThreadFolds(key prKey) threadFolds {
 }
 
 // Merge the individual action under the lock so concurrent sessions keep each other's choices.
-func (m tuiModel) saveThreadFold(key prKey, id string, collapsed bool) error {
+func (m tuiModel) saveThreadFold(key github.PRKey, id string, collapsed bool) error {
 	if m.threadFoldDir == "" {
 		return nil
 	}

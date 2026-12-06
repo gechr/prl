@@ -1,9 +1,8 @@
-package main
+package github //nolint:testpackage // exercises unexported internals
 
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	ghconfig "github.com/cli/go-gh/v2/pkg/config"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -51,7 +51,7 @@ func blockedOrgHTTPError() *api.HTTPError {
 // works around: HandleHTTPError keeps the item's message on Errors but replaces
 // it with a generic summary in Message, the only field HTTPError.Error prints.
 func TestGoGHDropsErrorItemMessages(t *testing.T) {
-	resp := jsonResponse(
+	resp := githubtest.JSONResponse(
 		&http.Request{
 			Method: http.MethodGet,
 			URL:    &url.URL{Scheme: "https", Host: "api.github.com", Path: "/search/issues"},
@@ -73,7 +73,7 @@ func TestGoGHDropsErrorItemMessages(t *testing.T) {
 		t,
 		"HTTP 422: Validation Failed ("+searchIssuesURL+")\nSearch.q is invalid\n"+
 			blockedOrgDetail,
-		withGitHubErrorDetail(httpErr).Error(),
+		WithErrorDetail(httpErr).Error(),
 	)
 }
 
@@ -122,7 +122,7 @@ func TestGitHubErrorDetailIgnoresNonHTTPErrors(t *testing.T) {
 
 func TestWithGitHubErrorDetailAppendsDetailAndPreservesChain(t *testing.T) {
 	httpErr := blockedOrgHTTPError()
-	wrapped := withGitHubErrorDetail(fmt.Errorf("search failed: %w", httpErr))
+	wrapped := WithErrorDetail(fmt.Errorf("search failed: %w", httpErr))
 
 	require.Equal(
 		t,
@@ -139,8 +139,8 @@ func TestWithGitHubErrorDetailAppendsDetailAndPreservesChain(t *testing.T) {
 func TestWithGitHubErrorDetailReturnsErrorUnchangedWithoutDetail(t *testing.T) {
 	err := errors.New("boom")
 
-	require.Same(t, err, withGitHubErrorDetail(err))
-	require.NoError(t, withGitHubErrorDetail(nil))
+	require.Same(t, err, WithErrorDetail(err))
+	require.NoError(t, WithErrorDetail(nil))
 }
 
 func TestCredentialStoreRemainsLiveAfterStartup(t *testing.T) {
@@ -148,7 +148,7 @@ func TestCredentialStoreRemainsLiveAfterStartup(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	cfg := ghconfig.ReadFromString("")
-	path := []string{"hosts", githubHost, "oauth_token"}
+	path := []string{"hosts", Host, "oauth_token"}
 	cfg.Set(path, t.Name())
 	read, store := ghconfig.Read, storedGitHubCredential
 	t.Cleanup(func() { ghconfig.Read, storedGitHubCredential = read, store })
@@ -159,148 +159,17 @@ func TestCredentialStoreRemainsLiveAfterStartup(t *testing.T) {
 		return cfg, nil
 	}
 
-	require.NoError(t, ensureGHAuth())
+	require.NoError(t, EnsureAuth())
 	promoted := os.Getenv("GH_TOKEN") != ""
 	require.False(t, promoted)
 	next := t.Name() + "-renewed"
 	cfg.Set(path, next)
 	for range 5 {
-		cached := githubToken() == t.Name()
+		cached := Token() == t.Name()
 		require.True(t, cached)
 	}
 	require.Equal(t, 1, lookups)
-	renewed := storedGitHubCredential.resolve(true) == next && githubToken() == next
+	renewed := storedGitHubCredential.resolve(true) == next && Token() == next
 	require.True(t, renewed)
 	require.Equal(t, 2, lookups)
-}
-
-func TestGitHubRequestsRenewAuthenticationOnce(t *testing.T) {
-	for _, operation := range []string{"subscribe", "stream", "graphql", "diff", "unchanged", "forbidden"} {
-		t.Run(operation, func(t *testing.T) {
-			t.Setenv("GH_HOST", "github.com")
-			t.Setenv("GH_CONFIG_DIR", t.TempDir())
-			t.Setenv("GH_TOKEN", t.Name())
-			t.Setenv("GITHUB_TOKEN", "")
-			t.Setenv(envKeyGitHubToken, "")
-			t.Setenv("GH_DEBUG", "")
-			next := t.Name() + "-renewed"
-			var attempts int
-			var firstBody []byte
-			original := http.DefaultTransport
-			t.Cleanup(func() { http.DefaultTransport = original })
-			http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
-				attempts++
-				if operation == "diff" {
-					require.Equal(t, mediaTypeGitHubDiff, req.Header.Get("Accept"))
-				}
-				if req.Body != nil {
-					body, err := io.ReadAll(req.Body)
-					require.NoError(t, err)
-					require.NoError(t, req.Body.Close())
-					if attempts == 1 {
-						firstBody = body
-					} else {
-						require.Equal(t, firstBody, body)
-					}
-				}
-				if attempts == 1 || operation == "unchanged" {
-					authenticated := req.Header.Get("Authorization") == "token "+t.Name()
-					require.True(t, authenticated)
-					if operation == "forbidden" {
-						return jsonResponse(req, http.StatusForbidden, "{}"), nil
-					}
-					if operation != "unchanged" {
-						t.Setenv("GH_TOKEN", next)
-					}
-					return jsonResponse(req, http.StatusUnauthorized, "{}"), nil
-				}
-				authenticated := req.Header.Get("Authorization") == "token "+next
-				require.True(t, authenticated)
-				if operation == "stream" {
-					resp := jsonResponse(req, http.StatusOK, "")
-					resp.Header.Set("Content-Type", "text/event-stream")
-					return resp, nil
-				}
-				return jsonResponse(req, http.StatusOK, `{"id":"sub","data":{}}`), nil
-			})
-
-			clients, err := newGitHubClients(false)
-			require.NoError(t, err)
-			streams, err := clients.events()
-			require.NoError(t, err)
-			switch operation {
-			case "diff":
-				actions := NewActionRunner(clients.rest, nil)
-				_, _, err = actions.fetchDiff("owner", "repo", 1, false)
-			case "graphql":
-				gql, gqlErr := clients.graphQL()
-				require.NoError(t, gqlErr)
-				err = gql.Do("query { viewer { login } }", nil, &struct{}{})
-			case "stream":
-				body, openErr := streams.OpenStream(t.Context(), "sub")
-				require.NoError(t, openErr)
-				require.NoError(t, body.Close())
-			default:
-				_, _, err = streams.CreateSubscription(
-					t.Context(),
-					approvalTestPR(1).URL,
-					pullRequestEvents,
-				)
-			}
-			switch operation {
-			case "forbidden":
-				require.Error(t, err)
-				require.Equal(t, 1, attempts)
-			case "unchanged":
-				require.Error(t, err)
-				require.Equal(t, 2, attempts)
-			default:
-				require.NoError(t, err)
-				require.Equal(t, 2, attempts)
-				if operation != "stream" && operation != "diff" {
-					require.NotEmpty(t, firstBody)
-				}
-			}
-		})
-	}
-}
-
-func TestCommandSharesClientsWithActions(t *testing.T) {
-	t.Setenv("GH_HOST", "github.com")
-	t.Setenv("GH_CONFIG_DIR", t.TempDir())
-	t.Setenv("GH_TOKEN", "test")
-	clients, err := newGitHubClients(false)
-	require.NoError(t, err)
-	gql, err := clients.graphQL()
-	require.NoError(t, err)
-	actions, err := clients.actionRunner(&CLI{Approve: true})
-	require.NoError(t, err)
-	require.Same(t, clients.rest, actions.rest)
-	require.Same(t, gql, actions.gql)
-	first, err := clients.events()
-	require.NoError(t, err)
-	second, err := clients.events()
-	require.NoError(t, err)
-	require.Same(t, first, second)
-}
-
-func TestActionRunnerGraphQLOnlyWhenNeeded(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		cli     CLI
-		wantGQL bool
-	}{
-		{name: "close", cli: CLI{Close: true}},
-		// Deleting a branch first checks for other PRs that use it over GraphQL.
-		{name: "close and delete branch", cli: CLI{Close: true, DeleteBranch: true}, wantGQL: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			clients := &githubClients{graphQL: func() (*api.GraphQLClient, error) {
-				return api.NewGraphQLClient(testClientOptions(nil))
-			}}
-			actions, err := clients.actionRunner(&tc.cli)
-			require.NoError(t, err)
-			require.Equal(t, tc.wantGQL, actions.gql != nil)
-		})
-	}
 }

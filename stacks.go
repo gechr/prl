@@ -7,17 +7,12 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/primer/table"
+	"github.com/gechr/prl/internal/github"
 )
-
-// PRStack is GitHub's native stack identity; position increases towards the top.
-type PRStack struct {
-	ID          string `json:"id"`
-	BaseRefName string `json:"baseRefName"`
-}
 
 // hydrateStackMetadata supplies the cheap branch/stack fields REST search lacks.
 // GraphQL search already returns these, so the normal list path needs no extra call.
-func hydrateStackMetadata(gql *api.GraphQLClient, prs []PullRequest) error {
+func hydrateStackMetadata(gql *api.GraphQLClient, prs []github.PullRequest) error {
 	var missing []int
 	for i, pr := range prs {
 		if pr.HeadRefName == "" && pr.NodeID != "" {
@@ -67,17 +62,17 @@ func hydrateStackMetadata(gql *api.GraphQLClient, prs []PullRequest) error {
 func groupStackRows(rows []TableRow, columns []Column, sortColumn string, asc bool) []TableRow {
 	groups := stackGroups(rows)
 	representatives := make([]TableRow, len(groups))
-	byKey := make(map[prKey][]TableRow, len(groups))
+	byKey := make(map[github.PRKey][]TableRow, len(groups))
 	for i, group := range groups {
 		representatives[i] = group[0]
-		byKey[makePRKey(group[0].Item.PR)] = group
+		byKey[github.MakePRKey(group[0].Item.PR)] = group
 	}
 	if sortColumn != "" {
 		representatives = table.SortRows(representatives, columns, sortColumn, asc)
 	}
 	result := make([]TableRow, 0, len(rows))
 	for _, representative := range representatives {
-		group := byKey[makePRKey(representative.Item.PR)]
+		group := byKey[github.MakePRKey(representative.Item.PR)]
 		if len(group) > 1 {
 			key := stackGroupKey(group)
 			base := group[len(group)-1].Item.PR.BaseRefName
@@ -211,10 +206,12 @@ func stackLabel(rows []TableRow) string {
 	return label
 }
 
-func stackGroupKey(rows []TableRow) prKey {
+func stackGroupKey(rows []TableRow) github.PRKey {
 	pr := rows[0].Item.PR
 	if pr.Stack != nil && pr.Stack.ID != "" {
-		return prKey(pr.Repository.NameWithOwner + ":stack:" + pr.Stack.ID)
+		return github.PRKey(pr.Repository.NameWithOwner + ":stack:" + pr.Stack.ID)
 	}
-	return prKey(pr.Repository.NameWithOwner + ":branch:" + rows[len(rows)-1].Item.PR.HeadRefName)
+	return github.PRKey(
+		pr.Repository.NameWithOwner + ":branch:" + rows[len(rows)-1].Item.PR.HeadRefName,
+	)
 }

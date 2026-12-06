@@ -11,6 +11,8 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,7 +37,7 @@ func TestApprovalPinsLiveHead(t *testing.T) {
 			actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 				if req.Method == http.MethodGet {
 					assert.Equal(t, "/repos/owner/repo/pulls/1", req.URL.Path)
-					return jsonResponse(
+					return githubtest.JSONResponse(
 						req,
 						tc.status,
 						fmt.Sprintf(`{"head":{"sha":%q}}`, tc.current),
@@ -49,7 +51,7 @@ func TestApprovalPinsLiveHead(t *testing.T) {
 				}
 				assert.Equal(t, "APPROVE", body["event"])
 				sent = append(sent, body["commit_id"])
-				return jsonResponse(req, http.StatusCreated, "{}"), nil
+				return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 			})
 			_, err := actions.approvePR(pr)
 			if tc.wantPost {
@@ -81,7 +83,7 @@ func TestBatchApprovalPinsEachParticipatingPR(t *testing.T) {
 					return nil, fmt.Errorf("unexpected PR path %s", req.URL.Path)
 				}
 				if req.Method == http.MethodGet {
-					return jsonResponse(
+					return githubtest.JSONResponse(
 						req,
 						http.StatusOK,
 						fmt.Sprintf(`{"head":{"sha":%q}}`, head),
@@ -97,12 +99,12 @@ func TestBatchApprovalPinsEachParticipatingPR(t *testing.T) {
 				mu.Lock()
 				sent = append(sent, path+"@"+body["commit_id"])
 				mu.Unlock()
-				return jsonResponse(req, http.StatusCreated, "{}"), nil
+				return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 			})
 			if mode == "cli" {
 				require.NoError(
 					t,
-					actions.Execute(&CLI{Approve: true}, []PullRequest{first, second}),
+					actions.Execute(&CLI{Approve: true}, []github.PullRequest{first, second}),
 				)
 			} else {
 				result, ok := approveTargetsCmd(actions, []targetPR{{pr: first}, {pr: second}}, nil)().(batchActionMsg)
@@ -141,7 +143,7 @@ func TestApproveMergeKeepsSelectedRevision(t *testing.T) {
 						if len(approvals) > 0 {
 							current = tc.after
 						}
-						return jsonResponse(
+						return githubtest.JSONResponse(
 							req,
 							http.StatusOK,
 							fmt.Sprintf(`{"head":{"sha":%q}}`, current),
@@ -153,17 +155,20 @@ func TestApproveMergeKeepsSelectedRevision(t *testing.T) {
 						}
 						if req.Method == http.MethodPost {
 							approvals = append(approvals, body["commit_id"])
-							return jsonResponse(req, tc.approveStatus, "{}"), nil
+							return githubtest.JSONResponse(req, tc.approveStatus, "{}"), nil
 						}
 						merges = append(merges, body["sha"])
-						return jsonResponse(req, http.StatusOK, "{}"), nil
+						return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
 					default:
 						return nil, fmt.Errorf("unexpected method %s", req.Method)
 					}
 				})
 				var err error
 				if mode == "cli" {
-					err = actions.Execute(&CLI{Approve: true, Merge: new(true)}, []PullRequest{pr})
+					err = actions.Execute(
+						&CLI{Approve: true, Merge: new(true)},
+						[]github.PullRequest{pr},
+					)
 				} else {
 					_, _, err = approveAndMerge(actions, pr, nil)
 				}
@@ -197,73 +202,82 @@ func TestApproveForceMergePinsRevisionAcrossChecks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				pr := approvalTestPR(1)
-				pr.viewerApproved = tc.viewerApproved
+				pr.ViewerApproved = tc.viewerApproved
 				var approvals, merges, reads []string
 				checks := 0
-				transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-					if req.Method == http.MethodGet {
-						head := "one"
-						if (tc.changeDuringCI && checks > 0) ||
-							(tc.changeOnRetry && len(merges) > 0) {
-							head = "two"
-						}
-						reads = append(reads, head)
-						return jsonResponse(
-							req,
-							http.StatusOK,
-							fmt.Sprintf(`{"head":{"sha":%q}}`, head),
-						), nil
-					}
-					if strings.HasSuffix(req.URL.Path, "/reviews") {
-						var body map[string]string
-						if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-							return nil, err
-						}
-						approvals = append(approvals, body["commit_id"])
-						return jsonResponse(req, http.StatusCreated, "{}"), nil
-					}
-					var request graphQLRequest
-					if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
-						return nil, err
-					}
-					switch {
-					case strings.Contains(request.Query, "viewerReviewNodes"):
-						return jsonResponse(req, http.StatusOK, `{"data":{"nodes":[]}}`), nil
-					case strings.Contains(request.Query, "query CheckStates"):
-						checks++
-						return jsonResponse(
-							req,
-							http.StatusOK,
-							`{"data":{"nodes":[{"id":"PR_node","state":"OPEN","mergeStateStatus":"CLEAN","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}]}}`,
-						), nil
-					case strings.Contains(request.Query, "mutation ForceMerge"):
-						input, ok := request.Variables["input"].(map[string]any)
-						if !ok {
-							return nil, fmt.Errorf("force-merge has no input object")
-						}
-						head, _ := input["expectedHeadOid"].(string)
-						merges = append(merges, head)
-						if tc.changeOnRetry && len(merges) == 1 {
-							return jsonResponse(
+				transport := githubtest.RoundTripFunc(
+					func(req *http.Request) (*http.Response, error) {
+						if req.Method == http.MethodGet {
+							head := "one"
+							if (tc.changeDuringCI && checks > 0) ||
+								(tc.changeOnRetry && len(merges) > 0) {
+								head = "two"
+							}
+							reads = append(reads, head)
+							return githubtest.JSONResponse(
 								req,
 								http.StatusOK,
-								`{"errors":[{"message":"merge temporarily unavailable"}]}`,
+								fmt.Sprintf(`{"head":{"sha":%q}}`, head),
 							), nil
 						}
-						return jsonResponse(
-							req,
-							http.StatusOK,
-							`{"data":{"mergePullRequest":{}}}`,
-						), nil
-					default:
-						return nil, fmt.Errorf("unexpected GraphQL operation")
-					}
-				})
+						if strings.HasSuffix(req.URL.Path, "/reviews") {
+							var body map[string]string
+							if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+								return nil, err
+							}
+							approvals = append(approvals, body["commit_id"])
+							return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
+						}
+						var request graphQLRequest
+						if err := json.NewDecoder(req.Body).Decode(&request); err != nil {
+							return nil, err
+						}
+						switch {
+						case strings.Contains(request.Query, "viewerReviewNodes"):
+							return githubtest.JSONResponse(
+								req,
+								http.StatusOK,
+								`{"data":{"nodes":[]}}`,
+							), nil
+						case strings.Contains(request.Query, "query CheckStates"):
+							checks++
+							return githubtest.JSONResponse(
+								req,
+								http.StatusOK,
+								`{"data":{"nodes":[{"id":"PR_node","state":"OPEN","mergeStateStatus":"CLEAN","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}}]}}`,
+							), nil
+						case strings.Contains(request.Query, "mutation ForceMerge"):
+							input, ok := request.Variables["input"].(map[string]any)
+							if !ok {
+								return nil, fmt.Errorf("force-merge has no input object")
+							}
+							head, _ := input["expectedHeadOid"].(string)
+							merges = append(merges, head)
+							if tc.changeOnRetry && len(merges) == 1 {
+								return githubtest.JSONResponse(
+									req,
+									http.StatusOK,
+									`{"errors":[{"message":"merge temporarily unavailable"}]}`,
+								), nil
+							}
+							return githubtest.JSONResponse(
+								req,
+								http.StatusOK,
+								`{"data":{"mergePullRequest":{}}}`,
+							), nil
+						default:
+							return nil, fmt.Errorf("unexpected GraphQL operation")
+						}
+					},
+				)
 				actions := testActionRunner(t, transport)
 				var err error
-				actions.gql, err = api.NewGraphQLClient(testClientOptions(transport))
+				actions.gql, err = api.NewGraphQLClient(githubtest.ClientOptions(transport))
 				require.NoError(t, err)
-				err = actions.Execute(&CLI{Approve: true, ForceMerge: true}, []PullRequest{pr})
+				err = actions.Execute(
+					&CLI{Approve: true, ForceMerge: true},
+					[]github.PullRequest{pr},
+				)
 				require.Equal(t, tc.wantApprovals, approvals)
 				require.Equal(t, tc.wantMerges, merges)
 				switch {

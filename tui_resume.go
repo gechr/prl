@@ -12,6 +12,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	"github.com/gofrs/flock"
@@ -46,11 +48,11 @@ type sessionPosition struct {
 	Login          string                 `json:"login"`
 	LastRefresh    time.Time              `json:"lastRefresh"`
 	View           tuiView                `json:"view"`
-	Cursor         prKey                  `json:"cursor"`
-	Active         prKey                  `json:"active"`
+	Cursor         github.PRKey           `json:"cursor"`
+	Active         github.PRKey           `json:"active"`
 	ListOffset     int                    `json:"listOffset"`
 	ViewOffset     int                    `json:"viewOffset"`
-	Selected       prKeys                 `json:"selected"`
+	Selected       github.PRKeys          `json:"selected"`
 	Filter         string                 `json:"filter"`
 	FilterFocused  bool                   `json:"filterFocused"`
 	FilterCursor   int                    `json:"filterCursor"`
@@ -65,8 +67,8 @@ type sessionPosition struct {
 	AutoRefresh    bool                   `json:"autoRefresh"`
 	Stacks         bool                   `json:"stacks"`
 	FoldedStacks   []string               `json:"foldedStacks"`
-	DiffQueue      []prKey                `json:"diffQueue"`
-	DiffHistory    []prKey                `json:"diffHistory"`
+	DiffQueue      []github.PRKey         `json:"diffQueue"`
+	DiffHistory    []github.PRKey         `json:"diffHistory"`
 	DiffQueueTotal int                    `json:"diffQueueTotal"`
 }
 
@@ -101,7 +103,7 @@ func sessionRoot() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, app.Name, "sessions", "v1", hashString(githubToken())), nil
+	return filepath.Join(dir, app.Name, "sessions", "v1", hashString(github.Token())), nil
 }
 
 func newTUISession(root string, args []string, previous string) *tuiSession {
@@ -287,7 +289,7 @@ func (m tuiModel) sessionTimeCutoff() *time.Time {
 	var boundary time.Time
 	for _, pr := range m.confirmed.prs {
 		stamp := pr.UpdatedAt
-		if df.timeField == valueCreated {
+		if df.timeField == constant.ValueCreated {
 			stamp = pr.CreatedAt
 		}
 		if stamp.Before(df.cutoff) && !stamp.Before(boundary) {
@@ -299,7 +301,7 @@ func (m tuiModel) sessionTimeCutoff() *time.Time {
 
 func (s sessionPosition) applySettings(cli *CLI, cfg *Config) {
 	// Resume replays the original arguments. Named sessions ignore these CLI-only filters.
-	if refs, _ := parsePRRefs(cli.Query); len(refs) > 0 {
+	if refs, _ := github.ParseRefs(cli.Query); len(refs) > 0 {
 		clearNamedPRPostFilters(cli)
 	}
 	f := s.Filters

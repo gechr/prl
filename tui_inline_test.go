@@ -16,15 +16,22 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
-func inlineDiffModel(t *testing.T, width int, theme string, transport roundTripFunc) tuiModel {
+func inlineDiffModel(
+	t *testing.T,
+	width int,
+	theme string,
+	transport githubtest.RoundTripFunc,
+) tuiModel {
 	t.Helper()
 	m := nativeDiffModel(t, width, TUIDiffConfig{Theme: theme})
 	m.applyWindowSize(width, 24)
 	m.actions = testActionRunner(t, transport)
-	m.diffCache = map[prKey]diffFetchedMsg{
+	m.diffCache = map[github.PRKey]diffFetchedMsg{
 		m.diffKey: {
 			key:         m.diffKey,
 			diff:        m.diff,
@@ -44,7 +51,7 @@ func TestInlineGutterAndComposerGeometry(t *testing.T) {
 	for _, theme := range []string{themeDark, themeLight} {
 		t.Run(theme, func(t *testing.T) {
 			m := inlineDiffModel(t, width, theme, func(req *http.Request) (*http.Response, error) {
-				return jsonResponse(req, http.StatusNotFound, "{}"), nil
+				return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 			})
 			h := newTUIHarness(t, m)
 			for _, target := range []struct {
@@ -106,7 +113,7 @@ func TestInlineRangeDraftAndPost(t *testing.T) {
 	submitted := make(chan string, 1)
 	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodGet {
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"head":{"sha":"revision-one"},"base":{"ref":"main","sha":"base-one"}}`,
@@ -114,12 +121,16 @@ func TestInlineRangeDraftAndPost(t *testing.T) {
 		}
 		if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/comments") {
 			if posts.Add(1) == 1 {
-				return jsonResponse(req, http.StatusForbidden, `{"message":"Posting paused"}`), nil
+				return githubtest.JSONResponse(
+					req,
+					http.StatusForbidden,
+					`{"message":"Posting paused"}`,
+				), nil
 			}
-			submitted <- readBody(t, req.Body)
-			return jsonResponse(req, http.StatusCreated, "{}"), nil
+			submitted <- githubtest.ReadBody(t, req.Body)
+			return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 		}
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	h := newTUIHarness(t, m)
 	right := h.Locate(reel.Contains("new version"))
@@ -155,13 +166,13 @@ func TestInlineKeyboardAndReply(t *testing.T) {
 	m := inlineDiffModel(t, 170, themeLight, func(req *http.Request) (*http.Response, error) {
 		if req.Method == http.MethodPost &&
 			strings.HasSuffix(req.URL.Path, "/comments/93/replies") {
-			replied <- readBody(t, req.Body)
-			return jsonResponse(req, http.StatusCreated, "{}"), nil
+			replied <- githubtest.ReadBody(t, req.Body)
+			return githubtest.JSONResponse(req, http.StatusCreated, "{}"), nil
 		}
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	at := diff.Anchor{Path: "sample.txt", Line: 2}
-	m.threadCache = map[prKey]*threadCacheEntry{
+	m.threadCache = map[github.PRKey]*threadCacheEntry{
 		m.diffKey: {
 			snapshot: &threadSnapshot{
 				head: "revision-one",
@@ -206,11 +217,11 @@ func TestInlineKeyboardAndReply(t *testing.T) {
 func TestFoldInlineThreads(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	first := diff.Anchor{Path: "sample.txt", Line: 1}
 	second := diff.Anchor{Path: "sample.txt", Line: 2}
-	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
 		head: "revision-one",
 		threads: []diff.Thread{
 			{
@@ -283,22 +294,33 @@ func TestFoldStackedThreadsKeepsScroll(t *testing.T) {
 				120,
 				themeDark,
 				func(req *http.Request) (*http.Response, error) {
-					return jsonResponse(req, http.StatusNotFound, "{}"), nil
+					return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 				},
 			)
 			m.cfg.TUI.Diff.Layout = layout
 			at := diff.Anchor{Path: "sample.txt", Line: 5}
 			lines := diff.LineRange{Start: at, End: at}
-			m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
-				head: "revision-one",
-				threads: []diff.Thread{
-					{
-						ID: "earlier", Range: lines, CanReply: true, RootID: 2,
-						Comments: []diff.Comment{{Body: strings.Repeat("A paragraph.\n\n", 10)}},
+			m.threadCache = map[github.PRKey]*threadCacheEntry{
+				m.diffKey: {snapshot: &threadSnapshot{
+					head: "revision-one",
+					threads: []diff.Thread{
+						{
+							ID:       "earlier",
+							Range:    lines,
+							CanReply: true,
+							RootID:   2,
+							Comments: []diff.Comment{
+								{Body: strings.Repeat("A paragraph.\n\n", 10)},
+							},
+						},
+						{
+							ID:       "later",
+							Range:    lines,
+							Comments: []diff.Comment{{Body: "A follow-up."}},
+						},
 					},
-					{ID: "later", Range: lines, Comments: []diff.Comment{{Body: "A follow-up."}}},
-				},
-			}}}
+				}},
+			}
 			m.syncDiffView()
 			row, ok := m.diffView.projection.ThreadRow("later")
 			require.True(t, ok)
@@ -322,10 +344,10 @@ func TestFoldStackedThreadsKeepsScroll(t *testing.T) {
 
 func TestRefreshPreservesThreadFolds(t *testing.T) {
 	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	key := m.diffKey
-	m.threadCache = map[prKey]*threadCacheEntry{key: {}}
+	m.threadCache = map[github.PRKey]*threadCacheEntry{key: {}}
 	at := diff.Anchor{Path: "sample.txt", Line: 14}
 	msg := inlineThreadsMsg{
 		key: key, head: "revision-one", requestedHead: "revision-one",
@@ -354,7 +376,7 @@ func TestRefreshPreservesThreadFolds(t *testing.T) {
 
 func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 	m := inlineDiffModel(t, 120, themeDark, func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	hints := func(previous, next bool) {
 		t.Helper()
@@ -370,7 +392,7 @@ func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 			ID: id, Range: diff.LineRange{Start: at, End: at}, CanReply: true,
 		})
 	}
-	m.threadCache = map[prKey]*threadCacheEntry{
+	m.threadCache = map[github.PRKey]*threadCacheEntry{
 		m.diffKey: {snapshot: &threadSnapshot{head: "revision-one", threads: threads}},
 	}
 	m.syncDiffView()
@@ -462,7 +484,7 @@ func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 func TestInlinePostKeepsScrollPosition(t *testing.T) {
 	for _, width := range []int{80, 170} {
 		m := inlineDiffModel(t, width, themeDark, nil)
-		m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {}}
+		m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {}}
 		m.diffView.setOffset(18)
 		a := diff.Anchor{Path: "sample.txt", Line: 24}
 		lines := diff.LineRange{Start: a, End: a}
@@ -494,7 +516,7 @@ func TestInlinePostKeepsScrollPosition(t *testing.T) {
 func TestInlineRefusesChangedHead(t *testing.T) {
 	m := inlineDiffModel(t, 90, themeDark, func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, http.MethodGet, req.Method)
-		return jsonResponse(req, http.StatusOK, `{"head":{"sha":"revised-head"}}`), nil
+		return githubtest.JSONResponse(req, http.StatusOK, `{"head":{"sha":"revised-head"}}`), nil
 	})
 	a := diff.Anchor{Path: "sample.txt", Line: 1}
 	m.showInlineEditor(diff.LineRange{Start: a, End: a}, "")
@@ -516,7 +538,7 @@ func TestInlineDragClaimsSelectionAndShowsRail(t *testing.T) {
 	const width = 172
 	for _, old := range []bool{false, true} {
 		m := inlineDiffModel(t, width, themeDark, func(req *http.Request) (*http.Response, error) {
-			return jsonResponse(req, http.StatusNotFound, "{}"), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 		})
 		h := newTUIHarness(t, m)
 		word, railX := "new version", (width-2)/2
@@ -553,7 +575,7 @@ func TestInlineDragClaimsSelectionAndShowsRail(t *testing.T) {
 
 func TestInlineSwitchDraftFromAnotherComposer(t *testing.T) {
 	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	h := newTUIHarness(t, m)
 	n := h.Locate(reel.Contains("new version"))
@@ -574,7 +596,7 @@ func TestInlineSwitchDraftFromAnotherComposer(t *testing.T) {
 
 func TestInlineComposerResumesAfterDialog(t *testing.T) {
 	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	a := diff.Anchor{Path: "sample.txt", Line: 1}
 	m.showInlineEditor(diff.LineRange{Start: a, End: a}, "")
@@ -589,14 +611,14 @@ func TestInlineUnifiedMixedRange(t *testing.T) {
 	posted := make(chan string, 1)
 	m := inlineDiffModel(t, 94, themeLight, func(r *http.Request) (*http.Response, error) {
 		if r.Method == http.MethodGet {
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				r,
 				http.StatusOK,
 				`{"head":{"sha":"revision-one"},"base":{"ref":"main","sha":"base-one"}}`,
 			), nil
 		}
-		posted <- readBody(t, r.Body)
-		return jsonResponse(r, http.StatusCreated, "{}"), nil
+		posted <- githubtest.ReadBody(t, r.Body)
+		return githubtest.JSONResponse(r, http.StatusCreated, "{}"), nil
 	})
 	h := newTUIHarness(t, m)
 	first, last := h.Locate(reel.Contains("old version")), h.Locate(reel.Contains("new version"))
@@ -616,10 +638,10 @@ func TestInlineUnifiedMixedRange(t *testing.T) {
 
 func TestInlineConversationMarkdownReflows(t *testing.T) {
 	m := inlineDiffModel(t, 170, themeDark, func(r *http.Request) (*http.Response, error) {
-		return jsonResponse(r, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(r, http.StatusNotFound, "{}"), nil
 	})
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
-	m.threadCache = map[prKey]*threadCacheEntry{
+	m.threadCache = map[github.PRKey]*threadCacheEntry{
 		m.diffKey: {snapshot: &threadSnapshot{head: "revision-one", threads: []diff.Thread{
 			{
 				ID:    "thread-weather",
@@ -686,7 +708,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 				tc.width,
 				tc.theme,
 				func(req *http.Request) (*http.Response, error) {
-					return jsonResponse(req, http.StatusNotFound, "{}"), nil
+					return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 				},
 			)
 			m.resolver = resolver
@@ -697,7 +719,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 			const secondURL = "https://example.org/reviews/2"
 			firstAt := time.Now().Add(-37 * time.Minute)
 			secondAt := time.Now().Add(-9 * time.Hour)
-			m.threadCache = map[prKey]*threadCacheEntry{
+			m.threadCache = map[github.PRKey]*threadCacheEntry{
 				m.diffKey: {snapshot: &threadSnapshot{head: "revision-one", threads: []diff.Thread{
 					{
 						ID:       "first",
@@ -916,11 +938,11 @@ func TestInlineThreadPresentation(t *testing.T) {
 
 func TestInlineReplyClosesThreadOnShortTerminal(t *testing.T) {
 	m := inlineDiffModel(t, 170, themeDark, func(r *http.Request) (*http.Response, error) {
-		return jsonResponse(r, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(r, http.StatusNotFound, "{}"), nil
 	})
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
 	lines := diff.LineRange{Start: at, End: at}
-	m.threadCache = map[prKey]*threadCacheEntry{
+	m.threadCache = map[github.PRKey]*threadCacheEntry{
 		m.diffKey: {snapshot: &threadSnapshot{head: "revision-one", threads: []diff.Thread{{
 			ID: "latest", Range: lines, RootID: 5, CanReply: true,
 			Comments: []diff.Comment{{Author: "reader", Body: "A small detail."}},
@@ -940,7 +962,7 @@ func TestOpenReplyAfterDeletingThreadRoot(t *testing.T) {
 	var postedTo string
 	m := inlineDiffModel(t, 100, themeDark, func(r *http.Request) (*http.Response, error) {
 		postedTo = r.URL.Path
-		return jsonResponse(r, http.StatusCreated, "{}"), nil
+		return githubtest.JSONResponse(r, http.StatusCreated, "{}"), nil
 	})
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
 	thread := diff.Thread{
@@ -951,7 +973,7 @@ func TestOpenReplyAfterDeletingThreadRoot(t *testing.T) {
 	entry := &threadCacheEntry{
 		snapshot: &threadSnapshot{head: cached.headSHA, threads: []diff.Thread{thread}},
 	}
-	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: entry}
+	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: entry}
 	m.showInlineEditor(thread.Range, thread.ID)
 	m.inline.input.SetValue("Draft reply")
 	deleted := deleteCommentRequest{key: m.diffKey, thread: thread.ID, id: 71}
@@ -978,18 +1000,18 @@ func TestEditInlineComment(t *testing.T) {
 		m := inlineDiffModel(t, 110, themeDark, func(req *http.Request) (*http.Response, error) {
 			require.Equal(t, http.MethodPatch, req.Method)
 			require.Equal(t, "/repos/owner/repo/pulls/comments/202", req.URL.Path)
-			require.JSONEq(t, `{"body":"Second note revised"}`, readBody(t, req.Body))
+			require.JSONEq(t, `{"body":"Second note revised"}`, githubtest.ReadBody(t, req.Body))
 			if attempts.Add(1) == 1 {
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusForbidden,
 					`{"message":"permission changed"}`,
 				), nil
 			}
-			return jsonResponse(req, http.StatusOK, "{}"), nil
+			return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
 		})
 		at := diff.Anchor{Path: "sample.txt", Line: 1}
-		m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+		m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
 			head: "revision-one", threads: []diff.Thread{{
 				ID: "conversation", Range: diff.LineRange{Start: at, End: at}, RootID: 201,
 				Comments: []diff.Comment{
@@ -1061,12 +1083,16 @@ func TestDeleteInlineComment(t *testing.T) {
 		require.Equal(t, http.MethodDelete, req.Method)
 		require.Equal(t, "/repos/owner/repo/pulls/comments/102", req.URL.Path)
 		if attempts.Add(1) == 1 {
-			return jsonResponse(req, http.StatusForbidden, `{"message":"permission changed"}`), nil
+			return githubtest.JSONResponse(
+				req,
+				http.StatusForbidden,
+				`{"message":"permission changed"}`,
+			), nil
 		}
-		return jsonResponse(req, http.StatusNoContent, ""), nil
+		return githubtest.JSONResponse(req, http.StatusNoContent, ""), nil
 	})
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
-	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
 		head: "revision-one", threads: []diff.Thread{
 			{
 				ID:       "conversation",
@@ -1107,12 +1133,12 @@ func TestDeleteInlineComment(t *testing.T) {
 func TestResolveInlineThread(t *testing.T) {
 	var resolved atomic.Bool
 	var fail atomic.Bool
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		g := decodeGraphQLBody(t, readBody(t, req.Body))
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		g := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 		if strings.Contains(g.Query, "mutation SetThreadResolution") {
 			require.Equal(t, "thread-one", g.Variables["id"])
 			if fail.Load() {
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"errors":[{"message":"permission changed"}]}`,
@@ -1130,24 +1156,28 @@ func TestResolveInlineThread(t *testing.T) {
 			if resolved.Load() {
 				node = `{"id":"thread-one","isResolved":true,"viewerCanUnresolve":true}`
 			}
-			return jsonResponse(req, http.StatusOK, `{"data":{"update":{"thread":`+node+`}}}`), nil
+			return githubtest.JSONResponse(
+				req,
+				http.StatusOK,
+				`{"data":{"update":{"thread":`+node+`}}}`,
+			), nil
 		}
 		node := `{"id":"thread-one","path":"sample.txt","line":1,"viewerCanResolve":true}`
 		if resolved.Load() {
 			node = `{"id":"thread-one","path":"sample.txt","line":1,"isResolved":true,"viewerCanUnresolve":true}`
 		}
-		return jsonResponse(
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{"repository":{"pullRequest":{"headRefOid":"revision-one","reviewThreads":{"nodes":[`+node+`]}}}}}`,
 		), nil
 	})
 	m := inlineDiffModel(t, 100, themeDark, transport)
-	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	m.actions.gql = gql
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
-	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
+	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {snapshot: &threadSnapshot{
 		head: "revision-one", threads: []diff.Thread{
 			{
 				ID:                  "thread-one",

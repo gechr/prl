@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/cli/cli/v2/pkg/cmd/event/client"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -66,7 +68,7 @@ func TestDetachReleasesOnlyOwnedSubscriptionsBeforeReattachment(t *testing.T) {
 			pullRequestEvents,
 			func() (client.EventClient, error) { return mock, nil },
 		)
-		prs := []PullRequest{approvalTestPR(1)}
+		prs := []github.PullRequest{approvalTestPR(1)}
 		s.sync(prs)
 		synctest.Wait()
 		s.sync(nil)
@@ -107,7 +109,7 @@ func TestDetachDuringCreationReleasesReturnedID(t *testing.T) {
 			pullRequestEvents,
 			func() (client.EventClient, error) { return mock, nil },
 		)
-		s.sync([]PullRequest{approvalTestPR(1)})
+		s.sync([]github.PullRequest{approvalTestPR(1)})
 		synctest.Wait()
 		s.sync(nil)
 		synctest.Wait()
@@ -179,7 +181,7 @@ func TestSharedSubscriptionSurvivesOwnerExit(t *testing.T) {
 			pullRequestEvents,
 			func() (client.EventClient, error) { return borrower, nil },
 		)
-		prs := []PullRequest{approvalTestPR(1)}
+		prs := []github.PullRequest{approvalTestPR(1)}
 		first.sync(prs)
 		second.sync(prs)
 		synctest.Wait()
@@ -195,20 +197,22 @@ func TestSharedSubscriptionSurvivesOwnerExit(t *testing.T) {
 }
 
 func TestEventSubscriptionDeletionSendsDeadline(t *testing.T) {
-	t.Setenv(envKeyGitHubToken, t.Name())
+	t.Setenv(github.EnvKeyToken, t.Name())
 	t.Setenv("GH_CONFIG_DIR", t.TempDir())
 	synctest.Test(t, func(t *testing.T) {
 		previous := http.DefaultTransport
 		defer func() { http.DefaultTransport = previous }()
-		http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			require.Equal(t, http.MethodDelete, req.Method)
-			require.Equal(t, "/event-subscriptions/created", req.URL.Path)
-			_, ok := req.Context().Deadline()
-			require.True(t, ok)
-			<-req.Context().Done()
-			return nil, req.Context().Err()
-		})
-		c, err := newEventClient()
+		http.DefaultTransport = githubtest.RoundTripFunc(
+			func(req *http.Request) (*http.Response, error) {
+				require.Equal(t, http.MethodDelete, req.Method)
+				require.Equal(t, "/event-subscriptions/created", req.URL.Path)
+				_, ok := req.Context().Deadline()
+				require.True(t, ok)
+				<-req.Context().Done()
+				return nil, req.Context().Err()
+			},
+		)
+		c, err := github.NewEventClient()
 		require.NoError(t, err)
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()

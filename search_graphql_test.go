@@ -6,6 +6,9 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -19,7 +22,7 @@ func mustTime(t *testing.T, value string) time.Time {
 func TestGraphQLSearchQueryCarriesSort(t *testing.T) {
 	params := &SearchParams{
 		Query: "is:pr archived:false",
-		Sort:  valueUpdated,
+		Sort:  constant.ValueUpdated,
 		Order: valueDesc,
 	}
 
@@ -27,12 +30,12 @@ func TestGraphQLSearchQueryCarriesSort(t *testing.T) {
 }
 
 func TestExecuteListSearchFallsBackWhenGraphQLIsEmpty(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		switch req.URL.Path {
 		case "/graphql":
-			gqlReq := decodeGraphQLBody(t, readBody(t, req.Body))
+			gqlReq := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			require.Equal(t, "is:pr archived:false sort:updated-desc", gqlReq.Variables["query"])
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}`,
@@ -40,7 +43,7 @@ func TestExecuteListSearchFallsBackWhenGraphQLIsEmpty(t *testing.T) {
 		case "/search/issues":
 			require.Equal(t, "true", req.URL.Query().Get("advanced_search"))
 			require.Equal(t, "is:pr archived:false", req.URL.Query().Get("q"))
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"total_count":1,"items":[{
@@ -81,7 +84,7 @@ func TestExecuteListSearchFallsBackWhenGraphQLIsEmpty(t *testing.T) {
 		func() (*api.GraphQLClient, error) { return gql, nil },
 		&SearchParams{
 			Query:      "is:pr archived:false",
-			Sort:       valueUpdated,
+			Sort:       constant.ValueUpdated,
 			Order:      valueDesc,
 			PerPage:    30,
 			TotalLimit: 30,
@@ -108,7 +111,7 @@ func TestToPullRequestGraphQLLeavesEnrichmentUnloaded(t *testing.T) {
 		HeadRefOID: "abc123",
 		ID:         "PR_node",
 		Number:     42,
-		Repository: Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
 		State:      "OPEN",
 		Title:      "  Ship GraphQL  ",
 		UpdatedAt:  mustTime(t, "2026-06-24T12:00:00Z"),
@@ -123,16 +126,16 @@ func TestToPullRequestGraphQLLeavesEnrichmentUnloaded(t *testing.T) {
 	require.Equal(t, 42, pr.Number)
 	require.Equal(t, "Ship GraphQL", pr.Title)
 	require.Equal(t, "  Ship GraphQL  ", pr.TitleRaw)
-	require.Equal(t, valueOpen, pr.State)
+	require.Equal(t, constant.ValueOpen, pr.State)
 	require.Equal(t, "abc123", pr.HeadSHA)
-	require.Equal(t, []Label{{Name: "enhancement"}}, pr.Labels)
+	require.Equal(t, []github.Label{{Name: "enhancement"}}, pr.Labels)
 
 	// Merge status and review decision are hydrated separately so the search
 	// query stays cheap enough to survive a full page of results. Auto-merge is
 	// a scalar and stays in the search response.
-	require.Equal(t, MergeStatusUnknown, pr.MergeStatus)
-	require.False(t, pr.reviewDecisionLoaded)
-	require.True(t, pr.automergeLoaded)
+	require.Equal(t, github.MergeStatusUnknown, pr.MergeStatus)
+	require.False(t, pr.ReviewDecisionLoaded)
+	require.True(t, pr.AutomergeLoaded)
 	require.True(t, pr.Automerge)
 }
 
@@ -171,10 +174,14 @@ const searchPRsGoldenQuery = `query SearchPullRequests($query: String!, $first: 
 			}`
 
 func TestExecuteSearchGraphQLSendsPinnedQuery(t *testing.T) {
-	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
-		require.Equal(t, searchPRsGoldenQuery, decodeGraphQLBody(t, readBody(t, req.Body)).Query)
-		return jsonResponse(
+		require.Equal(
+			t,
+			searchPRsGoldenQuery,
+			decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body)).Query,
+		)
+		return githubtest.JSONResponse(
 			req,
 			http.StatusOK,
 			`{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}`,

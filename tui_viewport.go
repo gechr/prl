@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
 )
 
 const reviewBodyID bloom.ID = "review-body"
@@ -41,7 +42,7 @@ type reviewViewport struct {
 	draftGen       int
 	threadFocus    string
 	threadRow      int
-	key            prKey
+	key            github.PRKey
 	text           string
 	wrap           bloom.WrapMode
 	method         ansi.Method
@@ -106,7 +107,7 @@ func (m tuiModel) diffOptions(threads *threadSnapshot) diff.Options {
 
 func (m tuiModel) reviewViewport(
 	old *reviewViewport,
-	key prKey,
+	key github.PRKey,
 	text string,
 	patch *diff.Document,
 	wrap bloom.WrapMode,

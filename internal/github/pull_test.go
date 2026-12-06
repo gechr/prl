@@ -1,54 +1,28 @@
-package main
+package github_test
 
 import (
 	"testing"
 
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
-
-func TestParseOutputFormat(t *testing.T) {
-	tests := []struct {
-		input string
-		want  OutputFormat
-		ok    bool
-	}{
-		{"table", OutputTable, true},
-		{"t", OutputTable, true},
-		{"url", OutputURL, true},
-		{"u", OutputURL, true},
-		{"bullet", OutputBullet, true},
-		{"b", OutputBullet, true},
-		{"json", OutputJSON, true},
-		{"j", OutputJSON, true},
-		{"repo", OutputRepo, true},
-		{"r", OutputRepo, true},
-		{"invalid", 0, false},
-	}
-	for _, tt := range tests {
-		got, ok := parseOutputFormat(tt.input)
-		require.Equal(t, tt.ok, ok, "parseOutputFormat(%q) ok", tt.input)
-		if ok {
-			require.Equal(t, tt.want, got, "parseOutputFormat(%q)", tt.input)
-		}
-	}
-}
 
 func TestParseSortField(t *testing.T) {
 	tests := []struct {
 		input string
-		want  SortField
+		want  github.SortField
 		ok    bool
 	}{
-		{"name", SortName, true},
-		{"n", SortName, true},
-		{"created", SortCreated, true},
-		{"c", SortCreated, true},
-		{"updated", SortUpdated, true},
-		{"u", SortUpdated, true},
+		{"name", github.SortName, true},
+		{"n", github.SortName, true},
+		{"created", github.SortCreated, true},
+		{"c", github.SortCreated, true},
+		{"updated", github.SortUpdated, true},
+		{"u", github.SortUpdated, true},
 		{"invalid", 0, false},
 	}
 	for _, tt := range tests {
-		got, ok := parseSortField(tt.input)
+		got, ok := github.ParseSortField(tt.input)
 		require.Equal(t, tt.ok, ok, "parseSortField(%q) ok", tt.input)
 		if ok {
 			require.Equal(t, tt.want, got, "parseSortField(%q)", tt.input)
@@ -59,23 +33,23 @@ func TestParseSortField(t *testing.T) {
 func TestParsePRState(t *testing.T) {
 	tests := []struct {
 		input string
-		want  PRState
+		want  github.State
 		ok    bool
 	}{
-		{"open", StateOpen, true},
-		{"o", StateOpen, true},
-		{"closed", StateClosed, true},
-		{"c", StateClosed, true},
-		{"ready", StateReady, true},
-		{"r", StateReady, true},
-		{"merged", StateMerged, true},
-		{"m", StateMerged, true},
-		{"all", StateAll, true},
-		{"a", StateAll, true},
+		{"open", github.StateOpen, true},
+		{"o", github.StateOpen, true},
+		{"closed", github.StateClosed, true},
+		{"c", github.StateClosed, true},
+		{"ready", github.StateReady, true},
+		{"r", github.StateReady, true},
+		{"merged", github.StateMerged, true},
+		{"m", github.StateMerged, true},
+		{"all", github.StateAll, true},
+		{"a", github.StateAll, true},
 		{"invalid", 0, false},
 	}
 	for _, tt := range tests {
-		got, ok := parsePRState(tt.input)
+		got, ok := github.ParseState(tt.input)
 		require.Equal(t, tt.ok, ok, "parsePRState(%q) ok", tt.input)
 		if ok {
 			require.Equal(t, tt.want, got, "parsePRState(%q)", tt.input)
@@ -84,46 +58,46 @@ func TestParsePRState(t *testing.T) {
 }
 
 func TestRef(t *testing.T) {
-	pr := PullRequest{
+	pr := github.PullRequest{
 		Number: 42,
-		Repository: Repository{
+		Repository: github.Repository{
 			Name:          "dockerfiles",
 			NameWithOwner: "acme-corp/dockerfiles",
 		},
 	}
 
 	// Default: includes owner
-	refSingleOwner = ""
+	github.RefSingleOwner = ""
 	require.Equal(t, "acme-corp/dockerfiles#42", pr.Ref())
 
 	// Single owner: omits owner
-	refSingleOwner = "acme-corp"
+	github.RefSingleOwner = "acme-corp"
 	require.Equal(t, "dockerfiles#42", pr.Ref())
 
 	// Reset for other tests
-	refSingleOwner = ""
+	github.RefSingleOwner = ""
 }
 
 func TestParseCIStatus(t *testing.T) {
 	tests := []struct {
 		input string
-		want  CIStatus
+		want  github.CIStatus
 		ok    bool
 	}{
-		{"success", CISuccess, true},
-		{"s", CISuccess, true},
-		{"pass", CISuccess, true},
-		{"passed", CISuccess, true},
-		{"failure", CIFailure, true},
-		{"f", CIFailure, true},
-		{"fail", CIFailure, true},
-		{"failed", CIFailure, true},
-		{"pending", CIPending, true},
-		{"p", CIPending, true},
+		{"success", github.CISuccess, true},
+		{"s", github.CISuccess, true},
+		{"pass", github.CISuccess, true},
+		{"passed", github.CISuccess, true},
+		{"failure", github.CIFailure, true},
+		{"f", github.CIFailure, true},
+		{"fail", github.CIFailure, true},
+		{"failed", github.CIFailure, true},
+		{"pending", github.CIPending, true},
+		{"p", github.CIPending, true},
 		{"invalid", 0, false},
 	}
 	for _, tt := range tests {
-		got, ok := parseCIStatus(tt.input)
+		got, ok := github.ParseCIStatus(tt.input)
 		require.Equal(t, tt.ok, ok, "parseCIStatus(%q) ok", tt.input)
 		if ok {
 			require.Equal(t, tt.want, got, "parseCIStatus(%q)", tt.input)
@@ -156,7 +130,7 @@ func TestParseCIFilter(t *testing.T) {
 		{"success,-", "", false},
 	}
 	for _, tt := range tests {
-		got, ok := parseCIFilter(tt.input)
+		got, ok := github.ParseCIFilter(tt.input)
 		require.Equal(t, tt.ok, ok, "parseCIFilter(%q) ok", tt.input)
 		if ok {
 			require.Equal(t, tt.want, got.String(), "parseCIFilter(%q)", tt.input)
@@ -166,53 +140,57 @@ func TestParseCIFilter(t *testing.T) {
 }
 
 func TestCIFilterMatches(t *testing.T) {
-	statuses := []MergeStatus{
-		MergeStatusUnknown,
-		MergeStatusReady,
-		MergeStatusBlocked,
-		MergeStatusCIPending,
-		MergeStatusCIFailed,
-		MergeStatusConflict,
-		MergeStatusCIError,
+	statuses := []github.MergeStatus{
+		github.MergeStatusUnknown,
+		github.MergeStatusReady,
+		github.MergeStatusBlocked,
+		github.MergeStatusCIPending,
+		github.MergeStatusCIFailed,
+		github.MergeStatusConflict,
+		github.MergeStatusCIError,
 	}
 	tests := []struct {
 		filter string
-		want   []MergeStatus
+		want   []github.MergeStatus
 	}{
-		{"success", []MergeStatus{MergeStatusReady, MergeStatusBlocked}},
-		{"failure", []MergeStatus{MergeStatusCIFailed, MergeStatusCIError}},
-		{"pending", []MergeStatus{MergeStatusCIPending}},
+		{"success", []github.MergeStatus{github.MergeStatusReady, github.MergeStatusBlocked}},
+		{"failure", []github.MergeStatus{github.MergeStatusCIFailed, github.MergeStatusCIError}},
+		{"pending", []github.MergeStatus{github.MergeStatusCIPending}},
 		{
 			"!failure",
-			[]MergeStatus{
-				MergeStatusUnknown,
-				MergeStatusReady,
-				MergeStatusBlocked,
-				MergeStatusCIPending,
-				MergeStatusConflict,
+			[]github.MergeStatus{
+				github.MergeStatusUnknown,
+				github.MergeStatusReady,
+				github.MergeStatusBlocked,
+				github.MergeStatusCIPending,
+				github.MergeStatusConflict,
 			},
 		},
 		{
 			"!pending,!success",
-			[]MergeStatus{
-				MergeStatusUnknown,
-				MergeStatusCIFailed,
-				MergeStatusConflict,
-				MergeStatusCIError,
+			[]github.MergeStatus{
+				github.MergeStatusUnknown,
+				github.MergeStatusCIFailed,
+				github.MergeStatusConflict,
+				github.MergeStatusCIError,
 			},
 		},
 		{
 			"success,pending",
-			[]MergeStatus{MergeStatusReady, MergeStatusBlocked, MergeStatusCIPending},
+			[]github.MergeStatus{
+				github.MergeStatusReady,
+				github.MergeStatusBlocked,
+				github.MergeStatusCIPending,
+			},
 		},
 		{"success,!success", statuses},
 	}
 	for _, tt := range tests {
-		f, ok := parseCIFilter(tt.filter)
+		f, ok := github.ParseCIFilter(tt.filter)
 		require.True(t, ok, tt.filter)
-		var got []MergeStatus
+		var got []github.MergeStatus
 		for _, status := range statuses {
-			if f.Matches(PullRequest{MergeStatus: status}) {
+			if f.Matches(github.PullRequest{MergeStatus: status}) {
 				got = append(got, status)
 			}
 		}

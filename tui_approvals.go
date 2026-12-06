@@ -8,6 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 )
 
 // A diff opened without inline reviews has no verified head. Compare its displayed
@@ -39,7 +41,10 @@ func (m tuiModel) reviewedRevision() *reviewedRevision {
 	return &reviewedRevision{head: m.detail.headSHA, base: diffBase{Ref: m.detail.baseRef}}
 }
 
-func (r *reviewedRevision) resolve(a *ActionRunner, pr PullRequest) (*diffComparison, error) {
+func (r *reviewedRevision) resolve(
+	a *ActionRunner,
+	pr github.PullRequest,
+) (*diffComparison, error) {
 	if r == nil {
 		return selectedPRHead(pr), nil
 	}
@@ -62,20 +67,29 @@ func (r *reviewedRevision) resolve(a *ActionRunner, pr PullRequest) (*diffCompar
 	return newDiffComparison(head, comparison.Base, r.patchDigest), nil
 }
 
-func (r *reviewedRevision) approve(a *ActionRunner, pr PullRequest) approvalResult {
+func (r *reviewedRevision) approve(a *ActionRunner, pr github.PullRequest) approvalResult {
 	comparison, err := r.resolve(a, pr)
 	if err != nil {
-		return approvalResult{key: makePRKey(pr), err: err}
+		return approvalResult{key: github.MakePRKey(pr), err: err}
 	}
 	return submitApproval(a, pr, comparison)
 }
 
-func submitApproval(a *ActionRunner, pr PullRequest, comparison *diffComparison) approvalResult {
+func submitApproval(
+	a *ActionRunner,
+	pr github.PullRequest,
+	comparison *diffComparison,
+) approvalResult {
 	outcome, err := a.approvePRAt(pr, comparison)
-	return approvalResult{key: makePRKey(pr), head: comparison.Head.SHA, outcome: outcome, err: err}
+	return approvalResult{
+		key:     github.MakePRKey(pr),
+		head:    comparison.Head.SHA,
+		outcome: outcome,
+		err:     err,
+	}
 }
 
-func (r *reviewedRevision) merge(a *ActionRunner, pr PullRequest) (string, error) {
+func (r *reviewedRevision) merge(a *ActionRunner, pr github.PullRequest) (string, error) {
 	comparison, err := r.resolve(a, pr)
 	if err != nil {
 		return "", err
@@ -92,7 +106,7 @@ type pendingApproval struct {
 
 // approvalResult is the outcome of one approval change.
 type approvalResult struct {
-	key     prKey
+	key     github.PRKey
 	head    string
 	remove  bool
 	outcome approveOutcome
@@ -102,17 +116,12 @@ type approvalResult struct {
 // prStatusMsg carries a single PR's freshly fetched status. gen is the key's
 // approval generation when the request was sent.
 type prStatusMsg struct {
-	key       prKey
+	key       github.PRKey
 	gen       int
 	changeGen int
 	stamp     reviewStamp
-	pr        PullRequest
+	pr        github.PullRequest
 	err       error
-}
-
-// isViewerApproved reports whether the viewer is known to have approved pr.
-func isViewerApproved(pr PullRequest) bool {
-	return pr.viewerApprovalLoaded && pr.viewerApproved
 }
 
 // approveCmd approves a single PR in the background.
@@ -121,7 +130,7 @@ func approveCmd(actions *ActionRunner, t targetPR, revision *reviewedRevision) t
 		approval := revision.approve(actions, t.pr)
 		return actionMsg{
 			index:     t.index,
-			key:       makePRKey(t.pr),
+			key:       github.MakePRKey(t.pr),
 			ref:       t.pr.Ref(),
 			url:       t.pr.URL,
 			action:    tuiActionApproved,
@@ -148,7 +157,7 @@ func approveTargetsCmd(
 		var mu sync.Mutex
 		approvals := make([]approvalResult, 0, len(batch))
 		msg := runBatchAction(actions, batch, tuiActionApproved,
-			func(a *ActionRunner, pr PullRequest) error {
+			func(a *ActionRunner, pr github.PullRequest) error {
 				approval := revision.approve(a, pr)
 				mu.Lock()
 				approvals = append(approvals, approval)
@@ -163,12 +172,12 @@ func approveTargetsCmd(
 // approveAndMerge keeps the approval outcome separate from the merge outcome.
 func approveAndMerge(
 	actions *ActionRunner,
-	pr PullRequest,
+	pr github.PullRequest,
 	revision *reviewedRevision,
 ) (string, approvalResult, error) {
 	comparison, err := revision.resolve(actions, pr)
 	if err != nil {
-		return "", approvalResult{key: makePRKey(pr), err: err}, err
+		return "", approvalResult{key: github.MakePRKey(pr), err: err}, err
 	}
 	approval := submitApproval(actions, pr, comparison)
 	if approval.err != nil {
@@ -194,7 +203,7 @@ func approveMergeTargetsCmd(
 			}
 			return actionMsg{
 				index:     t.index,
-				key:       makePRKey(t.pr),
+				key:       github.MakePRKey(t.pr),
 				ref:       t.pr.Ref(),
 				url:       t.pr.URL,
 				action:    action,
@@ -210,17 +219,17 @@ func approveMergeTargetsCmd(
 	}
 }
 
-func targetKeys(targets []targetPR) []prKey {
-	keys := make([]prKey, len(targets))
+func targetKeys(targets []targetPR) []github.PRKey {
+	keys := make([]github.PRKey, len(targets))
 	for i, t := range targets {
-		keys[i] = makePRKey(t.pr)
+		keys[i] = github.MakePRKey(t.pr)
 	}
 	return keys
 }
 
-func (m *tuiModel) itemForKey(key prKey) *PRRowModel {
+func (m *tuiModel) itemForKey(key github.PRKey) *PRRowModel {
 	for i := range m.items {
-		if makePRKey(m.items[i].PR) == key {
+		if github.MakePRKey(m.items[i].PR) == key {
 			return &m.items[i]
 		}
 	}
@@ -229,7 +238,7 @@ func (m *tuiModel) itemForKey(key prKey) *PRRowModel {
 
 // reconcileVisibility hides key if its row no longer matches the active
 // filters, or unhides it if it matches again.
-func (m *tuiModel) reconcileVisibility(key prKey) {
+func (m *tuiModel) reconcileVisibility(key github.PRKey) {
 	item := m.itemForKey(key)
 	if item == nil || m.cli == nil {
 		return
@@ -239,7 +248,7 @@ func (m *tuiModel) reconcileVisibility(key prKey) {
 		return
 	}
 	if m.filterHidden == nil {
-		m.filterHidden = make(prKeys)
+		m.filterHidden = make(github.PRKeys)
 	}
 	m.filterHidden[key] = true
 	delete(m.selected, key)
@@ -252,13 +261,13 @@ func (m *tuiModel) beginApprovalTargets(
 	revision *reviewedRevision,
 ) {
 	if m.pendingApprovals == nil {
-		m.pendingApprovals = make(map[prKey]pendingApproval)
+		m.pendingApprovals = make(map[github.PRKey]pendingApproval)
 	}
 	if m.approvalGen == nil {
-		m.approvalGen = make(map[prKey]int)
+		m.approvalGen = make(map[github.PRKey]int)
 	}
 	for _, t := range targets {
-		key, head := makePRKey(t.pr), t.pr.HeadSHA
+		key, head := github.MakePRKey(t.pr), t.pr.HeadSHA
 		if !remove && revision != nil && revision.head != "" {
 			head = revision.head
 		}
@@ -276,10 +285,10 @@ func (m *tuiModel) beginApprovalTargets(
 // stale or a failed PR has left the list.
 func (m *tuiModel) settleApprovals(results []approvalResult) tea.Cmd {
 	if m.approvalGen == nil {
-		m.approvalGen = make(map[prKey]int)
+		m.approvalGen = make(map[github.PRKey]int)
 	}
 	updated, missing := false, false
-	changed := make(prKeys)
+	changed := make(github.PRKeys)
 	for _, r := range results {
 		pending, wasPending := m.pendingApprovals[r.key]
 		delete(m.pendingApprovals, r.key)
@@ -291,16 +300,16 @@ func (m *tuiModel) settleApprovals(results []approvalResult) tea.Cmd {
 			if head == "" {
 				head = pending.head
 			}
-			m.updateConfirmed(r.key, func(pr *PullRequest) {
+			m.updateConfirmed(r.key, func(pr *github.PullRequest) {
 				if pr.HeadSHA == "" && wasPending && pending.head == "" {
 					// A list row can lack a head until the write resolves it.
 					pr.HeadSHA = r.head
 				}
 				sameHead := pr.HeadSHA == head
 				if sameHead || r.remove {
-					pr.viewerApproved = !r.remove
+					pr.ViewerApproved = !r.remove
 					// Dismissals span heads. A later approval may need a fresh read.
-					pr.viewerApprovalLoaded = sameHead
+					pr.ViewerApprovalLoaded = sameHead
 				}
 			})
 			m.reconcileVisibility(r.key)
@@ -351,7 +360,7 @@ func (m *tuiModel) approvalFlash(msg actionMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		return flashResult(m, msg.action.Verb()+" failed:",
-			fmt.Sprintf("%s: %v", msg.ref, withGitHubErrorDetail(msg.err)), "", true)
+			fmt.Sprintf("%s: %v", msg.ref, github.WithErrorDetail(msg.err)), "", true)
 	}
 	action := msg.action.String()
 	if msg.action == tuiActionApproved && msg.outcome != approvePosted {
@@ -361,7 +370,7 @@ func (m *tuiModel) approvalFlash(msg actionMsg) tea.Cmd {
 }
 
 // statusCmd re-fetches the status of the PR shown in the diff view.
-func (m *tuiModel) statusCmd(key prKey) tea.Cmd {
+func (m *tuiModel) statusCmd(key github.PRKey) tea.Cmd {
 	pr := m.prForKey(key)
 	if pr == nil || m.gql == nil || m.eventReadPending(key) {
 		return nil
@@ -370,7 +379,7 @@ func (m *tuiModel) statusCmd(key prKey) tea.Cmd {
 		return nil
 	}
 	if m.diffStatus == nil {
-		m.diffStatus = make(map[prKey]reviewStamp)
+		m.diffStatus = make(map[github.PRKey]reviewStamp)
 	}
 	stamp := reviewStamp{reviewVersion: m.reviewVersion(*pr), fetchedAt: time.Now()}
 	m.diffStatus[key] = stamp
@@ -417,38 +426,38 @@ func (m *tuiModel) applyPRStatus(msg prStatusMsg) {
 	fresh := msg.pr
 	pending, inFlight := m.pendingApprovals[msg.key]
 	viewerCurrent := !inFlight && msg.gen == m.approvalGen[msg.key]
-	if inFlight && fresh.reviewDecisionLoaded && fresh.HeadSHA != "" &&
+	if inFlight && fresh.ReviewDecisionLoaded && fresh.HeadSHA != "" &&
 		fresh.HeadSHA != pending.head {
 		viewerCurrent = true // The pending write targets a different head.
 	}
-	if fresh.reviewDecisionLoaded && !msg.stamp.fetchedAt.IsZero() {
+	if fresh.ReviewDecisionLoaded && !msg.stamp.fetchedAt.IsZero() {
 		m.recordDirectLifecycle(msg.key, fresh)
 	}
-	m.updateConfirmed(msg.key, func(pr *PullRequest) {
-		if fresh.reviewDecisionLoaded {
+	m.updateConfirmed(msg.key, func(pr *github.PullRequest) {
+		if fresh.ReviewDecisionLoaded {
 			pr.State = fresh.State
 			pr.IsDraft = fresh.IsDraft
 			pr.UpdatedAt = fresh.UpdatedAt
 			pr.Automerge = fresh.Automerge
-			pr.automergeLoaded = fresh.automergeLoaded
-			pr.awaitingChecks = fresh.awaitingChecks
-			pr.headValidated = fresh.headValidated
-			pr.statusFetchedAt = fresh.statusFetchedAt
+			pr.AutomergeLoaded = fresh.AutomergeLoaded
+			pr.AwaitingChecks = fresh.AwaitingChecks
+			pr.HeadValidated = fresh.HeadValidated
+			pr.StatusFetchedAt = fresh.StatusFetchedAt
 			pr.MergeStatus = fresh.MergeStatus
-			pr.behind = fresh.behind
+			pr.Behind = fresh.Behind
 			pr.ReviewDecision = fresh.ReviewDecision
-			pr.reviewDecisionLoaded = true
+			pr.ReviewDecisionLoaded = true
 			pr.HeadSHA = fresh.HeadSHA
 			pr.BaseRefName = fresh.BaseRefName
 		}
-		if fresh.viewerApprovalLoaded && viewerCurrent {
-			pr.viewerApproved = fresh.viewerApproved
-			pr.viewerApprovalLoaded = true
-			pr.viewerIsAuthor = fresh.viewerIsAuthor
+		if fresh.ViewerApprovalLoaded && viewerCurrent {
+			pr.ViewerApproved = fresh.ViewerApproved
+			pr.ViewerApprovalLoaded = true
+			pr.ViewerIsAuthor = fresh.ViewerIsAuthor
 		}
 	})
 	if p, ok := m.pendingActions[msg.key]; ok {
-		m.updateConfirmed(msg.key, func(pr *PullRequest) { p.apply(pr) })
+		m.updateConfirmed(msg.key, func(pr *github.PullRequest) { p.apply(pr) })
 	}
 	if !msg.stamp.fetchedAt.IsZero() {
 		m.diffStatus[msg.key] = reviewStamp{
@@ -463,11 +472,11 @@ func (m *tuiModel) applyPRStatus(msg prStatusMsg) {
 
 // approvalBlockReason explains why a PR can't be approved again, or returns ""
 // if it can.
-func (m tuiModel) approvalBlockReason(key prKey, pr PullRequest) string {
+func (m tuiModel) approvalBlockReason(key github.PRKey, pr github.PullRequest) string {
 	if _, ok := m.pendingApprovals[key]; ok {
 		return resultApprovalPending
 	}
-	if isViewerApproved(pr) {
+	if github.IsViewerApproved(pr) {
 		return resultAlreadyApproved
 	}
 	return ""
@@ -485,7 +494,7 @@ func flashApprovalBlocked(m *tuiModel, reason string, skipped []targetPR) tea.Cm
 // approvalSkipReason picks the flash text for a set of skipped targets.
 func (m tuiModel) approvalSkipReason(skipped []targetPR) string {
 	for _, t := range skipped {
-		if m.approvalBlockReason(makePRKey(t.pr), t.pr) == resultApprovalPending {
+		if m.approvalBlockReason(github.MakePRKey(t.pr), t.pr) == resultApprovalPending {
 			return resultApprovalPending
 		}
 	}
@@ -494,7 +503,8 @@ func (m tuiModel) approvalSkipReason(skipped []targetPR) string {
 
 // isApprovable reports whether the viewer may approve pr at all (ignoring
 // whether they already have).
-func (m tuiModel) isApprovable(pr PullRequest) bool {
+func (m tuiModel) isApprovable(pr github.PullRequest) bool {
 	state := strings.ToLower(pr.State)
-	return !m.isCurrentUserPR(pr) && !pr.IsDraft && state != valueMerged && state != valueClosed
+	return !m.isCurrentUserPR(pr) && !pr.IsDraft && state != constant.ValueMerged &&
+		state != constant.ValueClosed
 }

@@ -12,7 +12,9 @@ import (
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/desktop"
+	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 )
@@ -20,16 +22,16 @@ import (
 // targetPR pairs a list index with a copy of the PR at that index.
 type targetPR struct {
 	index int
-	pr    PullRequest
+	pr    github.PullRequest
 }
 
 type reviewConfirmation struct {
-	key     prKey
+	key     github.PRKey
 	version reviewVersion
 }
 
-func (m *tuiModel) rememberReview(pr PullRequest) {
-	m.confirmReview = &reviewConfirmation{key: makePRKey(pr), version: m.reviewVersion(pr)}
+func (m *tuiModel) rememberReview(pr github.PullRequest) {
+	m.confirmReview = &reviewConfirmation{key: github.MakePRKey(pr), version: m.reviewVersion(pr)}
 }
 
 type pendingAction struct {
@@ -59,7 +61,7 @@ func (m *tuiModel) applyPendingActions() {
 
 // Direct PR reads carry the latest lifecycle state. Keep projecting that state
 // over lagging search results until the search index catches up.
-func (m *tuiModel) recordDirectLifecycle(key prKey, pr PullRequest) {
+func (m *tuiModel) recordDirectLifecycle(key github.PRKey, pr github.PullRequest) {
 	p, ok := m.pendingActions[key]
 	if !ok {
 		return
@@ -70,13 +72,13 @@ func (m *tuiModel) recordDirectLifecycle(key prKey, pr PullRequest) {
 	if p.draft != nil {
 		p.draft = new(pr.IsDraft)
 	}
-	if p.automerge != nil && pr.automergeLoaded {
+	if p.automerge != nil && pr.AutomergeLoaded {
 		p.automerge = new(pr.Automerge)
 	}
 	m.pendingActions[key] = p
 }
 
-func (p *pendingAction) apply(pr *PullRequest) bool {
+func (p *pendingAction) apply(pr *github.PullRequest) bool {
 	before := *pr
 	if p.state != "" {
 		pr.State = p.state
@@ -86,14 +88,14 @@ func (p *pendingAction) apply(pr *PullRequest) bool {
 	}
 	if p.automerge != nil {
 		pr.Automerge = *p.automerge
-		pr.automergeLoaded = true
+		pr.AutomergeLoaded = true
 	}
 	return before.State == pr.State && before.IsDraft == pr.IsDraft &&
 		before.Automerge == pr.Automerge
 }
 
 // applyActionState updates known PR state before evaluating the active filters.
-func (m *tuiModel) applyActionState(key prKey, action tuiAction) {
+func (m *tuiModel) applyActionState(key github.PRKey, action tuiAction) {
 	pr := m.confirmed.get(key)
 	if pr == nil {
 		return
@@ -101,7 +103,7 @@ func (m *tuiModel) applyActionState(key prKey, action tuiAction) {
 	pending := m.pendingActions[key]
 	if pending.record(action) {
 		if m.pendingActions == nil {
-			m.pendingActions = make(map[prKey]pendingAction)
+			m.pendingActions = make(map[github.PRKey]pendingAction)
 		}
 		pending.at = time.Now()
 		pending.apply(pr)
@@ -115,11 +117,11 @@ func (m *tuiModel) applyActionState(key prKey, action tuiAction) {
 func (p *pendingAction) record(action tuiAction) bool {
 	switch action {
 	case tuiActionMerged, tuiActionForceMerged:
-		p.state = valueMerged
+		p.state = constant.ValueMerged
 	case tuiActionClosed:
-		p.state = valueClosed
+		p.state = constant.ValueClosed
 	case tuiActionReopened:
-		p.state = valueOpen
+		p.state = constant.ValueOpen
 	case tuiActionMarkedDraft:
 		p.draft = new(true)
 	case tuiActionMarkedReady:
@@ -143,7 +145,7 @@ func batchResultsForTargets(targets []targetPR, err error) []batchResult {
 	failures := make([]batchResult, 0, len(targets))
 	for _, t := range targets {
 		failures = append(failures, batchResult{
-			key: makePRKey(t.pr),
+			key: github.MakePRKey(t.pr),
 			ref: t.pr.Ref(),
 			url: t.pr.URL,
 			err: err,
@@ -169,7 +171,7 @@ func (m tuiModel) targetPRs() []targetPR {
 }
 
 // prForKey returns a pointer to the PR identified by key, or nil if not found.
-func (m tuiModel) prForKey(key prKey) *PullRequest {
+func (m tuiModel) prForKey(key github.PRKey) *github.PullRequest {
 	if idx := m.resolveIndex(key, -1); idx >= 0 && idx < len(m.rows) {
 		return &m.rows[idx].Item.PR
 	}
@@ -180,8 +182,8 @@ func (m tuiModel) prForKey(key prKey) *PullRequest {
 // that action handlers and help builders repeatedly derive.
 type actionContext struct {
 	idx        int
-	pr         PullRequest
-	key        prKey
+	pr         github.PullRequest
+	key        github.PRKey
 	state      string // lowercase State
 	draft      bool
 	ownPR      bool
@@ -190,7 +192,7 @@ type actionContext struct {
 
 // actionContextForKey resolves a PR key to an actionContext.
 // Returns false if the key no longer exists in the current row set.
-func (m tuiModel) actionContextForKey(key prKey) (actionContext, bool) {
+func (m tuiModel) actionContextForKey(key github.PRKey) (actionContext, bool) {
 	idx := m.resolveIndex(key, -1)
 	if idx < 0 || idx >= len(m.rows) {
 		return actionContext{}, false
@@ -204,7 +206,7 @@ func (m tuiModel) actionContextForKey(key prKey) (actionContext, bool) {
 		state:      state,
 		draft:      pr.IsDraft,
 		ownPR:      m.isCurrentUserPR(pr),
-		actionable: state != valueMerged && state != valueClosed,
+		actionable: state != constant.ValueMerged && state != constant.ValueClosed,
 	}, true
 }
 
@@ -218,11 +220,11 @@ func (m tuiModel) actionContextForCursor() (actionContext, bool) {
 	return actionContext{
 		idx:        m.cursor,
 		pr:         *pr,
-		key:        makePRKey(*pr),
+		key:        github.MakePRKey(*pr),
 		state:      state,
 		draft:      pr.IsDraft,
 		ownPR:      m.isCurrentUserPR(*pr),
-		actionable: state != valueMerged && state != valueClosed,
+		actionable: state != constant.ValueMerged && state != constant.ValueClosed,
 	}, true
 }
 
@@ -239,7 +241,7 @@ func filterTargetPRs(targets []targetPR, exclude func(targetPR) bool) []targetPR
 
 func (t targetPR) isActionable() bool {
 	state := strings.ToLower(t.pr.State)
-	return state != valueMerged && state != valueClosed
+	return state != constant.ValueMerged && state != constant.ValueClosed
 }
 
 func (m tuiModel) targetActionablePRs() []targetPR {
@@ -267,7 +269,7 @@ func (m tuiModel) approvableTargets(targets []targetPR) ([]targetPR, []targetPR)
 	for _, t := range targets {
 		switch {
 		case !m.isApprovable(t.pr):
-		case m.approvalBlockReason(makePRKey(t.pr), t.pr) != "":
+		case m.approvalBlockReason(github.MakePRKey(t.pr), t.pr) != "":
 			skipped = append(skipped, t)
 		default:
 			send = append(send, t)
@@ -283,7 +285,7 @@ func (m tuiModel) approveMergeTargets() ([]targetPR, []targetPR) {
 	for _, t := range m.targetPRs() {
 		switch {
 		case !m.isApprovable(t.pr):
-		case m.approvalBlockReason(makePRKey(t.pr), t.pr) == resultApprovalPending:
+		case m.approvalBlockReason(github.MakePRKey(t.pr), t.pr) == resultApprovalPending:
 			skipped = append(skipped, t)
 		default:
 			send = append(send, t)
@@ -297,13 +299,13 @@ func batchCmd(
 	actions *ActionRunner,
 	targets []targetPR,
 	result tuiAction,
-	fn func(*ActionRunner, PullRequest) error,
+	fn func(*ActionRunner, github.PullRequest) error,
 ) tea.Cmd {
 	if len(targets) == 1 {
 		t := targets[0]
 		return func() tea.Msg {
 			err := fn(actions, t.pr)
-			return actionMsg{index: t.index, key: makePRKey(t.pr), action: result, err: err}
+			return actionMsg{index: t.index, key: github.MakePRKey(t.pr), action: result, err: err}
 		}
 	}
 	batch := make([]targetPR, len(targets))
@@ -320,7 +322,7 @@ func setupConfirmBatch(
 	action string,
 	result tuiAction,
 	verb string,
-	fn func(*ActionRunner, PullRequest) error,
+	fn func(*ActionRunner, github.PullRequest) error,
 ) {
 	setupConfirmPrompt(m, targets, action, verb)
 	m.confirmCmd = batchCmd(m.actions, targets, result, fn)
@@ -360,7 +362,7 @@ func runBatchAction(
 	actions *ActionRunner,
 	targets []targetPR,
 	action tuiAction,
-	fn func(*ActionRunner, PullRequest) error,
+	fn func(*ActionRunner, github.PullRequest) error,
 ) batchActionMsg {
 	results := make([]batchResult, len(targets))
 	var wg sync.WaitGroup
@@ -369,7 +371,7 @@ func runBatchAction(
 		go func(i int, t targetPR) {
 			defer wg.Done()
 			results[i] = batchResult{
-				key: makePRKey(t.pr),
+				key: github.MakePRKey(t.pr),
 				ref: t.pr.Ref(),
 				url: t.pr.URL,
 				err: fn(actions, t.pr),
@@ -377,7 +379,7 @@ func runBatchAction(
 		}(i, t)
 	}
 	wg.Wait()
-	var succeeded []prKey
+	var succeeded []github.PRKey
 	var failures []batchResult
 	failed := 0
 	for _, r := range results {
@@ -400,10 +402,10 @@ func runBatchAction(
 // runMergeBatch retains each PR's actual merge or automerge outcome.
 func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batchActionMsg {
 	var mu sync.Mutex
-	results := make(map[prKey]tuiAction, len(targets))
+	results := make(map[github.PRKey]tuiAction, len(targets))
 	var approvals []approvalResult
 	msg := runBatchAction(actions, targets, tuiActionMerged,
-		func(a *ActionRunner, pr PullRequest) error {
+		func(a *ActionRunner, pr github.PullRequest) error {
 			var result string
 			var err error
 			var approval approvalResult
@@ -415,7 +417,7 @@ func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batc
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			results[makePRKey(pr)] = parseMergeResult(result)
+			results[github.MakePRKey(pr)] = parseMergeResult(result)
 			if approve {
 				approvals = append(approvals, approval)
 			}
@@ -436,16 +438,16 @@ func runBatchClose(
 	deleteBranch bool,
 ) batchActionMsg {
 	var mu sync.Mutex
-	heads := make(map[prKey]prHead, len(targets))
+	heads := make(map[github.PRKey]prHead, len(targets))
 	msg := runBatchAction(
 		actions,
 		targets,
 		tuiActionClosed,
-		func(a *ActionRunner, pr PullRequest) error {
+		func(a *ActionRunner, pr github.PullRequest) error {
 			owner, repo := prOwnerRepo(pr)
 			head, err := a.closePRHead(owner, repo, pr.Number, comment)
 			mu.Lock()
-			heads[makePRKey(pr)] = head
+			heads[github.MakePRKey(pr)] = head
 			mu.Unlock()
 			return err
 		},
@@ -453,7 +455,7 @@ func runBatchClose(
 	if !deleteBranch {
 		return msg
 	}
-	closed := make(map[prKey]bool, len(msg.keys))
+	closed := make(map[github.PRKey]bool, len(msg.keys))
 	for _, key := range msg.keys {
 		closed[key] = true
 	}
@@ -461,7 +463,7 @@ func runBatchClose(
 	seen := make(map[branch]bool)
 	var deletions []targetPR
 	for _, t := range targets {
-		key := makePRKey(t.pr)
+		key := github.MakePRKey(t.pr)
 		head := heads[key]
 		if !closed[key] {
 			continue
@@ -479,8 +481,8 @@ func runBatchClose(
 		actions,
 		deletions,
 		tuiActionClosed,
-		func(a *ActionRunner, pr PullRequest) error {
-			return a.deleteHeadBranch(heads[makePRKey(pr)])
+		func(a *ActionRunner, pr github.PullRequest) error {
+			return a.deleteHeadBranch(heads[github.MakePRKey(pr)])
 		},
 	)
 	msg.warnings = deleted.failures
@@ -571,7 +573,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			m.confirmSubject = targets[0].pr.Ref()
 			m.confirmURL = targets[0].pr.URL
 			verb := "Automerge "
-			if targets[0].pr.MergeStatus == MergeStatusReady {
+			if targets[0].pr.MergeStatus == github.MergeStatusReady {
 				verb = "Merge "
 			}
 			m.confirmPrompt = verb + styledRef(&targets[0].pr) + "?"
@@ -581,7 +583,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				result, err := actions.mergeOrAutomerge(owner, repo, t.pr)
 				return actionMsg{
 					index:  t.index,
-					key:    makePRKey(t.pr),
+					key:    github.MakePRKey(t.pr),
 					action: parseMergeResult(result),
 					err:    err,
 				}
@@ -626,7 +628,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				err := actions.retryForceMergePR(context.Background(), t.pr.NodeID)
 				return actionMsg{
 					index:  t.index,
-					key:    makePRKey(t.pr),
+					key:    github.MakePRKey(t.pr),
 					action: tuiActionForceMerged,
 					err:    err,
 				}
@@ -639,7 +641,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					actions,
 					batch,
 					tuiActionForceMerged,
-					func(a *ActionRunner, pr PullRequest) error {
+					func(a *ActionRunner, pr github.PullRequest) error {
 						return a.retryForceMergePR(context.Background(), pr.NodeID)
 					},
 				)
@@ -650,14 +652,14 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 	case tuiKeybindClose:
 		// Dynamic close/reopen: if the current PR is closed, reopen; otherwise close.
 		pr := m.currentPR()
-		if pr != nil && strings.ToLower(pr.State) == valueClosed {
+		if pr != nil && strings.ToLower(pr.State) == constant.ValueClosed {
 			targets := m.targetPRs()
 			if len(targets) == 0 {
 				return m, nil, true
 			}
 			toast := m.pendingTargetsToast(statusReopening, targets)
 			actionCmd := m.trackActionWithToast(batchCmd(m.actions, targets, tuiActionReopened,
-				func(a *ActionRunner, pr PullRequest) error {
+				func(a *ActionRunner, pr github.PullRequest) error {
 					owner, repo := prOwnerRepo(pr)
 					return a.reopenPR(owner, repo, pr.Number)
 				}), toast)
@@ -685,7 +687,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					err := actions.closePR(owner, repo, t.pr.Number, comment, deleteBranch)
 					return actionMsg{
 						index:  t.index,
-						key:    makePRKey(t.pr),
+						key:    github.MakePRKey(t.pr),
 						action: tuiActionClosed,
 						ref:    t.pr.Ref(),
 						url:    t.pr.URL,
@@ -711,7 +713,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		state := strings.ToLower(pr.State)
-		if state == valueMerged || state == valueClosed {
+		if state == constant.ValueMerged || state == constant.ValueClosed {
 			return m, nil, true
 		}
 		actions := m.actions
@@ -723,7 +725,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				err := actions.markReady(prCopy.NodeID)
 				return actionMsg{
 					index:  idx,
-					key:    makePRKey(prCopy),
+					key:    github.MakePRKey(prCopy),
 					action: tuiActionMarkedReady,
 					err:    err,
 				}
@@ -735,7 +737,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			err := actions.markDraft(prCopy.NodeID)
 			return actionMsg{
 				index:  idx,
-				key:    makePRKey(prCopy),
+				key:    github.MakePRKey(prCopy),
 				action: tuiActionMarkedDraft,
 				err:    err,
 			}
@@ -764,7 +766,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				err := actions.comment(owner, repo, prCopy.Number, comment)
 				return actionMsg{
 					index:  idx,
-					key:    makePRKey(prCopy),
+					key:    github.MakePRKey(prCopy),
 					action: tuiActionCommented,
 					err:    err,
 				}
@@ -806,7 +808,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		toast := m.setPendingToast(statusAIReview, prCopy.Ref(), prCopy.URL)
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			err := launchAIReview(prCopy, prompt, m.cfg, launch)
-			return aiReviewMsg{index: idx, key: makePRKey(prCopy), err: err}
+			return aiReviewMsg{index: idx, key: github.MakePRKey(prCopy), err: err}
 		}, toast)
 		return m, actionCmd, true
 
@@ -815,7 +817,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if len(targets) == 0 {
 			return m, nil, true
 		}
-		prs := make([]PullRequest, len(targets))
+		prs := make([]github.PullRequest, len(targets))
 		for i, t := range targets {
 			prs[i] = t.pr
 		}
@@ -842,7 +844,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if len(targets) == 0 {
 			return m, nil, true
 		}
-		prs := make([]PullRequest, len(targets))
+		prs := make([]github.PullRequest, len(targets))
 		for i, t := range targets {
 			prs[i] = t.pr
 		}
@@ -871,7 +873,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if len(targets) == 1 {
 			msg = last.pr.Ref()
 		}
-		m.selected = make(prKeys)
+		m.selected = make(github.PRKeys)
 		return m, flashResult(&m, tuiActionOpened.String(), msg, last.pr.URL, false), true
 
 	case tuiKeybindCopyURL:
@@ -889,7 +891,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if len(targets) > 1 {
 			msg = fmt.Sprintf("%d URLs", len(targets))
 		}
-		m.selected = make(prKeys)
+		m.selected = make(github.PRKeys)
 		return m, flashResult(&m, resultCopied, msg, "", false), true
 
 	case tuiKeybindUpdateBranch:
@@ -903,7 +905,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			tuiActionUpdateBranch,
 			tuiActionBranchUpdated,
 			"Update branch for",
-			func(a *ActionRunner, pr PullRequest) error {
+			func(a *ActionRunner, pr github.PullRequest) error {
 				owner, repo := prOwnerRepo(pr)
 				return a.updateBranch(owner, repo, pr.Number, nil)
 			},
@@ -926,11 +928,11 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			m.confirmPrompt = "Unassign & unsubscribe from " + styledRef(&targets[0].pr) + "?"
 			t := targets[0]
 			m.confirmCmd = func() tea.Msg {
-				login, err := getCurrentLogin(rest)
+				login, err := github.CurrentLogin(rest)
 				if err != nil {
 					return actionMsg{
 						index:  t.index,
-						key:    makePRKey(t.pr),
+						key:    github.MakePRKey(t.pr),
 						action: tuiActionUnsubscribed,
 						err:    err,
 					}
@@ -939,7 +941,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				err = actions.removeReviewRequest(owner, repo, t.pr.Number, login, t.pr.NodeID)
 				return actionMsg{
 					index:  t.index,
-					key:    makePRKey(t.pr),
+					key:    github.MakePRKey(t.pr),
 					action: tuiActionUnsubscribed,
 					err:    err,
 				}
@@ -948,7 +950,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			m.confirmSubject = fmt.Sprintf("%d PRs", len(targets))
 			m.confirmPrompt = fmt.Sprintf("Unassign & unsubscribe from %d PRs?", len(targets))
 			m.confirmCmd = func() tea.Msg {
-				login, err := getCurrentLogin(rest)
+				login, err := github.CurrentLogin(rest)
 				if err != nil {
 					return batchActionMsg{
 						action:   tuiActionUnsubscribed,
@@ -958,7 +960,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					}
 				}
 				return runBatchAction(actions, batch, tuiActionUnsubscribed,
-					func(a *ActionRunner, pr PullRequest) error {
+					func(a *ActionRunner, pr github.PullRequest) error {
 						owner, repo := prOwnerRepo(pr)
 						return a.removeReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
 					})
@@ -977,11 +979,11 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		if len(targets) == 1 {
 			t := targets[0]
 			actionCmd := m.trackActionWithToast(func() tea.Msg {
-				login, err := getCurrentLogin(rest)
+				login, err := github.CurrentLogin(rest)
 				if err != nil {
 					return actionMsg{
 						index:  t.index,
-						key:    makePRKey(t.pr),
+						key:    github.MakePRKey(t.pr),
 						action: tuiActionUnsubscribed,
 						err:    err,
 					}
@@ -990,7 +992,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				err = actions.removeReviewRequest(owner, repo, t.pr.Number, login, t.pr.NodeID)
 				return actionMsg{
 					index:  t.index,
-					key:    makePRKey(t.pr),
+					key:    github.MakePRKey(t.pr),
 					action: tuiActionUnsubscribed,
 					err:    err,
 				}
@@ -1000,7 +1002,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		batch := make([]targetPR, len(targets))
 		copy(batch, targets)
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
-			login, err := getCurrentLogin(rest)
+			login, err := github.CurrentLogin(rest)
 			if err != nil {
 				return batchActionMsg{
 					action:   tuiActionUnsubscribed,
@@ -1010,7 +1012,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				}
 			}
 			return runBatchAction(actions, batch, tuiActionUnsubscribed,
-				func(a *ActionRunner, pr PullRequest) error {
+				func(a *ActionRunner, pr github.PullRequest) error {
 					owner, repo := prOwnerRepo(pr)
 					return a.removeReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
 				})
@@ -1036,7 +1038,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				)
 				return actionMsg{
 					index:  t.index,
-					key:    makePRKey(t.pr),
+					key:    github.MakePRKey(t.pr),
 					action: tuiActionReviewRequested,
 					err:    err,
 				}
@@ -1049,7 +1051,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			tuiActionCopilotReview,
 			tuiActionReviewRequested,
 			"Request Copilot review for",
-			func(a *ActionRunner, pr PullRequest) error {
+			func(a *ActionRunner, pr github.PullRequest) error {
 				owner, repo := prOwnerRepo(pr)
 				return a.requestReview(
 					owner,
@@ -1069,7 +1071,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 // It resolves the PR using the view-appropriate key and, for detail view,
 // exits back to the list before actions that show a confirm overlay.
 func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
-	var key prKey
+	var key github.PRKey
 	switch m.view {
 	case tuiViewDiff:
 		key = m.diffKey
@@ -1127,7 +1129,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		cfg := m.cfg
 		cli := m.cli
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
-			err := pluginSlackSend(cfg, cli.SendTo, []PullRequest{pr})
+			err := pluginSlackSend(cfg, cli.SendTo, []github.PullRequest{pr})
 			return slackSentMsg{count: 1, err: err}
 		}, toast)
 		return m, actionCmd, true
@@ -1255,7 +1257,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		m.confirmURL = pr.URL
 		m.confirmPrompt = "Send " + styledRef(&pr) + " to Slack?"
 		m.confirmCmd = func() tea.Msg {
-			err := pluginSlackSend(cfg, cli.SendTo, []PullRequest{pr})
+			err := pluginSlackSend(cfg, cli.SendTo, []github.PullRequest{pr})
 			return slackSentMsg{count: 1, err: err}
 		}
 		return m, exitCmd, true
@@ -1306,7 +1308,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.diffHistory = m.diffHistory[:len(m.diffHistory)-1]
 		// Push current back onto front of queue.
-		m.diffQueue = append([]prKey{m.diffKey}, m.diffQueue...)
+		m.diffQueue = append([]github.PRKey{m.diffKey}, m.diffQueue...)
 		cmd := m.openDiff(prev, fx.Left)
 		return m, cmd
 	case tuiKeybindVimDown, key.Down:
@@ -1332,7 +1334,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if !ok || !m.isApprovable(ctx.pr) {
 			return m, nil
 		}
-		if isViewerApproved(ctx.pr) &&
+		if github.IsViewerApproved(ctx.pr) &&
 			m.approvalBlockReason(ctx.key, ctx.pr) != resultApprovalPending &&
 			msg.String() != tuiKeybindApproveNoConfirm {
 			m.confirmApprovalChange([]targetPR{{ctx.idx, ctx.pr}}, true, nil, nil)
@@ -1343,7 +1345,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		var approve tea.Cmd
 		reason := m.approvalBlockReason(ctx.key, ctx.pr)
 		if reason != resultApprovalPending {
-			remove := isViewerApproved(ctx.pr)
+			remove := github.IsViewerApproved(ctx.pr)
 			revision := m.reviewedRevision()
 			targets := []targetPR{{ctx.idx, ctx.pr}}
 			toast := m.pendingTargetsToast(approvalVerb(remove), targets)
@@ -1366,10 +1368,10 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		pr := m.rows[idx].Item.PR
 		state := strings.ToLower(pr.State)
-		if state == valueMerged {
+		if state == constant.ValueMerged {
 			return m, nil
 		}
-		if state == valueClosed {
+		if state == constant.ValueClosed {
 			actions := m.actions
 			toast := flashPending(&m, statusReopening, &pr)
 			actionCmd := m.trackActionWithToast(func() tea.Msg {
@@ -1377,7 +1379,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				err := actions.reopenPR(owner, repo, pr.Number)
 				return actionMsg{
 					index:  idx,
-					key:    makePRKey(pr),
+					key:    github.MakePRKey(pr),
 					action: tuiActionReopened,
 					err:    err,
 				}
@@ -1399,7 +1401,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				err := actions.closePR(owner, repo, pr.Number, comment, deleteBranch)
 				return actionMsg{
 					index:  idx,
-					key:    makePRKey(pr),
+					key:    github.MakePRKey(pr),
 					action: tuiActionClosed,
 					ref:    pr.Ref(),
 					url:    pr.URL,
@@ -1415,7 +1417,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		pr := m.rows[idx].Item.PR
 		state := strings.ToLower(pr.State)
-		if m.isCurrentUserPR(pr) || state == valueMerged || state == valueClosed {
+		if m.isCurrentUserPR(pr) || state == constant.ValueMerged || state == constant.ValueClosed {
 			return m, nil
 		}
 		toast := flashPending(&m, statusUnsubscribing, &pr)
@@ -1426,7 +1428,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			err := actions.removeReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
 			return actionMsg{
 				index:  idx,
-				key:    makePRKey(pr),
+				key:    github.MakePRKey(pr),
 				action: tuiActionUnsubscribed,
 				err:    err,
 			}
@@ -1439,11 +1441,11 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		pr := m.rows[idx].Item.PR
 		state := strings.ToLower(pr.State)
-		if pr.IsDraft || state == valueMerged || state == valueClosed {
+		if pr.IsDraft || state == constant.ValueMerged || state == constant.ValueClosed {
 			return m, nil
 		}
 		flash := statusAutomerging
-		if pr.MergeStatus == MergeStatusReady {
+		if pr.MergeStatus == github.MergeStatusReady {
 			flash = statusMerging
 		}
 		toast := flashPending(&m, flash, &pr)
@@ -1453,7 +1455,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			result, err := revision.merge(actions, pr)
 			return actionMsg{
 				index:  idx,
-				key:    makePRKey(pr),
+				key:    github.MakePRKey(pr),
 				action: parseMergeResult(result),
 				err:    err,
 			}
@@ -1466,10 +1468,11 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		pr := m.rows[idx].Item.PR
 		state := strings.ToLower(pr.State)
-		if m.isCurrentUserPR(pr) || pr.IsDraft || state == valueMerged || state == valueClosed {
+		if m.isCurrentUserPR(pr) || pr.IsDraft || state == constant.ValueMerged ||
+			state == constant.ValueClosed {
 			return m, nil
 		}
-		if m.approvalBlockReason(makePRKey(pr), pr) == resultApprovalPending {
+		if m.approvalBlockReason(github.MakePRKey(pr), pr) == resultApprovalPending {
 			return m, flashResult(&m, resultApprovalPending, pr.Ref(), pr.URL, false)
 		}
 		toast := flashPending(&m, statusApproveMerging, &pr)
@@ -1532,7 +1535,10 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.refreshTerminalSize()
-		return m, tea.Batch(requestWindowSizeCmd(), m.openDiffQueue([]prKey{m.detailKey}, true))
+		return m, tea.Batch(
+			requestWindowSizeCmd(),
+			m.openDiffQueue([]github.PRKey{m.detailKey}, true),
+		)
 	case tuiKeybindApprove, tuiKeybindApproveNoConfirm:
 		ctx, ok := m.actionContextForKey(m.detailKey)
 		if !ok || !m.isApprovable(ctx.pr) {
@@ -1542,7 +1548,7 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, flashResult(&m, reason, ctx.pr.Ref(), ctx.pr.URL, false)
 		}
 		targets := []targetPR{{ctx.idx, ctx.pr}}
-		remove := isViewerApproved(ctx.pr)
+		remove := github.IsViewerApproved(ctx.pr)
 		revision := m.reviewedRevision()
 		cmd := approvalChangeCmd(m.actions, targets, remove, revision)
 		refreshCmd := m.exitDetailView()
@@ -1562,14 +1568,14 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		pr := m.rows[idx].Item.PR
 		state := strings.ToLower(pr.State)
-		if pr.IsDraft || state == valueMerged || state == valueClosed {
+		if pr.IsDraft || state == constant.ValueMerged || state == constant.ValueClosed {
 			return m, nil
 		}
 		actions := m.actions
 		revision := m.reviewedRevision()
 		refreshCmd := m.exitDetailView()
 		verb := "Automerge "
-		if pr.MergeStatus == MergeStatusReady {
+		if pr.MergeStatus == github.MergeStatusReady {
 			verb = "Merge "
 		}
 		m.confirmAction = tuiActionMerge
@@ -1581,7 +1587,7 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			result, err := revision.merge(actions, pr)
 			return actionMsg{
 				index:  idx,
-				key:    makePRKey(pr),
+				key:    github.MakePRKey(pr),
 				action: parseMergeResult(result),
 				err:    err,
 			}

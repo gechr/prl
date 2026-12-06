@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	xansi "github.com/gechr/x/ansi"
 	"github.com/stretchr/testify/require"
 )
@@ -22,25 +24,25 @@ func groupTestSearchParams(terms ...searchQueryTerm) *SearchParams {
 	}
 }
 
-func groupTestPRs() []PullRequest {
-	return []PullRequest{
+func groupTestPRs() []github.PullRequest {
+	return []github.PullRequest{
 		{
-			Author:     Author{Login: "alice"},
-			Repository: Repository{Name: "api", NameWithOwner: "acme/api"},
-			State:      valueOpen,
+			Author:     github.Author{Login: "alice"},
+			Repository: github.Repository{Name: "api", NameWithOwner: "acme/api"},
+			State:      constant.ValueOpen,
 			IsDraft:    true,
-			Labels:     []Label{{Name: "bug"}, {Name: "urgent"}},
+			Labels:     []github.Label{{Name: "bug"}, {Name: "urgent"}},
 		},
 		{
-			Author:     Author{Login: "alice"},
-			Repository: Repository{Name: "web", NameWithOwner: "acme/web"},
-			State:      valueMerged,
-			Labels:     []Label{{Name: "bug"}},
+			Author:     github.Author{Login: "alice"},
+			Repository: github.Repository{Name: "web", NameWithOwner: "acme/web"},
+			State:      constant.ValueMerged,
+			Labels:     []github.Label{{Name: "bug"}},
 		},
 		{
-			Author:     Author{Login: "bob"},
-			Repository: Repository{Name: "api", NameWithOwner: "acme/api"},
-			State:      valueMerged,
+			Author:     github.Author{Login: "bob"},
+			Repository: github.Repository{Name: "api", NameWithOwner: "acme/api"},
+			State:      constant.ValueMerged,
 		},
 	}
 }
@@ -124,17 +126,17 @@ func TestBuildGroupNodes_LabelFansOut(t *testing.T) {
 }
 
 func TestBuildGroupNodes_StateTieBreaksByLifecycle(t *testing.T) {
-	prs := []PullRequest{
-		{State: valueClosed},
-		{State: valueOpen},
-		{State: valueMerged},
+	prs := []github.PullRequest{
+		{State: constant.ValueClosed},
+		{State: constant.ValueOpen},
+		{State: constant.ValueMerged},
 	}
 	nodes := buildGroupNodes(prs, []groupKey{groupState}, false)
 
 	require.Equal(t, []groupNode{
-		{Value: valueMerged, Count: 1},
-		{Value: valueOpen, Count: 1},
-		{Value: valueClosed, Count: 1},
+		{Value: constant.ValueMerged, Count: 1},
+		{Value: constant.ValueOpen, Count: 1},
+		{Value: constant.ValueClosed, Count: 1},
 	}, nodes)
 }
 
@@ -142,7 +144,7 @@ func TestBuildGroupNodes_DraftAndTie(t *testing.T) {
 	nodes := buildGroupNodes(groupTestPRs(), []groupKey{groupDraft}, false)
 
 	require.Equal(t, []groupNode{
-		{Value: valueReady, Count: 2},
+		{Value: constant.ValueReady, Count: 2},
 		{Value: valueDraft, Count: 1},
 	}, nodes)
 }
@@ -151,9 +153,9 @@ func TestCommonOwner(t *testing.T) {
 	require.Equal(t, "acme", commonOwner(groupTestPRs()))
 	require.Empty(t, commonOwner(nil))
 
-	mixed := []PullRequest{
-		{Repository: Repository{NameWithOwner: "acme/api"}},
-		{Repository: Repository{NameWithOwner: "other/web"}},
+	mixed := []github.PullRequest{
+		{Repository: github.Repository{NameWithOwner: "acme/api"}},
+		{Repository: github.Repository{NameWithOwner: "other/web"}},
 	}
 	require.Empty(t, commonOwner(mixed))
 }
@@ -167,35 +169,37 @@ func TestShouldStripGroupRepoOwner(t *testing.T) {
 }
 
 func TestGroupValues_MissingAuthorAndOwner(t *testing.T) {
-	pr := PullRequest{}
+	pr := github.PullRequest{}
 	require.Equal(t, []string{groupNoneValue}, groupValues(pr, groupAuthor, false))
 	require.Equal(t, []string{groupNoneValue}, groupValues(pr, groupOwner, false))
 
-	owned := PullRequest{Repository: Repository{Name: "api", NameWithOwner: "acme/api"}}
+	owned := github.PullRequest{
+		Repository: github.Repository{Name: "api", NameWithOwner: "acme/api"},
+	}
 	require.Equal(t, []string{"acme"}, groupValues(owned, groupOwner, false))
 	require.Equal(t, []string{"api"}, groupValues(owned, groupRepo, true))
 }
 
 func TestGroupSearchQualifier(t *testing.T) {
-	repoPR := PullRequest{
-		Repository: Repository{Name: "api", NameWithOwner: "acme/api"},
+	repoPR := github.PullRequest{
+		Repository: github.Repository{Name: "api", NameWithOwner: "acme/api"},
 	}
 	tests := []struct {
 		name  string
 		key   groupKey
 		value string
-		prs   []PullRequest
+		prs   []github.PullRequest
 		want  string
 	}{
 		{"author", groupAuthor, "alice", nil, "author:alice"},
 		{"missing author", groupAuthor, groupNoneValue, nil, ""},
-		{"short repo", groupRepo, "api", []PullRequest{repoPR}, "repo:acme/api"},
+		{"short repo", groupRepo, "api", []github.PullRequest{repoPR}, "repo:acme/api"},
 		{"owner", groupOwner, "acme", nil, "user:acme"},
-		{"merged", groupState, valueMerged, nil, "is:merged"},
-		{"open", groupState, valueOpen, nil, "state:open"},
-		{"closed", groupState, valueClosed, nil, "state:closed is:unmerged"},
+		{"merged", groupState, constant.ValueMerged, nil, "is:merged"},
+		{"open", groupState, constant.ValueOpen, nil, "state:open"},
+		{"closed", groupState, constant.ValueClosed, nil, "state:closed is:unmerged"},
 		{"draft", groupDraft, valueDraft, nil, "draft:true"},
-		{"ready", groupDraft, valueReady, nil, "draft:false"},
+		{"ready", groupDraft, constant.ValueReady, nil, "draft:false"},
 		{"label", groupLabel, "help wanted", nil, `label:"help wanted"`},
 		{"missing label", groupLabel, groupNoneValue, nil, "no:label"},
 	}
@@ -290,7 +294,7 @@ func TestBuildGroupNodesWithLinks_AccumulatesAncestorFilters(t *testing.T) {
 	)
 	api = nodes[0]
 	merged := api.Children[0]
-	require.Equal(t, valueMerged, merged.Value)
+	require.Equal(t, constant.ValueMerged, merged.Value)
 	require.Equal(
 		t,
 		githubRepoPullsURL("acme/api", baseQuery+" is:merged"),
@@ -327,7 +331,7 @@ func TestGroupNodeLabel_HyperlinksNestedSearch(t *testing.T) {
 
 	want := xansi.Force().Hyperlink(
 		wantURL,
-		styleGroupName(valueMerged, colorMerged),
+		styleGroupName(constant.ValueMerged, colorMerged),
 	) + " " + styleDim.Render("(1)")
 	require.Equal(
 		t,
@@ -547,13 +551,13 @@ func TestGroupGrid_FlowsLeftToRightWhenShorter(t *testing.T) {
 func TestRenderGroup_GridFillsWidth(t *testing.T) {
 	// All four buckets fit side by side in an 80-column terminal, so the
 	// breakdown collapses to a single row.
-	prs := make([]PullRequest, 0, 10)
+	prs := make([]github.PullRequest, 0, 10)
 	for _, a := range []struct {
 		login string
 		n     int
 	}{{"alice", 4}, {"bob", 3}, {"carol", 2}, {"dave", 1}} {
 		for range a.n {
-			prs = append(prs, PullRequest{Author: Author{Login: a.login}})
+			prs = append(prs, github.PullRequest{Author: github.Author{Login: a.login}})
 		}
 	}
 	out, err := renderGroup(
@@ -568,13 +572,13 @@ func TestRenderGroup_GridFillsWidth(t *testing.T) {
 func TestRenderGroup_FitsHeightStacks(t *testing.T) {
 	// With plenty of terminal height, the breakdown stays a single stacked
 	// column even though the buckets would fit side by side.
-	prs := make([]PullRequest, 0, 10)
+	prs := make([]github.PullRequest, 0, 10)
 	for _, a := range []struct {
 		login string
 		n     int
 	}{{"alice", 4}, {"bob", 3}, {"carol", 2}, {"dave", 1}} {
 		for range a.n {
-			prs = append(prs, PullRequest{Author: Author{Login: a.login}})
+			prs = append(prs, github.PullRequest{Author: github.Author{Login: a.login}})
 		}
 	}
 	out, err := renderGroup(
@@ -591,13 +595,13 @@ func TestRenderGroup_FitsHeightStacks(t *testing.T) {
 
 func TestRenderGroup_NoWidthStacks(t *testing.T) {
 	// The same data with no known terminal width stays a single stacked column.
-	prs := make([]PullRequest, 0, 10)
+	prs := make([]github.PullRequest, 0, 10)
 	for _, a := range []struct {
 		login string
 		n     int
 	}{{"alice", 4}, {"bob", 3}, {"carol", 2}, {"dave", 1}} {
 		for range a.n {
-			prs = append(prs, PullRequest{Author: Author{Login: a.login}})
+			prs = append(prs, github.PullRequest{Author: github.Author{Login: a.login}})
 		}
 	}
 	out, err := renderGroup(

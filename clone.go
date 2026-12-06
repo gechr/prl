@@ -13,6 +13,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/github"
 	xhuman "github.com/gechr/x/human"
 	xos "github.com/gechr/x/os"
 	xslices "github.com/gechr/x/slices"
@@ -29,14 +30,14 @@ type cloneTarget struct {
 // It uses the SSH remote format (git@github.com:owner/repo) and the VCS
 // configured via PRL_VCS (default: git).
 // When a repo has exactly one PR, the PR's head branch is checked out via --branch.
-func cloneRepos(clients *githubClients, prs []PullRequest, vcs string) error {
+func cloneRepos(clients *github.Clients, prs []github.PullRequest, vcs string) error {
 	ctx := context.Background()
-	gql, err := clients.graphQL()
+	gql, err := clients.GraphQL()
 	if err != nil {
 		clog.Debug().Err(err).Msg("Skipping GraphQL branch resolution")
 	}
 
-	targets := buildCloneTargets(clients.rest, gql, prs)
+	targets := buildCloneTargets(clients.REST, gql, prs)
 	if len(targets) == 0 {
 		return nil
 	}
@@ -178,7 +179,7 @@ func runClone(ctx context.Context, remote, branch, dir string, useJJ bool) error
 
 func fetchHeadBranchesGraphQL(
 	gql *api.GraphQLClient,
-	prs []PullRequest,
+	prs []github.PullRequest,
 ) (map[string]string, error) {
 	if gql == nil || len(prs) == 0 {
 		return map[string]string{}, nil
@@ -186,7 +187,7 @@ func fetchHeadBranchesGraphQL(
 
 	ids := make([]string, 0, len(prs))
 	repoByID := make(map[string]string, len(prs))
-	missingIDs := make([]PullRequest, 0, len(prs))
+	missingIDs := make([]github.PullRequest, 0, len(prs))
 	for _, pr := range prs {
 		if pr.NodeID == "" {
 			missingIDs = append(missingIDs, pr)
@@ -244,7 +245,7 @@ func fetchHeadBranchesGraphQL(
 
 func fetchHeadBranchesGraphQLByRepoNumber(
 	gql *api.GraphQLClient,
-	prs []PullRequest,
+	prs []github.PullRequest,
 ) (map[string]string, error) {
 	if len(prs) == 0 {
 		return map[string]string{}, nil
@@ -253,7 +254,7 @@ func fetchHeadBranchesGraphQLByRepoNumber(
 	type repoGroup struct {
 		alias string
 		nwo   string
-		prs   []PullRequest
+		prs   []github.PullRequest
 	}
 
 	grouped := make(map[string]*repoGroup)
@@ -337,7 +338,7 @@ func fetchHeadBranchesGraphQLByRepoNumber(
 
 func fetchMissingHeadBranchesREST(
 	rest *api.RESTClient,
-	prs []PullRequest,
+	prs []github.PullRequest,
 	branches map[string]string,
 ) {
 	type branchResult struct {
@@ -345,7 +346,7 @@ func fetchMissingHeadBranchesREST(
 		branch string
 	}
 
-	var missing []PullRequest
+	var missing []github.PullRequest
 	for _, pr := range prs {
 		if branches[pr.Repository.NameWithOwner] == "" {
 			missing = append(missing, pr)
@@ -360,7 +361,7 @@ func fetchMissingHeadBranchesREST(
 
 	for _, pr := range missing {
 		wg.Add(1)
-		go func(pr PullRequest) {
+		go func(pr github.PullRequest) {
 			defer wg.Done()
 			results <- branchResult{
 				nwo:    pr.Repository.NameWithOwner,
@@ -381,10 +382,10 @@ func fetchMissingHeadBranchesREST(
 func buildCloneTargets(
 	rest *api.RESTClient,
 	gql *api.GraphQLClient,
-	prs []PullRequest,
+	prs []github.PullRequest,
 ) []cloneTarget {
 	// Group PRs by NameWithOwner
-	grouped := make(map[string][]PullRequest)
+	grouped := make(map[string][]github.PullRequest)
 	var order []string
 	for _, pr := range prs {
 		nwo := pr.Repository.NameWithOwner
@@ -395,7 +396,7 @@ func buildCloneTargets(
 	}
 	xslices.SortNatural(order)
 
-	singlePRs := make([]PullRequest, 0, len(order))
+	singlePRs := make([]github.PullRequest, 0, len(order))
 	for _, nwo := range order {
 		repoPRs := grouped[nwo]
 		if len(repoPRs) == 1 {

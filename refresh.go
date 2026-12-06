@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/github"
 )
 
 const (
@@ -16,14 +17,14 @@ const (
 // metadata cache lifetime. Explicit reads still use the normal cache policy.
 type listRefreshPolicy struct {
 	now     time.Time
-	visible prKeys
+	visible github.PRKeys
 }
 
-func (p listRefreshPolicy) maxAge(pr PullRequest, status MergeStatus) time.Duration {
-	if status == MergeStatusCIPending || status == MergeStatusUnknown {
+func (p listRefreshPolicy) maxAge(pr github.PullRequest, status github.MergeStatus) time.Duration {
+	if status == github.MergeStatusCIPending || status == github.MergeStatusUnknown {
 		return 0
 	}
-	if p.visible[makePRKey(pr)] {
+	if p.visible[github.MakePRKey(pr)] {
 		return visibleStatusInterval
 	}
 	return quietStatusInterval
@@ -37,7 +38,7 @@ func (m tuiModel) viewportLines() []tuiListLine {
 }
 
 func (m tuiModel) refreshPolicy() *listRefreshPolicy {
-	visible := make(prKeys)
+	visible := make(github.PRKeys)
 	for _, line := range m.viewportLines() {
 		if line.row >= 0 {
 			visible[m.rowKeyAt(line.row)] = true
@@ -49,7 +50,10 @@ func (m tuiModel) refreshPolicy() *listRefreshPolicy {
 // cloneForRows retains only current identities outside the invalidated set.
 // In-flight fetches still write to the old cache, preserving the isolation of
 // whole-cache replacement without discarding unrelated fresh entries.
-func (c *listMetadataCache) cloneForRows(prs []PullRequest, invalid prKeys) *listMetadataCache {
+func (c *listMetadataCache) cloneForRows(
+	prs []github.PullRequest,
+	invalid github.PRKeys,
+) *listMetadataCache {
 	cloned := newListMetadataCache()
 	if c == nil {
 		return cloned
@@ -57,7 +61,7 @@ func (c *listMetadataCache) cloneForRows(prs []PullRequest, invalid prKeys) *lis
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, pr := range prs {
-		if invalid[makePRKey(pr)] {
+		if invalid[github.MakePRKey(pr)] {
 			continue
 		}
 		key, ok := listMetadataKey(pr)
@@ -71,7 +75,7 @@ func (c *listMetadataCache) cloneForRows(prs []PullRequest, invalid prKeys) *lis
 	return cloned
 }
 
-func (m *tuiModel) invalidatePRMetadata(keys prKeys) {
+func (m *tuiModel) invalidatePRMetadata(keys github.PRKeys) {
 	m.metadataCache = m.metadataCache.cloneForRows(m.confirmed.prs, keys)
 }
 

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gechr/prl/internal/constant"
 	"github.com/stretchr/testify/require"
 )
 
@@ -382,7 +383,7 @@ func TestBuildSearchQuery_UsesOwnerQualifier(t *testing.T) {
 
 func TestBuildSearchQuery_SelfRequiredUsesGitHubRequiredQualifier(t *testing.T) {
 	params, err := buildSearchQuery(&CLI{
-		Review: valueReviewFilterSelfRequired,
+		Review: constant.ReviewFilterSelfRequired,
 	}, &Config{})
 	require.NoError(t, err)
 	require.Equal(t, "is:pr archived:false state:open review:required", params.Query)

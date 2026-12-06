@@ -6,6 +6,7 @@ import (
 
 	"bloomfx.dev/bloom/canvas"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,8 +14,8 @@ func TestNativeDiffBanner(t *testing.T) {
 	pr := approvalTestPR(1)
 	m := listTUIModel(pr)
 	m.cli.Diff, m.nativeDiffText, m.tty = true, true, true
-	key := makePRKey(pr)
-	m.diffInFlight = prKeys{key: true}
+	key := github.MakePRKey(pr)
+	m.diffInFlight = github.PRKeys{key: true}
 	require.True(t, m.startInDiff())
 
 	markedView := strings.TrimPrefix(m.View().Content, diffBannerPrefix)

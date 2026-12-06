@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,7 +64,7 @@ func TestTUIAnimationsConfig(t *testing.T) {
 			m := diffTestModel(first, second)
 			m.cfg = cfg
 			m.syncDiffView()
-			dest := makePRKey(second)
+			dest := github.MakePRKey(second)
 			m.cacheDiffForTest(dest, "")
 			m, _ = pressKey(t, m, tuiKeybindNext)
 			require.Equal(t, dest, m.diffKey)

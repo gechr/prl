@@ -1,6 +1,9 @@
 package main
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/github"
+)
 
 const defaultUnapproveMessage = "Approval withdrawn by reviewer."
 
@@ -20,7 +23,7 @@ func (m tuiModel) approvalToggleTargets(targets []targetPR) ([]targetPR, []targe
 	}
 	var remove, pending []targetPR
 	for _, target := range skipped {
-		if _, ok := m.pendingApprovals[makePRKey(target.pr)]; ok {
+		if _, ok := m.pendingApprovals[github.MakePRKey(target.pr)]; ok {
 			pending = append(pending, target)
 		} else {
 			remove = append(remove, target)
@@ -46,7 +49,7 @@ func unapproveTargetsCmd(actions *ActionRunner, targets []targetPR, message stri
 		actions,
 		targets,
 		tuiActionUnapproved,
-		func(a *ActionRunner, pr PullRequest) error {
+		func(a *ActionRunner, pr github.PullRequest) error {
 			return a.unapprovePR(pr, message)
 		},
 	)

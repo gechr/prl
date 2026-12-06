@@ -13,6 +13,9 @@ import (
 	"getsteep.dev/steep/reel"
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,9 +25,9 @@ func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
 	gql, err := api.NewGraphQLClient(api.ClientOptions{
 		AuthToken: "test",
 		Host:      "github.com",
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 			calls++
-			body := decodeGraphQLBody(t, readBody(t, req.Body))
+			body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
 			operation, _, _ := strings.Cut(body.Query, "(")
 			data := map[string]any{}
 			if calls == 1 {
@@ -70,7 +73,7 @@ func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
 			}
 			response, marshalErr := json.Marshal(map[string]any{"data": data})
 			require.NoError(t, marshalErr)
-			return jsonResponse(req, http.StatusOK, string(response)), nil
+			return githubtest.JSONResponse(req, http.StatusOK, string(response)), nil
 		}),
 	})
 	require.NoError(t, err)
@@ -80,11 +83,11 @@ func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
 func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 	for _, view := range []tuiView{tuiViewDiff, tuiViewDetail} {
 		t.Run(fmt.Sprint(view), func(t *testing.T) {
-			var prs []PullRequest
+			var prs []github.PullRequest
 			for n := 1; n <= 7; n++ {
 				prs = append(prs, approvalTestPR(n))
 			}
-			prs[1].requestedRef = "archive/project#2"
+			prs[1].RequestedRef = "archive/project#2"
 			m := approvalTestModel("", prs...)
 			m.cli.Columns.Values = []string{colTitle, colStatus, colReview}
 			m.items = buildPRRowModels(prs, "", nil)
@@ -99,8 +102,8 @@ func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 			m.actions = actions
 			m.gql = m.actions.gql
 			for _, n := range []int{2, 4} {
-				key := makePRKey(prs[n-1])
-				m.beginApproval([]prKey{key})
+				key := github.MakePRKey(prs[n-1])
+				m.beginApproval([]github.PRKey{key})
 				msg := approvedMsg(key, nil)
 				msg.navigated = true
 				m, _ = updateModel(t, m, msg)
@@ -122,16 +125,20 @@ func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 			require.Equal(t, clog.ProgramStateIdle, state)
 			require.Equal(t, 2, *calls)
 			require.Equal(t, unchanged, m.items[0])
-			require.Equal(t, prs[1].requestedRef, m.confirmed.get(makePRKey(prs[1])).requestedRef)
+			require.Equal(
+				t,
+				prs[1].RequestedRef,
+				m.confirmed.get(github.MakePRKey(prs[1])).RequestedRef,
+			)
 			require.Equal(t, cursorKey, m.rowKeyAt(m.cursor))
 			require.True(t, m.selected[cursorKey])
 			for _, n := range []int{2, 4} {
-				key := makePRKey(prs[n-1])
+				key := github.MakePRKey(prs[n-1])
 				row := m.rows[m.resolveIndex(key, -1)]
-				require.Equal(t, MergeStatusReady, row.Item.MergeStatus)
-				require.Equal(t, valueReviewFilterApproved, row.Item.Review)
-				require.Equal(t, valueReadyToMerge, row.Item.MergeReason)
-				require.True(t, isViewerApproved(row.Item.PR))
+				require.Equal(t, github.MergeStatusReady, row.Item.MergeStatus)
+				require.Equal(t, constant.ReviewFilterApproved, row.Item.Review)
+				require.Equal(t, constant.ValueReadyToMerge, row.Item.MergeReason)
+				require.True(t, github.IsViewerApproved(row.Item.PR))
 				require.Equal(t, "Updated title ready approved", rowFilterText(row))
 			}
 		})
@@ -157,7 +164,7 @@ func TestUnchangedActionsDoNotQueueRefresh(t *testing.T) {
 func TestStaleReviewRefreshesAffectedHeadsWithPollingOff(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
 	first.HeadSHA, second.HeadSHA = "original", "unrelated"
-	k1, k2 := makePRKey(first), makePRKey(second)
+	k1, k2 := github.MakePRKey(first), github.MakePRKey(second)
 	stale := fmt.Errorf("review precondition: %w", errReviewChanged)
 	for _, tc := range []struct {
 		name string
@@ -228,20 +235,20 @@ func TestLateActionRefreshesAfterExit(t *testing.T) {
 	result := batch[len(batch)-1]()
 	m, _ = updateModel(t, m, result)
 	require.Equal(t, 2, *calls)
-	require.Equal(t, MergeStatusReady, m.items[0].MergeStatus)
+	require.Equal(t, github.MergeStatusReady, m.items[0].MergeStatus)
 }
 
 func TestChangedPRRefreshRejectsOlderActionState(t *testing.T) {
 	m := approvalTestModel("", approvalTestPR(1))
 	key := m.rowKeyAt(0)
 	m.markPRChanged(key)
-	gens := map[prKey]int{key: m.prChangeGen[key]}
+	gens := map[github.PRKey]int{key: m.prChangeGen[key]}
 	m.markPRChanged(key)
 	m.applyActionState(key, tuiActionClosed)
 	m, _ = updateModel(t, m, changedPRsMsg{
 		gens: gens, items: []PRRowModel{{PR: approvalTestPR(1)}},
 	})
-	require.Equal(t, valueClosed, m.prForKey(key).State)
+	require.Equal(t, constant.ValueClosed, m.prForKey(key).State)
 	require.True(t, m.changedPRs[key])
 }
 
@@ -261,14 +268,14 @@ func TestBatchRefreshIncludesOnlySuccessfulMutations(t *testing.T) {
 		action: tuiActionApproved,
 		count:  3,
 		failed: 1,
-		keys:   []prKey{k1, k2},
+		keys:   []github.PRKey{k1, k2},
 		approvals: []approvalResult{
 			{key: k1, outcome: approvePosted},
 			{key: k2, outcome: approveAlreadyViewer},
 		},
 		failures: []batchResult{{key: k3, err: errApproveTest}},
 	})
-	require.Equal(t, prKeys{k1: true}, m.changedPRs)
+	require.Equal(t, github.PRKeys{k1: true}, m.changedPRs)
 }
 
 func TestApprovalRefreshesEvenWhenMergeFails(t *testing.T) {
@@ -278,19 +285,19 @@ func TestApprovalRefreshesEvenWhenMergeFails(t *testing.T) {
 		key: key, action: tuiActionMerged, err: errors.New("merge failed"),
 		approvals: []approvalResult{{key: key, outcome: approvePosted}},
 	})
-	require.Equal(t, prKeys{key: true}, m.changedPRs)
+	require.Equal(t, github.PRKeys{key: true}, m.changedPRs)
 }
 
 func TestChangedPRRefreshPreservesPendingApproval(t *testing.T) {
-	m := approvalTestModel(valueReviewFilterSelfRequired, approvalTestPR(1))
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, approvalTestPR(1))
 	key := m.rowKeyAt(0)
 	m.markPRChanged(key)
-	m.beginApproval([]prKey{key})
+	m.beginApproval([]github.PRKey{key})
 	m, _ = updateModel(t, m, changedPRsMsg{
-		gens:  map[prKey]int{key: m.prChangeGen[key]},
-		items: buildPRRowModels([]PullRequest{approvalTestPR(1)}, "", nil),
+		gens:  map[github.PRKey]int{key: m.prChangeGen[key]},
+		items: buildPRRowModels([]github.PullRequest{approvalTestPR(1)}, "", nil),
 	})
-	require.True(t, isViewerApproved(*m.prForKey(key)))
+	require.True(t, github.IsViewerApproved(*m.prForKey(key)))
 	require.False(t, isShown(m, key))
 }
 
@@ -300,7 +307,7 @@ func TestChangedPRRefreshAfterQueryChangeIsRetried(t *testing.T) {
 	m.markPRChanged(key)
 	clear(m.changedPRs)
 	m.queryGen++
-	m, _ = updateModel(t, m, changedPRsMsg{gens: map[prKey]int{key: 1}})
+	m, _ = updateModel(t, m, changedPRsMsg{gens: map[github.PRKey]int{key: 1}})
 	require.True(t, m.changedPRs[key])
 }
 
@@ -328,17 +335,17 @@ func TestMutationPreservesInitialLoadWithAutoRefreshDisabled(t *testing.T) {
 	loaded.Title = "Loaded from server"
 	m, _ = updateModel(t, m, refreshResultMsg{
 		queryGen: queryGen,
-		items:    buildPRRowModels([]PullRequest{approvalTestPR(1), loaded}, "", nil),
+		items:    buildPRRowModels([]github.PullRequest{approvalTestPR(1), loaded}, "", nil),
 	})
 	require.False(t, m.refreshing)
-	require.Equal(t, "Loaded from server", m.itemForKey(makePRKey(loaded)).Title)
-	require.Equal(t, valueClosed, m.prForKey(key).State)
+	require.Equal(t, "Loaded from server", m.itemForKey(github.MakePRKey(loaded)).Title)
+	require.Equal(t, constant.ValueClosed, m.prForKey(key).State)
 	require.True(t, m.changedPRs[key])
 }
 
 func TestSupersededQueryRetainsEventScopes(t *testing.T) {
 	pr := approvalTestPR(1)
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	m := approvalTestModel("", pr)
 	m.queryGen++
 	m.pendingEvents = prEvents{key: eventReviews}
@@ -349,7 +356,7 @@ func TestSupersededQueryRetainsEventScopes(t *testing.T) {
 func TestDiffStatusPreservesConfirmedLifecycleAction(t *testing.T) {
 	pr := approvalTestPR(1)
 	m := approvalTestModel("", pr)
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	m.applyActionState(key, tuiActionMarkedDraft)
 	m.applyPRStatus(prStatusMsg{key: key, pr: pr})
 	require.True(t, m.prForKey(key).IsDraft)
@@ -362,25 +369,25 @@ func TestStatusReplyBeforeMutationCannotOverwriteChangedPR(t *testing.T) {
 	staleGen := m.prChangeGen[key]
 	m.markPRChanged(key)
 	fresh := approvalTestPR(1)
-	fresh.MergeStatus = MergeStatusReady
-	fresh.ReviewDecision = valueReviewApproved
+	fresh.MergeStatus = github.MergeStatusReady
+	fresh.ReviewDecision = constant.ReviewApproved
 	m, _ = updateModel(t, m, changedPRsMsg{
-		gens:  map[prKey]int{key: m.prChangeGen[key]},
-		items: buildPRRowModels([]PullRequest{fresh}, "", nil),
+		gens:  map[github.PRKey]int{key: m.prChangeGen[key]},
+		items: buildPRRowModels([]github.PullRequest{fresh}, "", nil),
 	})
 	m, _ = updateModel(t, m, prStatusMsg{
 		key: key, changeGen: staleGen, pr: approvalTestPR(1),
 	})
-	require.Equal(t, MergeStatusReady, m.prForKey(key).MergeStatus)
-	require.Equal(t, valueReviewApproved, m.prForKey(key).ReviewDecision)
+	require.Equal(t, github.MergeStatusReady, m.prForKey(key).MergeStatus)
+	require.Equal(t, constant.ReviewApproved, m.prForKey(key).ReviewDecision)
 }
 
 func TestListUpdatesRefreshSearchableCells(t *testing.T) {
 	pr, other := approvalTestPR(1), approvalTestPR(2)
 	pr.Title, other.Title = "First change", "Other change"
 	fresh := pr
-	fresh.MergeStatus, fresh.ReviewDecision = MergeStatusReady, valueReviewApproved
-	key := makePRKey(pr)
+	fresh.MergeStatus, fresh.ReviewDecision = github.MergeStatusReady, constant.ReviewApproved
+	key := github.MakePRKey(pr)
 	for _, tc := range []struct {
 		name    string
 		columns []string
@@ -392,7 +399,7 @@ func TestListUpdatesRefreshSearchableCells(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := listTUIModel(pr, other)
-			m.cli.State, m.cli.Columns.Values = valueAll, tc.columns
+			m.cli.State, m.cli.Columns.Values = constant.ValueAll, tc.columns
 			h := newTUIHarness(t, m)
 			h.Wait([]string{pr.Title, other.Title}).SendProgram(tc.msg)
 			h.Key("/").Paste(tc.query).Key("enter").Wait("/> " + tc.query).AssertNot(other.Title)
@@ -405,19 +412,19 @@ func TestListUpdatesRefreshSearchableCells(t *testing.T) {
 
 func TestStatusEventKeepsConfirmedApprovalAndHiddenRows(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
-	m := approvalTestModel(valueReviewFilterSelfRequired, first, second)
-	key := makePRKey(first)
+	m := approvalTestModel(constant.ReviewFilterSelfRequired, first, second)
+	key := github.MakePRKey(first)
 	m.settleApprovals([]approvalResult{{key: key, outcome: approveAlreadyViewer}})
-	other := makePRKey(second)
+	other := github.MakePRKey(second)
 	m.applyActionState(other, tuiActionClosed)
 	m.applyChangedPRs(
 		changedPRsMsg{
-			items:  buildPRRowModels([]PullRequest{first}, "", nil),
+			items:  buildPRRowModels([]github.PullRequest{first}, "", nil),
 			events: prEvents{key: eventStatus},
 		},
 	)
-	require.True(t, m.confirmed.get(key).viewerApproved)
-	require.True(t, m.items[0].PR.viewerApproved)
+	require.True(t, m.confirmed.get(key).ViewerApproved)
+	require.True(t, m.items[0].PR.ViewerApproved)
 	require.NotContains(t, m.diffStatus, key)
 	require.True(t, m.filterHidden[key])
 	require.True(t, m.filterHidden[other])
@@ -425,7 +432,7 @@ func TestStatusEventKeepsConfirmedApprovalAndHiddenRows(t *testing.T) {
 
 func TestDiffStatusCacheFollowsEventCoverage(t *testing.T) {
 	pr := approvalTestPR(1)
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	m := diffTestModel(pr)
 	m.gql = eventTestClient(t, mergedEventNode, eventStatus)
 	m.eventStreams = testEventStreams(http.StatusCreated)
@@ -445,19 +452,19 @@ func TestDiffStatusCacheFollowsEventCoverage(t *testing.T) {
 
 func TestEventPreservesInFlightMutationRead(t *testing.T) {
 	pr := approvalTestPR(1)
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	m := approvalTestModel("", pr)
 	m.eventStreams = testEventStreams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.close)
 	m.eventStreams.listeners[key] = func() {}
 	m.markPRChanged(key)
-	gens := map[prKey]int{key: m.prChangeGen[key]}
+	gens := map[github.PRKey]int{key: m.prChangeGen[key]}
 	clear(m.changedPRs)
 	m.eventStreams.pending[key] = eventReviews
 	m.queueReviewEvents()
 	pr.Title = "Updated title"
 	m.applyChangedPRs(
-		changedPRsMsg{gens: gens, items: buildPRRowModels([]PullRequest{pr}, "", nil)},
+		changedPRsMsg{gens: gens, items: buildPRRowModels([]github.PullRequest{pr}, "", nil)},
 	)
 	require.Equal(t, pr.Title, m.prForKey(key).Title)
 	require.Empty(t, m.changedPRs)

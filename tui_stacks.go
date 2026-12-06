@@ -6,6 +6,7 @@ import (
 
 	"bloomfx.dev/bloom/on"
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -20,7 +21,7 @@ type tuiListLine struct {
 	suffix   string
 	header   string
 	tree     string
-	stackKey prKey
+	stackKey github.PRKey
 }
 
 func (l tuiListLine) label() string {
@@ -177,7 +178,7 @@ func (m tuiModel) visibleStackIndices(indices []int) []int {
 	if !m.stacksEnabled() || len(m.collapsedStacks) == 0 {
 		return indices
 	}
-	seen := make(prKeys)
+	seen := make(github.PRKeys)
 	result := make([]int, 0, len(indices))
 	for _, idx := range indices {
 		key := m.rows[idx].Item.StackKey
@@ -192,7 +193,7 @@ func (m tuiModel) visibleStackIndices(indices []int) []int {
 	return result
 }
 
-func (m tuiModel) cursorStackKey() prKey {
+func (m tuiModel) cursorStackKey() github.PRKey {
 	if !m.stacksEnabled() || m.cursor < 0 || m.cursor >= len(m.rows) {
 		return ""
 	}
@@ -204,9 +205,9 @@ func (m tuiModel) isCollapsedRow(idx int) bool {
 		m.collapsedStacks[m.rows[idx].Item.StackKey]
 }
 
-func (m *tuiModel) toggleStack(key prKey) {
+func (m *tuiModel) toggleStack(key github.PRKey) {
 	if m.collapsedStacks == nil {
-		m.collapsedStacks = make(prKeys)
+		m.collapsedStacks = make(github.PRKeys)
 	}
 	if m.collapsedStacks[key] {
 		delete(m.collapsedStacks, key)
@@ -226,11 +227,11 @@ func (m *tuiModel) toggleStack(key prKey) {
 }
 
 type listRowClick struct {
-	pr, stack prKey
+	pr, stack github.PRKey
 	open      bool
 }
 
-func (s *tuiScreen) openRow(pr prKey) on.Handler {
+func (s *tuiScreen) openRow(pr github.PRKey) on.Handler {
 	return on.DoubleClick(func() tea.Cmd {
 		s.listClick.open = s.listClick.pr == pr
 		return nil
@@ -239,7 +240,7 @@ func (s *tuiScreen) openRow(pr prKey) on.Handler {
 
 // The handler belongs to the painted row. A refresh can reorder the model
 // before the terminal displays its next frame.
-func (s *tuiScreen) clickRow(pr, stack prKey, header bool, treeX int) on.Handler {
+func (s *tuiScreen) clickRow(pr, stack github.PRKey, header bool, treeX int) on.Handler {
 	return on.Mouse(func(e on.Event) tea.Cmd {
 		if click, ok := e.Msg.(tea.MouseClickMsg); ok && click.Button == tea.MouseLeft {
 			s.listClick = listRowClick{pr: pr}
@@ -251,10 +252,10 @@ func (s *tuiScreen) clickRow(pr, stack prKey, header bool, treeX int) on.Handler
 	})
 }
 
-func foldedStackKeys(keys []string) prKeys {
-	folded := make(prKeys, len(keys))
+func foldedStackKeys(keys []string) github.PRKeys {
+	folded := make(github.PRKeys, len(keys))
 	for _, key := range keys {
-		folded[prKey(key)] = true
+		folded[github.PRKey(key)] = true
 	}
 	return folded
 }

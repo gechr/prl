@@ -9,6 +9,7 @@ import (
 	"github.com/gechr/primer/input"
 	"github.com/gechr/primer/pick"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -64,7 +65,7 @@ func interactiveSelect(rows []TableRow, header string) ([]TableRow, error) {
 
 // interactiveEdit presents an edit TUI for the selected PRs with ctrl+n/ctrl+p navigation.
 // Bodies are fetched lazily. Changes are only submitted on ctrl+s.
-func interactiveEdit(actions *ActionRunner, prs []PullRequest) error {
+func interactiveEdit(actions *ActionRunner, prs []github.PullRequest) error {
 	entries := make([]input.EditorEntry, len(prs))
 	for i, pr := range prs {
 		entries[i] = input.EditorEntry{Label: pr.Ref(), Title: pr.Title}

@@ -13,6 +13,8 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 )
 
 var literalAuthor = regexp.MustCompile(`^author:([A-Za-z0-9_-]+)$`)
@@ -58,7 +60,7 @@ func authorSearchWindow(qualifier, sortField string, now time.Time) (searchWindo
 	}
 	last := now.UTC().Truncate(time.Second)
 	// A PR created in an old window can still have been updated today.
-	if sortField != valueCreated {
+	if sortField != constant.ValueCreated {
 		return searchWindow{first: first, last: last}, true
 	}
 	if !isRange && !strings.HasPrefix(start, ">") {
@@ -87,7 +89,7 @@ func fallbackAuthorSearch(
 	params *SearchParams,
 	limit int,
 	original error,
-) ([]PullRequest, error) {
+) ([]github.PullRequest, error) {
 	if !isUnsearchableUser(original) {
 		return nil, original
 	}
@@ -155,7 +157,7 @@ func fallbackAuthorSearch(
 	if getGQL != nil && limit > 0 && limit <= maxPerPage {
 		gql, err := getGQL()
 		if err == nil {
-			var prs []PullRequest
+			var prs []github.PullRequest
 			prs, err = compactAuthorSearch(
 				gql,
 				query,
@@ -188,8 +190,8 @@ func scanAuthorSearch(
 	query, author, sort, order string,
 	limit int,
 	window searchWindow,
-) ([]PullRequest, error) {
-	var matches []PullRequest
+) ([]github.PullRequest, error) {
+	var matches []github.PullRequest
 	stack := []searchWindow{window}
 	for len(stack) > 0 {
 		w := stack[len(stack)-1]
@@ -234,7 +236,7 @@ func scanAuthorWindow(
 	rest *api.RESTClient,
 	query, author, sort, order string,
 	limit int,
-) ([]PullRequest, bool, error) {
+) ([]github.PullRequest, bool, error) {
 	values := url.Values{
 		"q":               {query},
 		"advanced_search": {"true"},
@@ -243,7 +245,7 @@ func scanAuthorWindow(
 		"per_page":        {strconv.Itoa(maxPerPage)},
 	}
 	clog.Debug().Msg("Filtering date-bounded search results by author")
-	var matches []PullRequest
+	var matches []github.PullRequest
 	// Fetch the first page alone. It often satisfies small queries and tells us
 	// how many more pages GitHub can return. Consume prefetched pages in order
 	// so the API sort and limit still select the same PRs.
@@ -330,10 +332,10 @@ func authorSearchRetryDelay(err error) (time.Duration, bool) {
 	if !ok || (e.StatusCode != http.StatusTooManyRequests && e.StatusCode != http.StatusForbidden) {
 		return 0, false
 	}
-	if d, ok := parseRetryAfter(e.Headers.Get(headerRetryAfter)); ok {
+	if d, ok := github.ParseRetryAfter(e.Headers.Get(constant.HeaderRetryAfter)); ok {
 		return d, true
 	}
-	if d, ok := parseRateLimitReset(e.Headers); ok {
+	if d, ok := github.ParseRateLimitReset(e.Headers); ok {
 		return d, true
 	}
 	if e.StatusCode == http.StatusTooManyRequests ||

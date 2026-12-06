@@ -12,6 +12,7 @@ import (
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/x/ansi"
 )
 
@@ -169,7 +170,7 @@ func (m *tuiModel) updateToastAnimations(msg tea.Msg) tea.Cmd {
 	return tea.Batch(cmds[:m.toasts.count+1]...)
 }
 
-func flashPending(m *tuiModel, verb string, pr *PullRequest) toastID {
+func flashPending(m *tuiModel, verb string, pr *github.PullRequest) toastID {
 	return m.setPendingToast(verb, pr.Ref(), "")
 }
 

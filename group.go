@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	lg "charm.land/lipgloss/v2"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 	xstrings "github.com/gechr/x/strings"
@@ -81,7 +83,7 @@ func groupAuthorResolver(keys []groupKey, cfg *Config) *AuthorResolver {
 
 // ownerOf returns the owner portion of a PR's repository (the part before the
 // "/" in "owner/repo"), or "" when unknown.
-func ownerOf(pr PullRequest) string {
+func ownerOf(pr github.PullRequest) string {
 	if before, _, ok := strings.Cut(pr.Repository.NameWithOwner, "/"); ok {
 		return before
 	}
@@ -91,7 +93,7 @@ func ownerOf(pr PullRequest) string {
 // commonOwner returns the owner shared by every PR, or "" when the results span
 // more than one owner. Used to drop a redundant owner prefix when grouping by
 // repo, mirroring the single-owner shortening applied elsewhere.
-func commonOwner(prs []PullRequest) string {
+func commonOwner(prs []github.PullRequest) string {
 	if len(prs) == 0 {
 		return ""
 	}
@@ -107,7 +109,7 @@ func commonOwner(prs []PullRequest) string {
 // shouldStripGroupRepoOwner reports whether repo buckets can safely use bare
 // names. Multiple positive owner scopes stay qualified even when the fetched
 // sample happens to contain results from only one of them.
-func shouldStripGroupRepoOwner(prs []PullRequest, owners []string) bool {
+func shouldStripGroupRepoOwner(prs []github.PullRequest, owners []string) bool {
 	positive, _ := splitNegated(filterAllValue(owners))
 	return len(positive) <= 1 && commonOwner(prs) != ""
 }
@@ -117,7 +119,7 @@ func shouldStripGroupRepoOwner(prs []PullRequest, owners []string) bool {
 // groupNoneValue when a PR carries none), so a PR can land in several buckets.
 // When stripRepoOwner is set, repo buckets use the bare repo name because every
 // result shares one owner.
-func groupValues(pr PullRequest, key groupKey, stripRepoOwner bool) []string {
+func groupValues(pr github.PullRequest, key groupKey, stripRepoOwner bool) []string {
 	switch key {
 	case groupAuthor:
 		return []string{orNone(pr.Author.Login)}
@@ -138,12 +140,12 @@ func groupValues(pr PullRequest, key groupKey, stripRepoOwner bool) []string {
 		if pr.IsDraft {
 			return []string{valueDraft}
 		}
-		return []string{valueReady}
+		return []string{constant.ValueReady}
 	case groupLabel:
 		if len(pr.Labels) == 0 {
 			return []string{groupNoneValue}
 		}
-		return xslices.Map(pr.Labels, func(l Label) string { return orNone(l.Name) })
+		return xslices.Map(pr.Labels, func(l github.Label) string { return orNone(l.Name) })
 	default:
 		return []string{groupNoneValue}
 	}
@@ -173,14 +175,14 @@ type groupSearchFilter struct {
 
 // buildGroupNodes buckets prs by the first key, recursing into the rest to
 // produce a nested breakdown. Buckets are sorted by count (desc) then value.
-func buildGroupNodes(prs []PullRequest, keys []groupKey, stripRepoOwner bool) []groupNode {
+func buildGroupNodes(prs []github.PullRequest, keys []groupKey, stripRepoOwner bool) []groupNode {
 	return buildGroupNodesRecursive(prs, keys, stripRepoOwner, nil, nil, false)
 }
 
 // buildGroupNodesWithLinks builds the same breakdown while attaching a GitHub
 // search URL for each bucket's complete ancestor path.
 func buildGroupNodesWithLinks(
-	prs []PullRequest,
+	prs []github.PullRequest,
 	keys []groupKey,
 	stripRepoOwner bool,
 	params *SearchParams,
@@ -199,7 +201,7 @@ func buildGroupNodesWithLinks(
 // buckets. A branch becomes unlinkable when one of its values cannot be
 // expressed faithfully as a GitHub search qualifier.
 func buildGroupNodesRecursive(
-	prs []PullRequest,
+	prs []github.PullRequest,
 	keys []groupKey,
 	stripRepoOwner bool,
 	params *SearchParams,
@@ -211,7 +213,7 @@ func buildGroupNodesRecursive(
 	}
 	key, rest := keys[0], keys[1:]
 
-	buckets := make(map[string][]PullRequest)
+	buckets := make(map[string][]github.PullRequest)
 	for _, pr := range prs {
 		for _, v := range groupValues(pr, key, stripRepoOwner) {
 			buckets[v] = append(buckets[v], pr)
@@ -282,7 +284,7 @@ func groupSearchURL(params *SearchParams, path []groupSearchFilter) string {
 // groupSearchQualifier maps a bucket to the GitHub search expression that
 // selects it. prs supplies the unshortened repository identity when the
 // displayed repo bucket omits its common owner.
-func groupSearchQualifier(key groupKey, value string, prs []PullRequest) string {
+func groupSearchQualifier(key groupKey, value string, prs []github.PullRequest) string {
 	switch key {
 	case groupAuthor:
 		if value != groupNoneValue {
@@ -299,18 +301,18 @@ func groupSearchQualifier(key groupKey, value string, prs []PullRequest) string 
 		}
 	case groupState:
 		switch value {
-		case valueMerged:
+		case constant.ValueMerged:
 			return "is:merged"
-		case valueOpen:
+		case constant.ValueOpen:
 			return "state:open"
-		case valueClosed:
+		case constant.ValueClosed:
 			return "state:closed is:unmerged"
 		}
 	case groupDraft:
 		switch value {
 		case valueDraft:
 			return "draft:true"
-		case valueReady:
+		case constant.ValueReady:
 			return "draft:false"
 		}
 	case groupLabel:
@@ -322,7 +324,7 @@ func groupSearchQualifier(key groupKey, value string, prs []PullRequest) string 
 	return ""
 }
 
-func groupSearchRepo(value string, prs []PullRequest) string {
+func groupSearchRepo(value string, prs []github.PullRequest) string {
 	if len(prs) > 0 && prs[0].Repository.NameWithOwner != "" {
 		return prs[0].Repository.NameWithOwner
 	}
@@ -379,7 +381,13 @@ func sortGroupNodes(nodes []groupNode, key groupKey) {
 
 // groupStateOrder is the tie-break order for state and draft bucket values;
 // unknown values sort after all of these.
-var groupStateOrder = []string{valueMerged, valueOpen, valueReady, valueClosed, valueDraft}
+var groupStateOrder = []string{
+	constant.ValueMerged,
+	constant.ValueOpen,
+	constant.ValueReady,
+	constant.ValueClosed,
+	valueDraft,
+}
 
 // groupStateRank returns a value's position in groupStateOrder.
 func groupStateRank(value string) int {
@@ -412,7 +420,7 @@ const (
 // colour). On a TTY, every exactly representable bucket links to a GitHub
 // search for its complete ancestor path.
 func renderGroup(
-	prs []PullRequest,
+	prs []github.PullRequest,
 	keys []groupKey,
 	asJSON, tty bool,
 	entityColor func(string) color.Color,
@@ -546,11 +554,11 @@ func groupBucketColor(
 // for that state elsewhere (see prMergeStyle).
 func groupStateColor(value string) color.Color {
 	switch value {
-	case valueMerged:
+	case constant.ValueMerged:
 		return colorMerged
-	case valueClosed:
+	case constant.ValueClosed:
 		return colorRed
-	case valueOpen, valueReady:
+	case constant.ValueOpen, constant.ValueReady:
 		return colorGreen
 	case valueDraft:
 		return colorDraft

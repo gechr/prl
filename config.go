@@ -8,6 +8,8 @@ import (
 
 	"github.com/gechr/clog"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	xslices "github.com/gechr/x/slices"
@@ -249,8 +251,8 @@ func defaultConfig() map[string]any {
 		keyDefaultOwners:      []string{},
 		keyDefaultOutput:      valueTable,
 		keyDefaultReverse:     false,
-		keyDefaultSort:        valueName,
-		keyDefaultState:       valueOpen,
+		keyDefaultSort:        constant.ValueName,
+		keyDefaultState:       constant.ValueOpen,
 		keyEventStreams:       false,
 		keyPlugin:             "",
 		keyIgnoredOwners:      []string{},
@@ -348,10 +350,10 @@ func loadConfig() (*Config, error) {
 	if _, ok := parseOutputFormat(cfg.Default.Output); !ok {
 		return nil, fmt.Errorf("invalid default.output %q", cfg.Default.Output)
 	}
-	if _, ok := parseSortField(cfg.Default.Sort); !ok {
+	if _, ok := github.ParseSortField(cfg.Default.Sort); !ok {
 		return nil, fmt.Errorf("invalid default.sort %q", cfg.Default.Sort)
 	}
-	if _, ok := parsePRState(cfg.Default.State); !ok {
+	if _, ok := github.ParseState(cfg.Default.State); !ok {
 		return nil, fmt.Errorf("invalid default.state %q", cfg.Default.State)
 	}
 	cfg.Default.Columns = normalizeColumns(cfg.Default.Columns)
@@ -377,7 +379,7 @@ func loadConfig() (*Config, error) {
 
 	// Validate tui.filters.*
 	if cfg.TUI.Filters.State != "" {
-		if _, ok := parsePRState(cfg.TUI.Filters.State); !ok {
+		if _, ok := github.ParseState(cfg.TUI.Filters.State); !ok {
 			return nil, fmt.Errorf("invalid tui.filters.state %q", cfg.TUI.Filters.State)
 		}
 	}
@@ -388,18 +390,18 @@ func loadConfig() (*Config, error) {
 		return nil, err
 	}
 	if cfg.TUI.Filters.CI != "" {
-		if _, ok := parseCIFilter(cfg.TUI.Filters.CI); !ok {
+		if _, ok := github.ParseCIFilter(cfg.TUI.Filters.CI); !ok {
 			return nil, fmt.Errorf("invalid tui.filters.ci %q", cfg.TUI.Filters.CI)
 		}
 	}
 	if cfg.TUI.Filters.Review != "" {
 		cfg.TUI.Filters.Review = normalizeReviewFilterValue(cfg.TUI.Filters.Review)
 		switch cfg.TUI.Filters.Review {
-		case valueReviewFilterNone,
-			valueReviewFilterRequired,
-			valueReviewFilterSelfRequired,
-			valueReviewFilterApproved,
-			valueReviewFilterChanges:
+		case constant.ReviewFilterNone,
+			constant.ReviewFilterRequired,
+			constant.ReviewFilterSelfRequired,
+			constant.ReviewFilterApproved,
+			constant.ReviewFilterChanges:
 		default:
 			return nil, fmt.Errorf("invalid tui.filters.review %q", cfg.TUI.Filters.Review)
 		}
@@ -985,8 +987,8 @@ team_aliases: {}
 		valueAtMe,
 		defaultLimit,
 		valueTable,
-		valueName,
-		valueOpen,
+		constant.ValueName,
+		constant.ValueOpen,
 		vcsGit,
 		defaultSpinner,
 		`"`+strings.Join(defaultSpinnerColorsDark, `", "`)+`"`,

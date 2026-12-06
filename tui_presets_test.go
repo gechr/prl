@@ -15,6 +15,8 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -40,7 +42,7 @@ func assertPresetRows(t *testing.T, h *steep.Harness, labels []string) {
 func TestPresetMenuClickSelectsAndPersists(t *testing.T) {
 	failing, other := approvalTestPR(1), approvalTestPR(2)
 	failing.Title, other.Title = "Failing build", "Passing build"
-	failing.MergeStatus = MergeStatusCIFailed
+	failing.MergeStatus = github.MergeStatusCIFailed
 	m := listTUIModel(failing, other)
 	m.cli.preset = "Needs your review"
 	m.filterInput.Focus()
@@ -80,7 +82,7 @@ func TestPresetMenuClickSelectsAndPersists(t *testing.T) {
 
 func TestPresetMenuDismissesWithoutChangingSelection(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
-	first.MergeStatus, second.MergeStatus = MergeStatusCIFailed, MergeStatusCIFailed
+	first.MergeStatus, second.MergeStatus = github.MergeStatusCIFailed, github.MergeStatusCIFailed
 	m := listTUIModel(first, second)
 	m.cli.preset = "Blocked"
 	h := newTUIHarness(t, m)
@@ -465,7 +467,7 @@ func TestFilterTagsHoverAndClickOpenOptions(t *testing.T) {
 	testListSeparator(&m)
 	start, end := testControlBounds(m, filterTagsID)
 	require.Equal(t, start, end)
-	m.cli.State, m.cli.stateExplicit = valueClosed, true
+	m.cli.State, m.cli.stateExplicit = constant.ValueClosed, true
 	h := newTUIHarness(t, m)
 	tag := h.Locate(reel.Contains("state:closed"))
 	base := cellStyle(h, tag)
@@ -616,7 +618,7 @@ func TestListRowTruncatesAfterExpandingTabs(t *testing.T) {
 }
 
 func TestClicksBelowTheListLeaveTheCursor(t *testing.T) {
-	prs := make([]PullRequest, 30)
+	prs := make([]github.PullRequest, 30)
 	for i := range prs {
 		prs[i] = approvalTestPR(i + 1)
 	}

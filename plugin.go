@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/github"
 	xmaps "github.com/gechr/x/maps"
 	xslices "github.com/gechr/x/slices"
 	xstrings "github.com/gechr/x/strings"
@@ -419,7 +420,7 @@ func parseSlackSendMessages(stdout []byte, rawLines []string) []slackSendMessage
 }
 
 // pluginSlackSend marshals PRs as JSON and sends them to Slack via the plugin.
-func pluginSlackSend(cfg *Config, sendTo string, prs []PullRequest) error {
+func pluginSlackSend(cfg *Config, sendTo string, prs []github.PullRequest) error {
 	prsJSON, err := json.Marshal(prs)
 	if err != nil {
 		return fmt.Errorf("marshalling PRs: %w", err)
@@ -455,7 +456,7 @@ func parsePluginLines(output string) []string {
 	return lines
 }
 
-func logSlackSend(prs []PullRequest, sendTo string, result slackSendResult) {
+func logSlackSend(prs []github.PullRequest, sendTo string, result slackSendResult) {
 	if len(prs) == 0 {
 		return
 	}
@@ -487,7 +488,7 @@ func logSlackSend(prs []PullRequest, sendTo string, result slackSendResult) {
 	entry.Msg("Sent to Slack")
 }
 
-func logSlackSendMessage(prs []PullRequest, msg slackSendMessage) {
+func logSlackSendMessage(prs []github.PullRequest, msg slackSendMessage) {
 	entry := clog.Success()
 	addSlackPRFields(entry, prs)
 	addSlackRecipientFields(entry, msg.Channel)
@@ -497,7 +498,7 @@ func logSlackSendMessage(prs []PullRequest, msg slackSendMessage) {
 	entry.Msg("Sent to Slack")
 }
 
-func filterSkippedPRs(prs []PullRequest, skipped []string) []PullRequest {
+func filterSkippedPRs(prs []github.PullRequest, skipped []string) []github.PullRequest {
 	if len(skipped) == 0 {
 		return prs
 	}
@@ -505,7 +506,7 @@ func filterSkippedPRs(prs []PullRequest, skipped []string) []PullRequest {
 	for _, u := range skipped {
 		skip[u] = true
 	}
-	out := make([]PullRequest, 0, len(prs))
+	out := make([]github.PullRequest, 0, len(prs))
 	for _, pr := range prs {
 		if !skip[pr.URL] && !skip[pr.Repository.NameWithOwner] {
 			out = append(out, pr)
@@ -514,7 +515,7 @@ func filterSkippedPRs(prs []PullRequest, skipped []string) []PullRequest {
 	return out
 }
 
-func addSlackPRFields(entry *clog.Event, prs []PullRequest) {
+func addSlackPRFields(entry *clog.Event, prs []github.PullRequest) {
 	if len(prs) == 1 {
 		entry.Link("pr", prs[0].URL, prs[0].Ref())
 		return

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/github"
 )
 
 // Keep each candidate page cheap. Only the matches need full PR data.
@@ -114,7 +115,7 @@ func compactAuthorSearch(
 	query, author, sort, order string,
 	limit int,
 	w searchWindow,
-) ([]PullRequest, error) {
+) ([]github.PullRequest, error) {
 	const workers = 4
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -158,7 +159,7 @@ func compactAuthorSearch(
 	if len(resp.Nodes) != len(ids) {
 		return nil, errors.New("incomplete author results")
 	}
-	prs := make([]PullRequest, len(ids))
+	prs := make([]github.PullRequest, len(ids))
 	for i, node := range resp.Nodes {
 		if node == nil || node.ID != ids[i] {
 			return nil, errors.New("missing author result")

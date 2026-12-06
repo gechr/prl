@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/github"
 	xmaps "github.com/gechr/x/maps"
 	xslices "github.com/gechr/x/slices"
 )
@@ -71,7 +72,7 @@ func completeAuthors(cfg *Config) []string {
 	// Add config authors as a fallback and supplement to plugin results.
 	for _, username := range xmaps.KeysNatural(cfg.Authors) {
 		name := cfg.Authors[username]
-		if strings.EqualFold(name, BotName) {
+		if strings.EqualFold(name, github.BotName) {
 			name += " " + activeIcons.Copilot
 		}
 		results = append(results, username+tab+name)

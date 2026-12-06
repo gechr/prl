@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -14,20 +16,20 @@ func testCacheCLI() *CLI {
 	draft := false
 	return &CLI{
 		ClosedBy: CSVFlag{Values: []string{"alice"}},
-		CI:       ciStatusSuccess,
+		CI:       github.CIStatusSuccess,
 		Draft:    &draft,
 		NoBot:    true,
 		Output:   &output,
 		Quick:    true,
-		Review:   valueReviewFilterSelfRequired,
-		State:    valueOpen,
+		Review:   constant.ReviewFilterSelfRequired,
+		State:    constant.ValueOpen,
 	}
 }
 
 func testCacheParams() *SearchParams {
 	return &SearchParams{
 		Query:      "is:pr archived:false author:@me",
-		Sort:       valueUpdated,
+		Sort:       constant.ValueUpdated,
 		Order:      valueDesc,
 		PerPage:    30,
 		TotalLimit: 30,
@@ -36,33 +38,33 @@ func testCacheParams() *SearchParams {
 
 func TestListResultCacheRoundTrip(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv(envKeyGitHubToken, "cache-test-token")
+	t.Setenv(github.EnvKeyToken, "cache-test-token")
 
 	now := time.Date(2026, 6, 24, 12, 0, 0, 0, time.UTC)
-	prs := []PullRequest{
+	prs := []github.PullRequest{
 		{
 			Automerge:      true,
-			Author:         Author{Login: "alice"},
+			Author:         github.Author{Login: "alice"},
 			CreatedAt:      now.Add(-time.Hour),
 			HeadSHA:        "abc123",
 			IsDraft:        true,
-			Labels:         []Label{{Name: "bug"}},
-			MergeStatus:    MergeStatusCIFailed,
+			Labels:         []github.Label{{Name: "bug"}},
+			MergeStatus:    github.MergeStatusCIFailed,
 			NodeID:         "PR_node",
 			Number:         42,
-			Repository:     Repository{Name: "repo", NameWithOwner: "owner/repo"},
-			ReviewDecision: valueReviewApproved,
-			State:          valueOpen,
+			Repository:     github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+			ReviewDecision: constant.ReviewApproved,
+			State:          constant.ValueOpen,
 			Title:          "Fix cache",
 			TitleRaw:       " Fix cache ",
 			UpdatedAt:      now,
 			URL:            "https://github.com/owner/repo/pull/1",
 
-			automergeLoaded:      true,
-			reviewDecisionLoaded: true,
-			viewerApprovalLoaded: true,
-			viewerApproved:       true,
-			viewerIsAuthor:       true,
+			AutomergeLoaded:      true,
+			ReviewDecisionLoaded: true,
+			ViewerApprovalLoaded: true,
+			ViewerApproved:       true,
+			ViewerIsAuthor:       true,
 		},
 	}
 
@@ -76,11 +78,11 @@ func TestListResultCacheRoundTrip(t *testing.T) {
 
 func TestListResultCacheIgnoresDifferentSearch(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv(envKeyGitHubToken, "cache-test-token")
+	t.Setenv(github.EnvKeyToken, "cache-test-token")
 
 	cli := testCacheCLI()
 	params := testCacheParams()
-	require.NoError(t, saveListResultCache(cli, params, []PullRequest{{NodeID: "one"}}))
+	require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
 
 	changed := *params
 	changed.Query += " repo:other/repo"
@@ -92,14 +94,14 @@ func TestListResultCacheIgnoresDifferentSearch(t *testing.T) {
 
 func TestListResultCacheKeyIncludesLocalFilters(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv(envKeyGitHubToken, "cache-test-token")
+	t.Setenv(github.EnvKeyToken, "cache-test-token")
 
 	cli := testCacheCLI()
 	params := testCacheParams()
-	require.NoError(t, saveListResultCache(cli, params, []PullRequest{{NodeID: "one"}}))
+	require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
 
 	changed := *cli
-	changed.CI = ciStatusFailure
+	changed.CI = github.CIStatusFailure
 	got, ok, err := loadListResultCache(&changed, params, 0)
 	require.NoError(t, err)
 	require.False(t, ok)
@@ -108,11 +110,11 @@ func TestListResultCacheKeyIncludesLocalFilters(t *testing.T) {
 
 func TestListResultCacheSeparatesTUIAndWatch(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv(envKeyGitHubToken, "cache-test-token")
+	t.Setenv(github.EnvKeyToken, "cache-test-token")
 	cli := testCacheCLI()
 	cli.Interactive = true
 	params := testCacheParams()
-	require.NoError(t, saveListResultCache(cli, params, []PullRequest{{NodeID: "one"}}))
+	require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
 	watch := *cli
 	watch.Interactive = false
 	watch.Watch = true
@@ -126,11 +128,11 @@ func TestListResultCacheSeparatesTUIAndWatch(t *testing.T) {
 
 func TestListResultCacheIgnoresStaleResult(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv(envKeyGitHubToken, "cache-test-token")
+	t.Setenv(github.EnvKeyToken, "cache-test-token")
 
 	cli := testCacheCLI()
 	params := testCacheParams()
-	require.NoError(t, saveListResultCache(cli, params, []PullRequest{{NodeID: "one"}}))
+	require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{{NodeID: "one"}}))
 
 	path, _, err := listResultCachePath(cli, params)
 	require.NoError(t, err)
@@ -157,11 +159,11 @@ func TestListResultCacheIgnoresStaleResult(t *testing.T) {
 
 func TestListResultCacheAcceptsFreshResult(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv(envKeyGitHubToken, "cache-test-token")
+	t.Setenv(github.EnvKeyToken, "cache-test-token")
 
 	cli := testCacheCLI()
 	params := testCacheParams()
-	prs := []PullRequest{{NodeID: "one"}}
+	prs := []github.PullRequest{{NodeID: "one"}}
 	require.NoError(t, saveListResultCache(cli, params, prs))
 
 	got, ok, err := loadListResultCache(cli, params, tuiListResultCacheMaxAge)

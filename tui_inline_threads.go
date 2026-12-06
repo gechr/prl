@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
 )
 
 type threadSnapshot struct {
@@ -65,7 +66,7 @@ type threadCacheEntry struct {
 }
 
 type inlineThreadsMsg struct {
-	key           prKey
+	key           github.PRKey
 	head          string
 	requestedHead string
 	gen           int
@@ -82,7 +83,7 @@ func (m *tuiModel) invalidateRetargetedThreads(d diffFetchedMsg) {
 	}
 }
 
-func (m tuiModel) threadSnapshot(key prKey) *threadSnapshot {
+func (m tuiModel) threadSnapshot(key github.PRKey) *threadSnapshot {
 	entry := m.threadCache[key]
 	if entry != nil && entry.snapshot != nil && len(entry.snapshot.threads) > 0 &&
 		entry.snapshot.head == m.diffCache[key].headSHA {
@@ -91,7 +92,7 @@ func (m tuiModel) threadSnapshot(key prKey) *threadSnapshot {
 	return nil
 }
 
-func (m tuiModel) currentThreads(key prKey) []diff.Thread {
+func (m tuiModel) currentThreads(key github.PRKey) []diff.Thread {
 	if snapshot := m.threadSnapshot(key); snapshot != nil {
 		return snapshot.threads
 	}
@@ -107,7 +108,7 @@ func (m tuiModel) findThread(id string) *diff.Thread {
 	return nil
 }
 
-func (m *tuiModel) invalidateThreads(key prKey) {
+func (m *tuiModel) invalidateThreads(key github.PRKey) {
 	if entry := m.threadCache[key]; entry != nil {
 		entry.gen++
 		entry.readAt = time.Time{}
@@ -144,7 +145,7 @@ func (m *tuiModel) refreshThreads() tea.Cmd {
 		return nil
 	}
 	if m.threadCache == nil {
-		m.threadCache = make(map[prKey]*threadCacheEntry)
+		m.threadCache = make(map[github.PRKey]*threadCacheEntry)
 	}
 	entry := m.threadCache[key]
 	if entry == nil {
@@ -269,7 +270,7 @@ func (m *tuiModel) updateCachedComment(target inlineTarget, body string) {
 }
 
 type deleteCommentRequest struct {
-	key    prKey
+	key    github.PRKey
 	thread string
 	id     int64
 }
@@ -376,7 +377,7 @@ func (s *threadSnapshot) withoutComment(req deleteCommentRequest) *threadSnapsho
 }
 
 type threadResolutionRequest struct {
-	key      prKey
+	key      github.PRKey
 	thread   string
 	resolved bool
 }

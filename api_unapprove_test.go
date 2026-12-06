@@ -8,18 +8,13 @@ import (
 	"testing"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
-func testClientOptions(transport roundTripFunc) api.ClientOptions {
-	return api.ClientOptions{
-		AuthToken: "test", Host: "github.com", Transport: transport,
-	}
-}
-
-func testActionRunner(t *testing.T, transport roundTripFunc) *ActionRunner {
+func testActionRunner(t *testing.T, transport githubtest.RoundTripFunc) *ActionRunner {
 	t.Helper()
-	rest, err := api.NewRESTClient(testClientOptions(transport))
+	rest, err := api.NewRESTClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	return NewActionRunner(rest, nil)
 }
@@ -31,7 +26,7 @@ func TestUnapproveOnlyDismissesOwnApprovalsAcrossPages(t *testing.T) {
 	actions := testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 		switch {
 		case req.URL.Path == "/user":
-			return jsonResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
+			return githubtest.JSONResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
 		case req.Method == http.MethodGet:
 			require.Equal(t, "/repos/owner/repo/pulls/42/reviews", req.URL.Path)
 			require.Equal(t, "100", req.URL.Query().Get("per_page"))
@@ -48,10 +43,14 @@ func TestUnapproveOnlyDismissesOwnApprovalsAcrossPages(t *testing.T) {
 						),
 					)
 				}
-				return jsonResponse(req, http.StatusOK, "["+strings.Join(reviews, ",")+"]"), nil
+				return githubtest.JSONResponse(
+					req,
+					http.StatusOK,
+					"["+strings.Join(reviews, ",")+"]",
+				), nil
 			}
 			require.Equal(t, "2", page)
-			return jsonResponse(req, http.StatusOK, `[
+			return githubtest.JSONResponse(req, http.StatusOK, `[
 				{"id":12,"state":"APPROVED","user":{"login":"viewer"}},
 				{"id":13,"state":"COMMENTED","user":{"login":"viewer"}},
 				{"id":14,"state":"CHANGES_REQUESTED","user":{"login":"viewer"}},
@@ -65,7 +64,7 @@ func TestUnapproveOnlyDismissesOwnApprovalsAcrossPages(t *testing.T) {
 			require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 			require.Equal(t, message, body["message"])
 			dismissed = append(dismissed, req.URL.Path)
-			return jsonResponse(req, http.StatusOK, `{}`), nil
+			return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
 		}
 	})
 	require.NoError(t, actions.unapprovePR(approveTestPR(), message))
@@ -86,29 +85,37 @@ func TestUnapproveFailsWithoutWriting(t *testing.T) {
 				if req.URL.Path == "/user" {
 					switch scenario {
 					case "missing login":
-						return jsonResponse(req, http.StatusOK, `{}`), nil
+						return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
 					case "login failure":
-						return jsonResponse(
+						return githubtest.JSONResponse(
 							req,
 							http.StatusUnauthorized,
 							`{"message":"unauthorized"}`,
 						), nil
 					default:
-						return jsonResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
+						return githubtest.JSONResponse(
+							req,
+							http.StatusOK,
+							`{"login":"viewer"}`,
+						), nil
 					}
 				}
 				if scenario == "reviews failure" || req.URL.Query().Get("page") == "2" {
-					return jsonResponse(req, http.StatusForbidden, `{"message":"forbidden"}`), nil
+					return githubtest.JSONResponse(
+						req,
+						http.StatusForbidden,
+						`{"message":"forbidden"}`,
+					), nil
 				}
 				if scenario == "later page failure" {
 					review := `{"id":11,"state":"APPROVED","user":{"login":"viewer"}}`
-					return jsonResponse(
+					return githubtest.JSONResponse(
 						req,
 						http.StatusOK,
 						"["+strings.Repeat(review+",", 99)+review+"]",
 					), nil
 				}
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`[{"id":11,"state":"APPROVED","user":{"login":"someone-else"}}]`,

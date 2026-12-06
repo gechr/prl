@@ -1,4 +1,4 @@
-package main
+package github
 
 import (
 	"errors"
@@ -15,11 +15,11 @@ import (
 	xslices "github.com/gechr/x/slices"
 )
 
-const githubHost = "github.com"
+const Host = "github.com"
 
-const envKeyGitHubToken = "PRL_GITHUB_TOKEN" //nolint:gosec // env var name, not a credential
+const EnvKeyToken = "PRL_GITHUB_TOKEN" //nolint:gosec // env var name, not a credential
 
-var tokenEnvKeys = []string{envKeyGitHubToken, "GITHUB_TOKEN", "GH_TOKEN"}
+var tokenEnvKeys = []string{EnvKeyToken, "GITHUB_TOKEN", "GH_TOKEN"}
 
 func githubEnvToken() string {
 	for _, key := range tokenEnvKeys {
@@ -46,7 +46,7 @@ func (s *githubCredentialStore) resolve(refresh bool) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.value == "" || refresh {
-		value, _ := auth.TokenForHost(githubHost)
+		value, _ := auth.TokenForHost(Host)
 		if value == "" {
 			return "" // retain the last known identity if the lookup failed
 		}
@@ -55,15 +55,15 @@ func (s *githubCredentialStore) resolve(refresh bool) string {
 	return s.value
 }
 
-func githubToken() string {
+func Token() string {
 	return storedGitHubCredential.resolve(false)
 }
 
-func ensureGHAuth() error {
+func EnsureAuth() error {
 	if value := githubEnvToken(); value != "" {
 		return os.Setenv("GH_TOKEN", value)
 	}
-	if githubToken() == "" {
+	if Token() == "" {
 		return fmt.Errorf(
 			"not authenticated with GitHub (set %s or run 'gh auth login')",
 			tokenEnvKeys[0],
@@ -108,9 +108,9 @@ func (e *githubDetailError) Error() string {
 
 func (e *githubDetailError) Unwrap() error { return e.err }
 
-// withGitHubErrorDetail returns err with GitHub's own messages appended when
+// WithErrorDetail returns err with GitHub's own messages appended when
 // go-gh replaced them with its generic summary, and err untouched otherwise.
-func withGitHubErrorDetail(err error) error {
+func WithErrorDetail(err error) error {
 	detail := githubErrorDetail(err)
 	if len(detail) == 0 {
 		return err
@@ -118,8 +118,8 @@ func withGitHubErrorDetail(err error) error {
 	return &githubDetailError{err: err, detail: detail}
 }
 
-// getCurrentLogin returns the login of the authenticated GitHub user.
-func getCurrentLogin(rest *api.RESTClient) (string, error) {
+// CurrentLogin returns the login of the authenticated GitHub user.
+func CurrentLogin(rest *api.RESTClient) (string, error) {
 	var u struct {
 		Login string `json:"login"`
 	}
@@ -129,25 +129,10 @@ func getCurrentLogin(rest *api.RESTClient) (string, error) {
 	return u.Login, nil
 }
 
-// actionRunner creates an ActionRunner, initializing a GraphQL client
-// only when the CLI flags require one.
-func (clients *githubClients) actionRunner(cli *CLI) (*ActionRunner, error) {
-	var gql *api.GraphQLClient
-	if cli.Approve || cli.DeleteBranch || cli.ForceMerge || cli.MarkDraft || cli.MarkReady ||
-		cli.Merge != nil || cli.Unsubscribe {
-		var err error
-		gql, err = clients.graphQL()
-		if err != nil {
-			return nil, err
-		}
-	}
-	return NewActionRunner(clients.rest, gql), nil
-}
-
-type githubClients struct {
-	rest    *api.RESTClient
-	graphQL func() (*api.GraphQLClient, error)
-	events  func() (client.EventClient, error)
+type Clients struct {
+	REST    *api.RESTClient                    `json:"-"`
+	GraphQL func() (*api.GraphQLClient, error) `json:"-"`
+	Events  func() (client.EventClient, error) `json:"-"`
 }
 
 // go-gh resolves authentication when it builds an HTTP client. Keep a client
@@ -161,7 +146,7 @@ type githubAuthTransport struct {
 
 func (t *githubAuthTransport) newClient(refresh bool) (*http.Client, error) {
 	opts := t.options
-	if strings.EqualFold(opts.Host, githubHost) {
+	if strings.EqualFold(opts.Host, Host) {
 		opts.AuthToken = storedGitHubCredential.resolve(refresh)
 		if opts.AuthToken == "" {
 			return nil, errors.New("GitHub authentication unavailable")
@@ -224,16 +209,17 @@ func (t *githubAuthTransport) renew(previous *http.Client) (*http.Client, error)
 	return t.current, nil
 }
 
-// REST and GraphQL delegate authentication and default headers to the same
-// renewing transport. Diff downloads construct one with an unbuffered base.
-func githubAPIOptions(opts api.ClientOptions) (api.ClientOptions, error) {
+// APIOptions makes REST and GraphQL delegate authentication and default
+// headers to the same renewing transport. Diff downloads construct one with an
+// unbuffered base.
+func APIOptions(opts api.ClientOptions) (api.ClientOptions, error) {
 	opts.Host, _ = auth.DefaultHost()
 	httpClient, err := newGitHubHTTPClient(opts)
 	if err != nil {
 		return api.ClientOptions{}, err
 	}
-	if strings.EqualFold(opts.Host, githubHost) {
-		opts.AuthToken = githubToken() // prevent a second keyring lookup by the outer client
+	if strings.EqualFold(opts.Host, Host) {
+		opts.AuthToken = Token() // prevent a second keyring lookup by the outer client
 	}
 	return api.ClientOptions{
 		Host:               opts.Host,
@@ -245,12 +231,12 @@ func githubAPIOptions(opts api.ClientOptions) (api.ClientOptions, error) {
 	}, nil
 }
 
-func newGitHubClients(debug bool) (*githubClients, error) {
-	opts := api.ClientOptions{Transport: sharedGitHubRateLimiter.wrap(nil)}
+func NewClients(debug bool) (*Clients, error) {
+	opts := api.ClientOptions{Transport: SharedRateLimiter.wrap(nil)}
 	if debug {
 		opts.Log = os.Stderr
 	}
-	opts, err := githubAPIOptions(opts)
+	opts, err := APIOptions(opts)
 	if err != nil {
 		return nil, fmt.Errorf("creating GitHub client: %w", err)
 	}
@@ -265,9 +251,9 @@ func newGitHubClients(debug bool) (*githubClients, error) {
 		}
 		return gql, nil
 	})
-	return &githubClients{
-		rest:    rest,
-		graphQL: getGraphQL,
-		events:  sync.OnceValues(newEventClient),
+	return &Clients{
+		REST:    rest,
+		GraphQL: getGraphQL,
+		Events:  sync.OnceValues(NewEventClient),
 	}, nil
 }

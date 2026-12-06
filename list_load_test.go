@@ -6,22 +6,23 @@ import (
 	"testing"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
 func TestListLoadFiltersAfterEnrichment(t *testing.T) {
 	gql, err := api.NewGraphQLClient(api.ClientOptions{
 		Host: "github.com", AuthToken: "test",
-		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-			query := decodeGraphQLBody(t, readBody(t, req.Body)).Query
+		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			query := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body)).Query
 			if strings.Contains(query, "search(") {
-				return jsonResponse(
+				return githubtest.JSONResponse(
 					req,
 					http.StatusOK,
 					`{"data":{"search":{"nodes":[{"id":"P1","number":1,"state":"OPEN"},{"id":"P2","number":2,"state":"OPEN"}]}}}`,
 				), nil
 			}
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`{"data":{"mergeNodes":[{"id":"P1","mergeStateStatus":"CLEAN","reviewDecision":"APPROVED"},{"id":"P2","mergeStateStatus":"DIRTY"}],"timelineNodes":[{"id":"P1","closed":{"nodes":[]}},{"id":"P2","closed":{"nodes":[{"actor":{"login":"reviewer"}}]}}]}}`,

@@ -12,6 +12,8 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/picker"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -96,11 +98,11 @@ type filterOptionDef struct {
 // Bots value represents NoBot (true=hide). Archived value represents Archived flag (true=show).
 var filterOptionDefs = [...]filterOptionDef{
 	{"State", []filterChoice{
-		{valueOpen, valueOpen},
-		{valueClosed, valueClosed},
-		{valueMerged, valueMerged},
-		{valueReady, valueReady},
-		{valueAll, valueAll},
+		{constant.ValueOpen, constant.ValueOpen},
+		{constant.ValueClosed, constant.ValueClosed},
+		{constant.ValueMerged, constant.ValueMerged},
+		{constant.ValueReady, constant.ValueReady},
+		{constant.ValueAll, constant.ValueAll},
 	}},
 	{"Stacks", []filterChoice{{tuiHelpShow, filterChoiceTrue}, {valueHide, filterChoiceFalse}}},
 	{
@@ -113,22 +115,22 @@ var filterOptionDefs = [...]filterOptionDef{
 		"CI",
 		[]filterChoice{
 			{
-				ciStatusSuccess,
-				ciStatusSuccess,
+				github.CIStatusSuccess,
+				github.CIStatusSuccess,
 			},
-			{ciStatusFailure, ciStatusFailure},
-			{ciStatusPending, ciStatusPending},
-			{ciFilterNotFailing, ciFilterNotFailing},
-			{valueAll, ""},
+			{github.CIStatusFailure, github.CIStatusFailure},
+			{github.CIStatusPending, github.CIStatusPending},
+			{github.CIFilterNotFailing, github.CIFilterNotFailing},
+			{constant.ValueAll, ""},
 		},
 	},
 	{"Review", []filterChoice{
-		{valueReviewFilterRequired, valueReviewFilterRequired},
-		{"self-required", valueReviewFilterSelfRequired},
-		{valueReviewFilterApproved, valueReviewFilterApproved},
-		{"changes", valueReviewFilterChanges},
-		{valueReviewFilterNone, valueReviewFilterNone},
-		{valueAll, ""},
+		{constant.ReviewFilterRequired, constant.ReviewFilterRequired},
+		{"self-required", constant.ReviewFilterSelfRequired},
+		{constant.ReviewFilterApproved, constant.ReviewFilterApproved},
+		{"changes", constant.ReviewFilterChanges},
+		{constant.ReviewFilterNone, constant.ReviewFilterNone},
+		{constant.ValueAll, ""},
 	}},
 }
 
@@ -219,11 +221,11 @@ func filterChoiceIndex(row filterRow, value string) int {
 
 func (m tuiModel) defaultStateValue() string {
 	if m.cfg != nil {
-		if parsed, ok := parsePRState(m.cfg.Default.State); ok {
+		if parsed, ok := github.ParseState(m.cfg.Default.State); ok {
 			return parsed.String()
 		}
 	}
-	return valueOpen
+	return constant.ValueOpen
 }
 
 func (m tuiModel) defaultNoBotValue() bool {
@@ -493,7 +495,7 @@ func (m tuiModel) selectPreset(name string) (tea.Model, tea.Cmd) {
 // displayFilter holds the filters applied whenever rows are shown - the CI
 // filter, active preset and time range - parsed once per pass over the rows.
 type displayFilter struct {
-	ci        CIFilter
+	ci        github.CIFilter
 	preset    presetFilter
 	selfScope bool
 	cutoff    time.Time
@@ -567,7 +569,7 @@ func (m tuiModel) shows(df displayFilter, item PRRowModel) bool {
 	}
 	if !df.cutoff.IsZero() {
 		stamp := pr.UpdatedAt
-		if df.timeField == valueCreated {
+		if df.timeField == constant.ValueCreated {
 			stamp = pr.CreatedAt
 		}
 		if stamp.Before(df.cutoff) {
@@ -578,7 +580,7 @@ func (m tuiModel) shows(df displayFilter, item PRRowModel) bool {
 		return false
 	}
 	return df.preset == nil || df.preset.Matches(pr, presetContext{
-		own:       m.isCurrentUserPR(pr) || pr.viewerIsAuthor,
+		own:       m.isCurrentUserPR(pr) || pr.ViewerIsAuthor,
 		selfScope: df.selfScope,
 	})
 }
@@ -618,11 +620,11 @@ func (m tuiModel) persistFilterState() {
 // one-directional and conservative: it only ever hides rows, and skips any
 // criterion it can't evaluate offline (archived repos, unhydrated review
 // decisions), leaving those rows visible until the refresh settles it.
-func (m tuiModel) locallyFilteredKeys() prKeys {
+func (m tuiModel) locallyFilteredKeys() github.PRKeys {
 	if m.cli == nil {
 		return nil
 	}
-	hidden := make(prKeys)
+	hidden := make(github.PRKeys)
 	for i := range m.rows {
 		if !m.matchesLocalFilters(m.rows[i].Item) {
 			hidden[m.rowKeyAt(i)] = true
@@ -639,24 +641,24 @@ func (m tuiModel) locallyFilteredKeys() prKeys {
 func (m tuiModel) matchesLocalFilters(item PRRowModel) bool {
 	pr := item.PR
 	switch m.cli.PRState() {
-	case StateOpen:
-		if !strings.EqualFold(pr.State, valueOpen) {
+	case github.StateOpen:
+		if !strings.EqualFold(pr.State, constant.ValueOpen) {
 			return false
 		}
-	case StateClosed:
-		if !strings.EqualFold(pr.State, valueClosed) {
+	case github.StateClosed:
+		if !strings.EqualFold(pr.State, constant.ValueClosed) {
 			return false
 		}
-	case StateMerged:
-		if !strings.EqualFold(pr.State, valueMerged) {
+	case github.StateMerged:
+		if !strings.EqualFold(pr.State, constant.ValueMerged) {
 			return false
 		}
-	case StateReady:
-		if !strings.EqualFold(pr.State, valueOpen) || pr.IsDraft ||
-			pr.MergeStatus != MergeStatusReady {
+	case github.StateReady:
+		if !strings.EqualFold(pr.State, constant.ValueOpen) || pr.IsDraft ||
+			pr.MergeStatus != github.MergeStatusReady {
 			return false
 		}
-	case StateAll:
+	case github.StateAll:
 	}
 	if m.cli.Draft != nil && pr.IsDraft != *m.cli.Draft {
 		return false
@@ -670,31 +672,14 @@ func (m tuiModel) matchesLocalFilters(item PRRowModel) bool {
 
 // matchesLocalReviewFilter maps the review filter onto the PR's cached review
 // decision. PRs without a hydrated decision are kept, since we can't tell.
-func (m tuiModel) matchesLocalReviewFilter(pr PullRequest) bool {
+func (m tuiModel) matchesLocalReviewFilter(pr github.PullRequest) bool {
 	// Self-required drops PRs the viewer authored or has already approved,
 	// which is known even without a hydrated review decision.
-	if m.cli.Review == valueReviewFilterSelfRequired &&
-		(m.isCurrentUserPR(pr) || pr.viewerIsAuthor || isViewerApproved(pr)) {
+	if m.cli.Review == constant.ReviewFilterSelfRequired &&
+		(m.isCurrentUserPR(pr) || pr.ViewerIsAuthor || github.IsViewerApproved(pr)) {
 		return false
 	}
-	return matchesReviewDecision(pr, m.cli.Review)
-}
-
-func matchesReviewDecision(pr PullRequest, review string) bool {
-	if review == "" || !pr.reviewDecisionLoaded {
-		return true
-	}
-	switch review {
-	case valueReviewFilterApproved:
-		return pr.ReviewDecision == valueReviewApproved
-	case valueReviewFilterChanges:
-		return pr.ReviewDecision == valueReviewChanges
-	case valueReviewFilterNone:
-		return pr.ReviewDecision != valueReviewApproved && pr.ReviewDecision != valueReviewChanges
-	case valueReviewFilterRequired, valueReviewFilterSelfRequired:
-		return pr.ReviewDecision == valueReviewRequired
-	}
-	return true
+	return github.MatchesReviewDecision(pr, m.cli.Review)
 }
 
 const (
@@ -837,7 +822,7 @@ func initialTUISearchQuery(cli *CLI, cfg *Config) (*SearchParams, error) {
 
 	// Named PRs start with every row visible. Treat these filter values as
 	// session overrides so opening the options dialog preserves saved defaults.
-	cli.State, cli.stateExplicit = valueAll, true
+	cli.State, cli.stateExplicit = constant.ValueAll, true
 	cli.Draft, cli.draftExplicit = nil, true
 	cli.NoBot, cli.noBotExplicit = false, true
 	cli.Archived, cli.archivedExplicit = true, true
@@ -900,7 +885,7 @@ func (m tuiModel) activeFilterTags() []string {
 		return nil
 	}
 	var tags []string
-	if s := m.cli.PRState(); s != StateOpen {
+	if s := m.cli.PRState(); s != github.StateOpen {
 		tags = append(tags, "state:"+s.String())
 	}
 	if m.cli.Draft != nil {
@@ -917,7 +902,7 @@ func (m tuiModel) activeFilterTags() []string {
 		tags = append(tags, "archived")
 	}
 	if ci := m.cli.CIFilter(); ci.Active() {
-		tags = append(tags, "ci:"+ci.join(ciTagName))
+		tags = append(tags, "ci:"+ci.Join(ciTagName))
 	}
 	if m.cli.Review != "" {
 		tags = append(tags, "review:"+strings.ReplaceAll(m.cli.Review, "_", "-"))
@@ -926,8 +911,8 @@ func (m tuiModel) activeFilterTags() []string {
 }
 
 // ciTagName abbreviates "failure" to "fail" in the filter tag.
-func ciTagName(ci CIStatus) string {
-	if ci == CIFailure {
+func ciTagName(ci github.CIStatus) string {
+	if ci == github.CIFailure {
 		return "fail"
 	}
 	return ci.String()

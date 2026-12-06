@@ -13,6 +13,8 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -63,15 +65,15 @@ func TestStatusToastSlidesFromRight(t *testing.T) {
 }
 
 func TestPRCloseToastsStackAndCompleteIndependently(t *testing.T) {
-	prs := []PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)}
+	prs := []github.PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)}
 	m := listTUIModel(prs...)
 	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, http.MethodPatch, req.Method)
-		return jsonResponse(req, http.StatusOK, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
 	})
 	var done []actionDoneMsg
 	for _, pr := range prs {
-		m.cursor = m.resolveIndex(makePRKey(pr), -1)
+		m.cursor = m.resolveIndex(github.MakePRKey(pr), -1)
 		require.NotEqual(t, -1, m.cursor)
 		m, _ = pressKey(t, m, tuiKeybindClose)
 		model, cmd := m.confirmAccept()
@@ -147,10 +149,10 @@ func TestActionToastFinishesAfterPRLeavesList(t *testing.T) {
 			m := listTUIModel(pr, other)
 			toast := flashPending(&m, statusMerging, &pr)
 			done := m.trackActionWithToast(func() tea.Msg {
-				return actionMsg{key: makePRKey(pr), action: tuiActionMerged, err: tc.err}
+				return actionMsg{key: github.MakePRKey(pr), action: tuiActionMerged, err: tc.err}
 			}, toast)
 			m, _ = updateModel(t, m, refreshResultMsg{items: []PRRowModel{{PR: other}}})
-			require.Equal(t, -1, m.resolveIndex(makePRKey(pr), 0))
+			require.Equal(t, -1, m.resolveIndex(github.MakePRKey(pr), 0))
 
 			m, expiry := updateModel(t, m, done())
 			require.NotNil(t, expiry)
@@ -164,8 +166,8 @@ func TestActionToastFinishesAfterPRLeavesList(t *testing.T) {
 
 func TestDiffToastGroupsSelectedPRs(t *testing.T) {
 	m := numberedListTestModel(4)
-	keys := make([]prKey, 0, len(m.rows))
-	m.diffInFlight = make(prKeys)
+	keys := make([]github.PRKey, 0, len(m.rows))
+	m.diffInFlight = make(github.PRKeys)
 	for i := range m.rows {
 		key := m.rowKeyAt(i)
 		keys = append(keys, key)
@@ -189,7 +191,7 @@ func TestDiffToastGroupsSelectedPRs(t *testing.T) {
 	require.Equal(t, keys[1], m.diffAwaitKey)
 	var remaining []PRRowModel
 	for _, item := range m.items {
-		if makePRKey(item.PR) != keys[1] {
+		if github.MakePRKey(item.PR) != keys[1] {
 			remaining = append(remaining, item)
 		}
 	}
@@ -212,9 +214,9 @@ func TestDiffToastGroupsSelectedPRs(t *testing.T) {
 
 func TestSingleDiffDismissesLoadingToast(t *testing.T) {
 	pr := approvalTestPR(1)
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	m := listTUIModel(pr)
-	m.diffInFlight = prKeys{key: true}
+	m.diffInFlight = github.PRKeys{key: true}
 	previous := m.toasts.push("Draft saved", false, false)
 
 	m, _ = pressKey(t, m, tuiKeybindDiff)

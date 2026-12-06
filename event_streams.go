@@ -10,6 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/cli/cli/v2/pkg/cmd/event/client"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 )
 
 // Each listener holds one open HTTP connection.
@@ -38,13 +40,13 @@ const (
 	eventStatusAndReviews = eventStatus | eventReviews
 )
 
-type prEvents map[prKey]prEventScope
+type prEvents map[github.PRKey]prEventScope
 
-type eventTargets map[prKey]string
+type eventTargets map[github.PRKey]string
 
-func (targets eventTargets) add(pr PullRequest) {
+func (targets eventTargets) add(pr github.PullRequest) {
 	if strings.HasPrefix(pr.URL, "https://github.com/") {
-		targets[makePRKey(pr)] = pr.URL
+		targets[github.MakePRKey(pr)] = pr.URL
 	}
 }
 
@@ -63,8 +65,8 @@ func (c TUIDiffConfig) eventTypes() []string {
 type eventStreams struct {
 	eventTypes []string
 	client     func() (client.EventClient, error)
-	listeners  map[prKey]context.CancelFunc // owned by the watch or TUI loop
-	lastWorker map[prKey]chan struct{}
+	listeners  map[github.PRKey]context.CancelFunc // owned by the watch or TUI loop
+	lastWorker map[github.PRKey]chan struct{}
 	workers    sync.WaitGroup
 	stopped    chan struct{}
 	wake       chan struct{}
@@ -87,8 +89,8 @@ func newEventStreams(
 	return &eventStreams{
 		eventTypes: eventTypes,
 		client:     getClient,
-		listeners:  make(map[prKey]context.CancelFunc),
-		lastWorker: make(map[prKey]chan struct{}),
+		listeners:  make(map[github.PRKey]context.CancelFunc),
+		lastWorker: make(map[github.PRKey]chan struct{}),
 		stopped:    make(chan struct{}),
 		wake:       make(chan struct{}, 1),
 		failed:     make(chan struct{}, 1),
@@ -110,7 +112,7 @@ func (s *eventStreams) close() {
 	}
 }
 
-func (s *eventStreams) sync(prs []PullRequest) {
+func (s *eventStreams) sync(prs []github.PullRequest) {
 	if s == nil {
 		return
 	}
@@ -179,7 +181,7 @@ func (s *eventStreams) attach(wanted eventTargets) {
 
 // Delay the first notification briefly to batch simultaneous attachments. After
 // a read, accumulate new events until the normal minimum refresh interval.
-func (s *eventStreams) queue(ctx context.Context, key prKey, scope prEventScope) {
+func (s *eventStreams) queue(ctx context.Context, key github.PRKey, scope prEventScope) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if ctx.Err() != nil {
@@ -190,11 +192,12 @@ func (s *eventStreams) queue(ctx context.Context, key prKey, scope prEventScope)
 
 // After a push GitHub may still report a conflict or have no checks yet.
 // Use the batch timer for at most two more reads while either condition holds.
-func (s *eventStreams) followUpHead(pr PullRequest, scope prEventScope) {
-	if pr.State != valueOpen || (!pr.awaitingChecks && pr.MergeStatus != MergeStatusConflict) {
+func (s *eventStreams) followUpHead(pr github.PullRequest, scope prEventScope) {
+	if pr.State != constant.ValueOpen ||
+		(!pr.AwaitingChecks && pr.MergeStatus != github.MergeStatusConflict) {
 		return
 	}
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	if _, active := s.listeners[key]; !active {
 		return
 	}
@@ -211,7 +214,7 @@ func (s *eventStreams) followUpHead(pr PullRequest, scope prEventScope) {
 }
 
 // Caller holds mu. Combine scopes so pushes and follow-up probes share a single read.
-func (s *eventStreams) enqueue(key prKey, scope prEventScope) {
+func (s *eventStreams) enqueue(key github.PRKey, scope prEventScope) {
 	if len(s.pending) == 0 && s.timer == nil {
 		s.timer = time.AfterFunc(max(eventBatchDelay, time.Until(s.nextRead)), func() {
 			s.mu.Lock()
@@ -242,7 +245,7 @@ func (s *eventStreams) retryRead(changed prEvents, err error) time.Time {
 	return time.Now().Add(delay)
 }
 
-func (s *eventStreams) hasPending(key prKey) bool {
+func (s *eventStreams) hasPending(key github.PRKey) bool {
 	if s == nil {
 		return false
 	}

@@ -19,6 +19,7 @@ import (
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -420,7 +421,7 @@ func TestInputConfirmDialogRestoresCanceledDraftForSamePR(t *testing.T) {
 	m.actions = testActionRunner(t, func(r *http.Request) (*http.Response, error) {
 		require.Equal(t, http.MethodPost, r.Method)
 		require.Equal(t, "/repos/owner/repo/issues/1/comments", r.URL.Path)
-		return jsonResponse(r, http.StatusCreated, "{}"), nil
+		return githubtest.JSONResponse(r, http.StatusCreated, "{}"), nil
 	})
 	h := newTUIHarness(t, m)
 	firstPrompt, secondPrompt := "Comment on "+first.Ref()+"?", "Comment on "+second.Ref()+"?"
@@ -768,7 +769,7 @@ func TestBatchCloseDeletesStackedBranches(t *testing.T) {
 		case http.MethodPatch:
 			number := path.Base(r.URL.Path)
 			closed[number] = true
-			return jsonResponse(r, http.StatusOK, fmt.Sprintf(
+			return githubtest.JSONResponse(r, http.StatusOK, fmt.Sprintf(
 				`{"head":{"ref":%q,"repo":{"full_name":"owner/repo"}}}`, heads[number])), nil
 		case http.MethodPost:
 			var body struct {
@@ -782,16 +783,16 @@ func TestBatchCloseDeletesStackedBranches(t *testing.T) {
 			if body.Variables["ref"] == "bottom" && !closed["2"] {
 				stacked = `{"number":2,"repository":{"nameWithOwner":"owner/repo"}}`
 			}
-			return jsonResponse(r, http.StatusOK, `{"data":{"repository":{`+
+			return githubtest.JSONResponse(r, http.StatusOK, `{"data":{"repository":{`+
 				`"ref":{"associatedPullRequests":{"nodes":[]}},`+
 				`"pullRequests":{"nodes":[`+stacked+`]}}}}`), nil
 		default:
 			deleted = append(deleted, r.URL.Path)
-			return jsonResponse(r, http.StatusNoContent, ""), nil
+			return githubtest.JSONResponse(r, http.StatusNoContent, ""), nil
 		}
 	}
 	actions := testActionRunner(t, transport)
-	gql, err := api.NewGraphQLClient(testClientOptions(transport))
+	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
 	require.NoError(t, err)
 	actions.gql = gql
 	targets := []targetPR{{0, bottom}, {1, top}, {2, twin}}

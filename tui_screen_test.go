@@ -12,6 +12,7 @@ import (
 	"getsteep.dev/steep/reel"
 	"getsteep.dev/steep/reel/vt"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/github"
 	"github.com/stretchr/testify/require"
 )
 
@@ -111,7 +112,7 @@ func TestListHoverClearsAfterReview(t *testing.T) {
 			m, _ = updateModel(
 				t,
 				m,
-				detailFetchedMsg{key: makePRKey(pr), reviewVersion: m.reviewVersion(pr)},
+				detailFetchedMsg{key: github.MakePRKey(pr), reviewVersion: m.reviewVersion(pr)},
 			)
 			require.Equal(t, tuiViewDetail, m.view)
 			m.View()
@@ -133,7 +134,7 @@ func TestListScrollbarDropsDragLostInAnotherView(t *testing.T) {
 	require.Positive(t, m.offset)
 	// The button is still held when the detail view takes the mouse.
 	m.view = tuiViewDetail
-	m.detailKey = makePRKey(m.rows[m.cursor].Item.PR)
+	m.detailKey = github.MakePRKey(m.rows[m.cursor].Item.PR)
 	m.detailLines = m.renderDetailContent()
 	m.View()
 	m, _ = updateModel(t, m, tea.MouseReleaseMsg{X: 5, Y: 5, Button: tea.MouseLeft})

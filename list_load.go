@@ -3,6 +3,8 @@ package main
 import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 )
 
 type listLoader struct {
@@ -14,7 +16,7 @@ type listLoader struct {
 }
 
 type listResult struct {
-	prs        []PullRequest
+	prs        []github.PullRequest
 	rawFetched int  // before local filters, for the GitHub search cap
 	matched    bool // before enrichment, for the one-shot empty-result exit code
 }
@@ -54,12 +56,12 @@ func (l listLoader) load(cli *CLI, params *SearchParams) (listResult, error) {
 	}
 	if cli.Quick && !needStatus {
 		for i := range prs {
-			if prs[i].State == valueOpen {
-				prs[i].MergeStatus = MergeStatusBlocked
+			if prs[i].State == constant.ValueOpen {
+				prs[i].MergeStatus = github.MergeStatusBlocked
 			}
 		}
 	}
-	if cli.PRState() == StateReady {
+	if cli.PRState() == github.StateReady {
 		prs = filterReady(prs)
 	}
 	if ci := cli.CIFilter(); !l.browse && ci.Active() {
@@ -80,10 +82,10 @@ func (l listLoader) timelineLogins(values []string) (map[string]bool, error) {
 
 func (l listLoader) enrich(
 	cli *CLI,
-	prs []PullRequest,
+	prs []github.PullRequest,
 	req listMetadataRequest,
 	closed, merged map[string]bool,
-) ([]PullRequest, error) {
+) ([]github.PullRequest, error) {
 	stacks := l.browse || cli.IsInteractive()
 	if !stacks && req == (listMetadataRequest{}) {
 		return prs, nil

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	xslices "github.com/gechr/x/slices"
@@ -600,7 +601,7 @@ func reviewConfirmOptValues(
 	return vals
 }
 
-func (m tuiModel) prepareAIReviewConfirm(pr PullRequest, idx int) tuiModel {
+func (m tuiModel) prepareAIReviewConfirm(pr github.PullRequest, idx int) tuiModel {
 	prCopy := pr
 	provider := configuredReviewProvider(m.cfg)
 	model := configuredReviewModel(m.cfg, provider)
@@ -642,7 +643,7 @@ func (m tuiModel) prepareAIReviewConfirm(pr PullRequest, idx int) tuiModel {
 		}
 		return func() tea.Msg {
 			err := launchAIReview(prCopy, prompt, m.cfg, launch)
-			return aiReviewMsg{index: idx, key: makePRKey(prCopy), err: err}
+			return aiReviewMsg{index: idx, key: github.MakePRKey(prCopy), err: err}
 		}
 	}
 	return m
@@ -651,7 +652,7 @@ func (m tuiModel) prepareAIReviewConfirm(pr PullRequest, idx int) tuiModel {
 // launchAIReview opens a new terminal tab, clones the PR there, and
 // launches an AI review session in that tab. Cloning happens in the new tab
 // so SSH prompts and progress are visible to the user.
-func launchAIReview(pr PullRequest, prompt string, cfg *Config, launch reviewLaunch) error {
+func launchAIReview(pr github.PullRequest, prompt string, cfg *Config, launch reviewLaunch) error {
 	ctx := context.Background()
 	launcher := currentAIReviewLauncher()
 	if launcher == aiReviewLauncherNone {
@@ -939,7 +940,7 @@ func launchAIReviewRex(ctx context.Context, launchFile, tabTitle string) error {
 }
 
 func buildAIReviewCommand(
-	pr PullRequest,
+	pr github.PullRequest,
 	promptFile string,
 	cfg *Config,
 	launch reviewLaunch,
@@ -993,7 +994,7 @@ func buildAIReviewCommand(
 	return baseCmd + buildClaudeReviewCommand(cmdModel, cmdEffort, prompt, launch.isYolo) + cleanup
 }
 
-func aiReviewDir(pr PullRequest, promptFile string) string {
+func aiReviewDir(pr github.PullRequest, promptFile string) string {
 	cacheHome, err := shell.CacheDir()
 	if err != nil {
 		cacheHome = filepath.Join(os.TempDir(), ".cache")

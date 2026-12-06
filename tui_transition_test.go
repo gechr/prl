@@ -15,6 +15,8 @@ import (
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/primer/scrollwheel"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -24,13 +26,13 @@ func TestStartInDiff(t *testing.T) {
 		m := approvalTestModel("", first, hidden, last)
 		m.cfg = &Config{}
 		m.cli.Diff, m.cli.Interactive = true, interactive
-		m.filterHidden = prKeys{makePRKey(hidden): true}
+		m.filterHidden = github.PRKeys{github.MakePRKey(hidden): true}
 		prior := m.toasts.push("Previous result", false, false)
 		require.True(t, m.startInDiff())
 		m.dismissToast(prior)
 		require.Equal(t, tuiViewDiff, m.view)
-		require.Equal(t, makePRKey(first), m.diffAwaitKey)
-		require.Equal(t, []prKey{makePRKey(last)}, m.diffQueue)
+		require.Equal(t, github.MakePRKey(first), m.diffAwaitKey)
+		require.Equal(t, []github.PRKey{github.MakePRKey(last)}, m.diffQueue)
 		require.Empty(t, m.selected)
 		want := statusDiffing + " " + first.Ref()
 		require.Equal(t, want, ansi.Strip(m.toasts.latest().text))
@@ -46,14 +48,14 @@ func TestStartInDiff(t *testing.T) {
 			require.False(t, loading.diffLoading)
 		}
 
-		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first)})
-		require.Equal(t, makePRKey(first), m.diffKey)
+		m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(first)})
+		require.Equal(t, github.MakePRKey(first), m.diffKey)
 		_, _, hasHeader := strings.Cut(ansi.Strip(m.View().Content), first.Ref()+" »")
 		require.True(t, hasHeader)
 		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
-		require.Equal(t, makePRKey(last), m.diffAwaitKey)
-		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(last), diff: "+last"})
-		require.Equal(t, makePRKey(last), m.diffKey)
+		require.Equal(t, github.MakePRKey(last), m.diffAwaitKey)
+		m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(last), diff: "+last"})
+		require.Equal(t, github.MakePRKey(last), m.diffKey)
 		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 		require.Equal(t, !interactive, m.quitting)
 		if interactive {
@@ -70,8 +72,8 @@ func TestDirectDiffLoadingBorderAnimates(t *testing.T) {
 	m := listTUIModel(pr)
 	m.cli.Diff = true
 	m.cfg.TUI.Animations.Enabled = true
-	key := makePRKey(pr)
-	m.diffInFlight = prKeys{key: true}
+	key := github.MakePRKey(pr)
+	m.diffInFlight = github.PRKeys{key: true}
 	require.True(t, m.startInDiff())
 
 	h := newTUIHarness(t, m)
@@ -86,7 +88,7 @@ func TestDirectDiffLoadingBorderAnimates(t *testing.T) {
 func TestStartInDiffUsesArgumentOrder(t *testing.T) {
 	first, hidden, last := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
 	last.Repository.NameWithOwner = "org/project"
-	last.requestedRef = "org/previous#3"
+	last.RequestedRef = "org/previous#3"
 	middle := approvalTestPR(4)
 	for _, interactive := range []bool{false, true} {
 		m := approvalTestModel("", first, hidden, cachedPR(last).pullRequest(), middle)
@@ -102,18 +104,22 @@ func TestStartInDiffUsesArgumentOrder(t *testing.T) {
 		if !interactive {
 			m.params = params
 		}
-		m.filterHidden = prKeys{makePRKey(hidden): true}
+		m.filterHidden = github.PRKeys{github.MakePRKey(hidden): true}
 
 		require.True(t, m.startInDiff())
-		require.Equal(t, makePRKey(last), m.diffAwaitKey)
-		require.Equal(t, []prKey{makePRKey(first), makePRKey(middle)}, m.diffQueue)
-		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(last), diff: "+last"})
+		require.Equal(t, github.MakePRKey(last), m.diffAwaitKey)
+		require.Equal(
+			t,
+			[]github.PRKey{github.MakePRKey(first), github.MakePRKey(middle)},
+			m.diffQueue,
+		)
+		m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(last), diff: "+last"})
 		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyRight})
-		require.Equal(t, makePRKey(first), m.diffAwaitKey)
-		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first), diff: "+first"})
+		require.Equal(t, github.MakePRKey(first), m.diffAwaitKey)
+		m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(first), diff: "+first"})
 		m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyLeft})
-		require.Equal(t, makePRKey(last), m.diffKey)
-		require.Equal(t, makePRKey(first), m.rowKeyAt(0))
+		require.Equal(t, github.MakePRKey(last), m.diffKey)
+		require.Equal(t, github.MakePRKey(first), m.rowKeyAt(0))
 	}
 }
 
@@ -125,8 +131,8 @@ func TestStartInDiffSkipsFailedFetches(t *testing.T) {
 		m.cli.Diff, m.cli.Interactive = true, interactive
 		require.True(t, m.startInDiff())
 		failure := fmt.Errorf("diff unavailable")
-		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first), err: failure})
-		require.Equal(t, makePRKey(last), m.diffAwaitKey)
+		m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(first), err: failure})
+		require.Equal(t, github.MakePRKey(last), m.diffAwaitKey)
 		want := "Diff failed: " + failure.Error()
 		require.Equal(t, want, ansi.Strip(m.toasts.latest().text))
 		require.True(t, m.toasts.latest().isErr)
@@ -136,7 +142,7 @@ func TestStartInDiffSkipsFailedFetches(t *testing.T) {
 			[]string{"│ " + pending + " │", "│ " + want + " │"},
 			toastLabels(m.View().Content),
 		)
-		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(last), err: failure})
+		m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(last), err: failure})
 		if interactive {
 			require.Equal(t, tuiViewList, m.view)
 			require.True(t, m.toasts.latest().isErr)
@@ -154,7 +160,7 @@ func TestDiffOnlyWaitsForLastApproval(t *testing.T) {
 	m, _ = pressKey(t, m, "a")
 	require.True(t, m.quitAfterActions)
 	require.False(t, m.quitting)
-	msg := approvedMsg(makePRKey(pr), nil)
+	msg := approvedMsg(github.MakePRKey(pr), nil)
 	msg.navigated = true
 	m, _ = updateModel(t, m, actionDoneMsg{msg: msg})
 	require.True(t, m.quitting)
@@ -189,8 +195,8 @@ func TestDiffSlideKeepsFrameStationary(t *testing.T) {
 	newLine := "short"
 	m.diff = strings.Repeat(oldLine+nl, 30)
 	m.applyWindowSize(bodyWidth+2, 12)
-	dest := makePRKey(second)
-	m.diffCache = map[prKey]diffFetchedMsg{
+	dest := github.MakePRKey(second)
+	m.diffCache = map[github.PRKey]diffFetchedMsg{
 		dest: {key: dest, diff: strings.Repeat(newLine+nl, 30), fetchedAt: time.Now()},
 	}
 
@@ -221,16 +227,16 @@ func TestDetailNavigationFollowsFilteredList(t *testing.T) {
 		switch req.URL.Path {
 		case "/repos/owner/repo/pulls/1":
 			firstReads.Add(1)
-			return jsonResponse(req, http.StatusOK, `{"body":"First description"}`), nil
+			return githubtest.JSONResponse(req, http.StatusOK, `{"body":"First description"}`), nil
 		case "/repos/owner/repo/pulls/3":
 			lastReads.Add(1)
-			return jsonResponse(req, http.StatusOK, `{"body":"Last description"}`), nil
+			return githubtest.JSONResponse(req, http.StatusOK, `{"body":"Last description"}`), nil
 		default:
 			if strings.HasSuffix(req.URL.Path, "/files") ||
 				strings.HasSuffix(req.URL.Path, "/reviews") {
-				return jsonResponse(req, http.StatusOK, `[]`), nil
+				return githubtest.JSONResponse(req, http.StatusOK, `[]`), nil
 			}
-			return jsonResponse(req, http.StatusNotFound, `{}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{}`), nil
 		}
 	})
 	h := newTUIHarness(t, m)
@@ -250,9 +256,9 @@ func TestDetailNavigationFollowsFilteredList(t *testing.T) {
 func TestDismissedDetailNavigationIgnoresLateReply(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
 	m := listTUIModel(first, second)
-	m.view, m.detailKey = tuiViewDetail, makePRKey(first)
-	m.openDetail(m.resolveIndex(makePRKey(second), -1), fx.Right)
-	late := detailFetchedMsg{reviewVersion: m.reviewVersion(second), key: makePRKey(second)}
+	m.view, m.detailKey = tuiViewDetail, github.MakePRKey(first)
+	m.openDetail(m.resolveIndex(github.MakePRKey(second), -1), fx.Right)
+	late := detailFetchedMsg{reviewVersion: m.reviewVersion(second), key: github.MakePRKey(second)}
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	m, _ = updateModel(t, m, late)
 	require.Equal(t, tuiViewList, m.view)
@@ -326,19 +332,19 @@ func TestDialogDismissalPreservesPendingDetail(t *testing.T) {
 func TestActionCompletionPreservesPendingPreviousDiff(t *testing.T) {
 	first, second, third := approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)
 	m := diffTestModel(second, third, first)
-	prev := makePRKey(first)
-	m.diffHistory, m.diffQueue = []prKey{prev}, []prKey{makePRKey(third)}
-	m.diffInFlight = prKeys{prev: true}
+	prev := github.MakePRKey(first)
+	m.diffHistory, m.diffQueue = []github.PRKey{prev}, []github.PRKey{github.MakePRKey(third)}
+	m.diffInFlight = github.PRKeys{prev: true}
 	m, _ = pressKey(t, m, tuiKeybindPrev)
 	require.Equal(t, prev, m.diffAwaitKey)
-	m, _ = updateModel(t, m, actionMsg{key: makePRKey(second), action: tuiActionCommented})
+	m, _ = updateModel(t, m, actionMsg{key: github.MakePRKey(second), action: tuiActionCommented})
 	require.Equal(t, prev, m.diffAwaitKey)
-	require.Equal(t, []prKey{makePRKey(second), makePRKey(third)}, m.diffQueue)
+	require.Equal(t, []github.PRKey{github.MakePRKey(second), github.MakePRKey(third)}, m.diffQueue)
 }
 
 func TestMissingAwaitedDiffClearsLoadingStatus(t *testing.T) {
 	m := diffTestModel(approvalTestPR(1))
-	key := makePRKey(approvalTestPR(2))
+	key := github.MakePRKey(approvalTestPR(2))
 	m.diffLoading, m.diffAwaitKey = true, key
 	m.diffToast = m.setPendingToast("Loading", "", "")
 	m, _ = updateModel(t, m, diffFetchedMsg{key: key, index: -1})
@@ -350,14 +356,14 @@ func TestMissingAwaitedDiffClearsLoadingStatus(t *testing.T) {
 func TestDetailRefreshAfterEventKeepsCachedNavigation(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1), approvalTestPR(2))
 	first, second := m.rows[0].Item.PR, m.rows[1].Item.PR
-	k1, k2 := makePRKey(first), makePRKey(second)
+	k1, k2 := github.MakePRKey(first), github.MakePRKey(second)
 	m.eventStreams = testEventStreams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.close)
 	m.eventStreams.listeners[k1] = func() {}
-	result := func(pr PullRequest, body string) detailFetchedMsg {
+	result := func(pr github.PullRequest, body string) detailFetchedMsg {
 		return detailFetchedMsg{
 			reviewVersion: m.reviewVersion(pr), fetchedAt: time.Now(),
-			key: makePRKey(pr), detail: PRDetail{Body: body},
+			key: github.MakePRKey(pr), detail: PRDetail{Body: body},
 		}
 	}
 	m.openDetail(m.resolveIndex(k1, -1), 0)
@@ -391,13 +397,13 @@ func TestDetailRefreshAfterEventKeepsCachedNavigation(t *testing.T) {
 func TestFirstDetailVisitAfterPrefetchInvalidation(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1), approvalTestPR(2))
 	first, second := m.rows[0].Item.PR, m.rows[1].Item.PR
-	k1, k2 := makePRKey(first), makePRKey(second)
+	k1, k2 := github.MakePRKey(first), github.MakePRKey(second)
 	m.eventStreams = testEventStreams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.close)
 	m.eventStreams.listeners[k2] = func() {}
-	result := func(pr PullRequest, body string) detailFetchedMsg {
+	result := func(pr github.PullRequest, body string) detailFetchedMsg {
 		return detailFetchedMsg{
-			key: makePRKey(pr), reviewVersion: m.reviewVersion(pr),
+			key: github.MakePRKey(pr), reviewVersion: m.reviewVersion(pr),
 			fetchedAt: time.Now(), detail: PRDetail{Body: body},
 		}
 	}
@@ -422,7 +428,7 @@ func TestFirstDetailVisitAfterPrefetchInvalidation(t *testing.T) {
 func TestDiffHeadEventRefreshesOnlyChangedContent(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
 	m := diffTestModel(first, second)
-	k1, k2 := makePRKey(first), makePRKey(second)
+	k1, k2 := github.MakePRKey(first), github.MakePRKey(second)
 	m.eventStreams = testEventStreams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.close)
 	m.eventStreams.listeners[k1] = func() {}
@@ -460,7 +466,7 @@ func TestOutdatedDiffBlocksReviewActions(t *testing.T) {
 		t.Run(binding, func(t *testing.T) {
 			pr := approvalTestPR(1)
 			m := diffTestModel(pr)
-			key := makePRKey(pr)
+			key := github.MakePRKey(pr)
 			m.openDiff(key, 0)
 			m, _ = updateModel(t, m, diffFetchedMsg{key: key, diff: "+initial"})
 			m.invalidateDiffHead(key)
@@ -491,19 +497,19 @@ func TestOutdatedDiffBlocksReviewActions(t *testing.T) {
 func TestSubscribedReviewRevalidatesContentAfterQuietInterval(t *testing.T) {
 	pr := approvalTestPR(1)
 	pr.HeadSHA = "same"
-	key := makePRKey(pr)
+	key := github.MakePRKey(pr)
 	m := listTUIModel(pr)
 	m.eventStreams = testEventStreams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.close)
 	m.eventStreams.listeners[key] = func() {}
 	old := time.Now().Add(-quietStatusInterval)
-	m.detailCache = map[prKey]detailFetchedMsg{key: {
+	m.detailCache = map[github.PRKey]detailFetchedMsg{key: {
 		reviewVersion: m.reviewVersion(pr), fetchedAt: old, detail: PRDetail{Body: "Earlier body"},
 	}}
 	m.openDetail(0, 0)
 	require.Equal(t, "Earlier body", m.detail.Body)
 	require.True(t, m.detailInFlight[key])
-	m.diffCache = map[prKey]diffFetchedMsg{key: {
+	m.diffCache = map[github.PRKey]diffFetchedMsg{key: {
 		key: key, headSHA: pr.HeadSHA, diff: "+earlier", fetchedAt: old, visited: true,
 	}}
 	m.openDiff(key, 0)
@@ -514,7 +520,7 @@ func TestSubscribedReviewRevalidatesContentAfterQuietInterval(t *testing.T) {
 func TestFailedDiffNavigationKeepsRefreshedPatch(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
 	m := diffTestModel(first, second)
-	active := makePRKey(first)
+	active := github.MakePRKey(first)
 	m.openDiff(active, 0)
 	m, _ = updateModel(t, m, diffFetchedMsg{key: active, diff: "+old"})
 	m.invalidateDiffHead(active)
@@ -525,7 +531,7 @@ func TestFailedDiffNavigationKeepsRefreshedPatch(t *testing.T) {
 		m,
 		diffFetchedMsg{key: active, headGen: m.diffHeadGen[active], diff: "+fresh"},
 	)
-	m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(second), err: errApproveTest})
+	m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(second), err: errApproveTest})
 	require.False(t, m.diffLoading)
 	require.Equal(t, active, m.diffKey)
 	require.Equal(t, "+fresh", m.diff)
@@ -534,7 +540,7 @@ func TestFailedDiffNavigationKeepsRefreshedPatch(t *testing.T) {
 func TestFailedDetailNavigationResumesStaleRefresh(t *testing.T) {
 	m := listTUIModel(approvalTestPR(1), approvalTestPR(2))
 	first, second := m.rows[0].Item.PR, m.rows[1].Item.PR
-	active := makePRKey(first)
+	active := github.MakePRKey(first)
 	m.eventStreams = testEventStreams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.close)
 	m.eventStreams.listeners[active] = func() {}
@@ -557,7 +563,7 @@ func TestFailedDetailNavigationResumesStaleRefresh(t *testing.T) {
 	require.False(t, m.detailInFlight[active])
 
 	m, _ = updateModel(t, m, detailFetchedMsg{
-		key: makePRKey(second), reviewVersion: m.reviewVersion(second), err: errApproveTest,
+		key: github.MakePRKey(second), reviewVersion: m.reviewVersion(second), err: errApproveTest,
 	})
 	require.False(t, m.detailLoading)
 	require.Equal(t, active, m.detailKey)
@@ -570,7 +576,7 @@ func TestFailedDetailNavigationResumesStaleRefresh(t *testing.T) {
 
 func TestFailedDiffNavigationResumesStaleRefresh(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
-	active := makePRKey(first)
+	active := github.MakePRKey(first)
 	m := diffTestModel(first, second)
 	m.eventStreams = testEventStreams(http.StatusCreated)
 	t.Cleanup(m.eventStreams.close)
@@ -587,7 +593,7 @@ func TestFailedDiffNavigationResumesStaleRefresh(t *testing.T) {
 	require.True(t, m.diffLoading)
 	require.False(t, m.diffInFlight[active])
 
-	m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(second), err: errApproveTest})
+	m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(second), err: errApproveTest})
 	require.False(t, m.diffLoading)
 	require.Equal(t, active, m.diffKey)
 	require.Equal(t, "+old", m.diff)
@@ -640,16 +646,16 @@ func TestFileJumpDurationAndInterruption(t *testing.T) {
 
 func TestNewDiffQueueBypassesListSnapshots(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv(envKeyGitHubToken, "test-placeholder")
+	t.Setenv(github.EnvKeyToken, "test-placeholder")
 
 	cli := testCLI()
-	cli.CI, cli.Interactive = ciStatusFailure, true
+	cli.CI, cli.Interactive = github.CIStatusFailure, true
 	params := testCacheParams()
-	for _, status := range []MergeStatus{MergeStatusReady, MergeStatusCIFailed} {
+	for _, status := range []github.MergeStatus{github.MergeStatusReady, github.MergeStatusCIFailed} {
 		// Cached rows may all be hidden, or may match despite having since disappeared.
 		pr := approvalTestPR(1)
 		pr.MergeStatus = status
-		require.NoError(t, saveListResultCache(cli, params, []PullRequest{pr}))
+		require.NoError(t, saveListResultCache(cli, params, []github.PullRequest{pr}))
 		cached, at := initialTUISnapshot(cli, params, nil)
 		require.Len(t, cached, 1)
 		require.False(t, at.IsZero())

@@ -9,6 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/diff"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,7 +18,7 @@ func TestInlineDraftSurvivesRestartAndConcurrentEdits(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	setup := func() tuiModel {
 		return inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
-			return jsonResponse(req, http.StatusNotFound, "{}"), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 		})
 	}
 	m := setup()
@@ -58,11 +60,11 @@ func TestThreadFoldsSurviveRestart(t *testing.T) {
 	open := func(login string, ids ...string) tuiModel {
 		t.Helper()
 		m := inlineDiffModel(t, 120, themeDark, func(req *http.Request) (*http.Response, error) {
-			return jsonResponse(req, http.StatusNotFound, "{}"), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 		})
 		require.NoError(t, m.loadInlineState(login))
 		key := m.diffKey
-		m.threadCache = map[prKey]*threadCacheEntry{key: {}}
+		m.threadCache = map[github.PRKey]*threadCacheEntry{key: {}}
 		var threads []diff.Thread
 		for i, id := range ids {
 			at := diff.Anchor{Path: "sample.txt", Line: i + 1}
@@ -132,7 +134,7 @@ func TestThreadFoldsSurviveRestart(t *testing.T) {
 func TestInlineDraftReanchorsOnNewRevision(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := inlineDiffModel(t, 100, themeDark, func(r *http.Request) (*http.Response, error) {
-		return jsonResponse(r, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(r, http.StatusNotFound, "{}"), nil
 	})
 	require.NoError(t, m.loadInlineState("reader"))
 	line := diff.Anchor{Path: "sample.txt", Line: 1}
@@ -153,7 +155,7 @@ func TestInlineDraftReanchorsOnNewRevision(t *testing.T) {
 func TestInlineDraftConflictCanDismiss(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := inlineDiffModel(t, 100, themeDark, func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	require.NoError(t, m.loadInlineState("reader"))
 	at := diff.Anchor{Path: "sample.txt", Line: 1}
@@ -177,7 +179,7 @@ func TestInlineDraftConflictCanDismiss(t *testing.T) {
 
 func TestInlineReplyStaysVisibleAsThreadsArrive(t *testing.T) {
 	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	first := diff.Anchor{Path: "sample.txt", Line: 1}
 	target := inlineTarget{
@@ -195,7 +197,7 @@ func TestInlineReplyStaysVisibleAsThreadsArrive(t *testing.T) {
 		require.LessOrEqual(t, row+m.diffView.editorHeight, geo.Row+geo.Rows)
 	}
 	assertVisible()
-	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {loading: true}}
+	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {loading: true}}
 	m.receiveThreads(inlineThreadsMsg{
 		key: m.diffKey, head: "revision-one", requestedHead: "revision-one",
 		threads: []diff.Thread{
@@ -216,7 +218,7 @@ func TestInlineReplyStaysVisibleAsThreadsArrive(t *testing.T) {
 
 func TestInlineThreadRefreshWhileReadingPastComposer(t *testing.T) {
 	m := inlineDiffModel(t, 170, themeDark, func(req *http.Request) (*http.Response, error) {
-		return jsonResponse(req, http.StatusNotFound, "{}"), nil
+		return githubtest.JSONResponse(req, http.StatusNotFound, "{}"), nil
 	})
 	line := diff.Anchor{Path: "sample.txt", Line: 1}
 	m.showInlineEditor(diff.LineRange{Start: line, End: line}, "")
@@ -226,7 +228,7 @@ func TestInlineThreadRefreshWhileReadingPastComposer(t *testing.T) {
 	require.GreaterOrEqual(t, before.Row, m.diffView.projection.EditorRow()+m.diffView.editorHeight)
 
 	line.Old = true
-	m.threadCache = map[prKey]*threadCacheEntry{m.diffKey: {loading: true}}
+	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {loading: true}}
 	m.receiveThreads(inlineThreadsMsg{
 		key: m.diffKey, head: "revision-one", requestedHead: "revision-one",
 		threads: []diff.Thread{{

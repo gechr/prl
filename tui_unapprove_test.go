@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -17,9 +19,9 @@ func dismissalTestRunner(t *testing.T, dismiss func(path, reason string) int) *A
 		path := req.URL.Path
 		switch {
 		case req.Method == http.MethodGet && path == "/user":
-			return jsonResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
+			return githubtest.JSONResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
 		case req.Method == http.MethodGet && strings.HasSuffix(path, "/reviews"):
-			return jsonResponse(
+			return githubtest.JSONResponse(
 				req,
 				http.StatusOK,
 				`[{"id":11,"state":"APPROVED","user":{"login":"viewer"}}]`,
@@ -31,9 +33,9 @@ func dismissalTestRunner(t *testing.T, dismiss func(path, reason string) int) *A
 			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
 				return nil, err
 			}
-			return jsonResponse(req, dismiss(path, body.Message), `{}`), nil
+			return githubtest.JSONResponse(req, dismiss(path, body.Message), `{}`), nil
 		default:
-			return jsonResponse(req, http.StatusNotFound, `{}`), nil
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{}`), nil
 		}
 	})
 }
@@ -43,7 +45,7 @@ func TestUnapproveFormSubmitsReasonAndSettles(t *testing.T) {
 		for _, fail := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%v/fail=%v", view, fail), func(t *testing.T) {
 				pr := approvalTestPR(1)
-				pr.viewerApproved = true
+				pr.ViewerApproved = true
 				m := actionViewTestModel(view, pr)
 				const reason = "Checking the revised change."
 				pending, release := holdTUIRequest()
@@ -76,7 +78,7 @@ func TestUnapproveFormSubmitsReasonAndSettles(t *testing.T) {
 
 func TestUnapproveFormRequiresReasonAndCanCancel(t *testing.T) {
 	pr := approvalTestPR(1)
-	pr.viewerApproved = true
+	pr.ViewerApproved = true
 	h := newTUIHarness(t, listTUIModel(pr))
 	h.Key(tuiKeybindApprove).Wait(defaultUnapproveMessage).Key("ctrl+a").Key("ctrl+k").
 		WaitNot(defaultUnapproveMessage).
@@ -90,40 +92,40 @@ func TestUnapproveFormRequiresReasonAndCanCancel(t *testing.T) {
 
 func TestUnapproveHelpAndMixedSelection(t *testing.T) {
 	approved, unapproved := approvalTestPR(1), approvalTestPR(2)
-	approved.viewerApproved = true
+	approved.ViewerApproved = true
 	m := approvalTestModel("", approved, unapproved)
-	m.diffKey, m.detailKey = makePRKey(approved), makePRKey(approved)
+	m.diffKey, m.detailKey = github.MakePRKey(approved), github.MakePRKey(approved)
 	for _, hints := range [][]key.Hint{m.listHelpPairs(), m.detailHelpPairs(), m.diffHelpPairs()} {
 		require.Contains(t, hints, key.Hint{Key: tuiKeybindApprove, Desc: tuiHelpUnapprove})
 	}
-	m.selected[makePRKey(approved)], m.selected[makePRKey(unapproved)] = true, true
+	m.selected[github.MakePRKey(approved)], m.selected[github.MakePRKey(unapproved)] = true, true
 	targets, _, remove := m.approvalToggleTargets(m.targetPRs())
 	require.False(t, remove)
-	require.Equal(t, []prKey{makePRKey(unapproved)}, targetKeys(targets))
+	require.Equal(t, []github.PRKey{github.MakePRKey(unapproved)}, targetKeys(targets))
 	m.cfg = &Config{}
 	newTUIHarness(t, m).Key("a").Wait("Approve " + unapproved.Ref() + "?")
 }
 
 func TestPendingUnapprovalSurvivesRefreshAndRejectsStaleStatus(t *testing.T) {
 	pr := approvalTestPR(1)
-	pr.viewerApproved = true
+	pr.ViewerApproved = true
 	m := approvalTestModel("", pr)
-	key := makePRKey(pr)
-	m.beginApprovalChange([]prKey{key}, true)
+	key := github.MakePRKey(pr)
+	m.beginApprovalChange([]github.PRKey{key}, true)
 	m.items[0].PR = pr
 	m.applyPendingApprovals()
-	require.False(t, isViewerApproved(m.items[0].PR))
+	require.False(t, github.IsViewerApproved(m.items[0].PR))
 	m, _ = updateModel(t, m, prStatusMsg{key: key, pr: pr})
-	require.False(t, isViewerApproved(*m.prForKey(key)))
+	require.False(t, github.IsViewerApproved(*m.prForKey(key)))
 	m.settleApprovals([]approvalResult{{key: key, remove: true}})
 	m, _ = updateModel(t, m, prStatusMsg{key: key, gen: 1, pr: pr})
-	require.False(t, isViewerApproved(*m.prForKey(key)))
+	require.False(t, github.IsViewerApproved(*m.prForKey(key)))
 }
 
 func TestUnapproveBatchSettlesFailuresIndividually(t *testing.T) {
 	first, second := approvalTestPR(1), approvalTestPR(2)
 	first.Title, second.Title = "First change", "Second change"
-	first.viewerApproved, second.viewerApproved = true, true
+	first.ViewerApproved, second.ViewerApproved = true, true
 	m := listTUIModel(first, second)
 	m.sortColumn, m.sortAsc = colTitle, true
 	m.width = 160
@@ -157,7 +159,7 @@ func TestUnapproveBatchSettlesFailuresIndividually(t *testing.T) {
 
 func TestUnapproveWithoutConfirmationUsesDefaultReason(t *testing.T) {
 	pr := approvalTestPR(1)
-	pr.viewerApproved = true
+	pr.ViewerApproved = true
 	m := listTUIModel(pr)
 	m.actions = dismissalTestRunner(t, func(_, message string) int {
 		if message != defaultUnapproveMessage {

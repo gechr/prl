@@ -7,6 +7,8 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gechr/clib/theme"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 	xpalette "github.com/gechr/x/palette"
 	"github.com/gechr/x/terminal/emulator"
 )
@@ -320,31 +322,31 @@ func (p *prl) authorStyle(am AuthorModel) lg.Style {
 }
 
 // prMergeStyle returns the lipgloss style for an open PR based on its merge readiness.
-func (p *prl) prMergeStyle(pr PullRequest) lg.Style {
-	switch resolvePRStatus(pr) {
-	case resolvedClosed:
+func (p *prl) prMergeStyle(pr github.PullRequest) lg.Style {
+	switch github.ResolveStatus(pr) {
+	case github.ResolvedClosed:
 		return *p.theme.Red
-	case resolvedMerged:
+	case github.ResolvedMerged:
 		return *p.theme.Magenta
-	case resolvedDraftCIFail:
+	case github.ResolvedDraftCIFail:
 		return styleRed.Faint(true)
-	case resolvedDraft:
+	case github.ResolvedDraft:
 		return styleDraft
-	case resolvedReady:
+	case github.ResolvedReady:
 		return *p.theme.BoldGreen
-	case resolvedCIPending:
+	case github.ResolvedCIPending:
 		return *p.theme.Yellow
-	case resolvedCIFailed:
+	case github.ResolvedCIFailed:
 		return p.theme.Red.Bold(true)
-	case resolvedCIError:
+	case github.ResolvedCIError:
 		return p.theme.Red.Italic(true)
-	case resolvedBlocked:
+	case github.ResolvedBlocked:
 		return *p.theme.Blue
-	case resolvedConflict:
+	case github.ResolvedConflict:
 		return styleHeading
-	case resolvedBehind:
+	case github.ResolvedBehind:
 		return *p.theme.Yellow
-	case resolvedUnknown:
+	case github.ResolvedUnknown:
 		return *p.theme.Dim
 	}
 	return *p.theme.Blue
@@ -352,31 +354,31 @@ func (p *prl) prMergeStyle(pr PullRequest) lg.Style {
 
 // renderMergeStatus returns a plain text label for the PR's CI/review status.
 // Used in non-TTY output where colors are unavailable.
-func (p *prl) renderMergeStatus(pr PullRequest) string {
+func (p *prl) renderMergeStatus(pr github.PullRequest) string {
 	state := strings.ToLower(pr.State)
-	if state == valueClosed {
-		return valueClosed
+	if state == constant.ValueClosed {
+		return constant.ValueClosed
 	}
-	if state == valueMerged {
-		return valueClosed
+	if state == constant.ValueMerged {
+		return constant.ValueClosed
 	}
-	if state != valueOpen {
-		return valueUnknown
+	if state != constant.ValueOpen {
+		return constant.ValueUnknown
 	}
 	if pr.IsDraft {
 		return valueDraft
 	}
 	switch pr.MergeStatus {
-	case MergeStatusReady:
-		return valueReady
-	case MergeStatusCIPending:
-		return valueBlocked
-	case MergeStatusCIFailed, MergeStatusCIError:
-		return valueBlocked
-	case MergeStatusBlocked, MergeStatusConflict, MergeStatusBehind:
-		return valueBlocked
-	case MergeStatusUnknown:
-		return valueUnknown
+	case github.MergeStatusReady:
+		return constant.ValueReady
+	case github.MergeStatusCIPending:
+		return constant.ValueBlocked
+	case github.MergeStatusCIFailed, github.MergeStatusCIError:
+		return constant.ValueBlocked
+	case github.MergeStatusBlocked, github.MergeStatusConflict, github.MergeStatusBehind:
+		return constant.ValueBlocked
+	case github.MergeStatusUnknown:
+		return constant.ValueUnknown
 	}
 	return ""
 }

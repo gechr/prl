@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"strings"
+
+	"github.com/gechr/prl/internal/constant"
 )
 
 // IconMode determines which icon set is used.
@@ -36,7 +38,7 @@ func (m IconMode) String() string {
 	case IconNerd:
 		return valueNerd
 	default:
-		return valueUnknown
+		return constant.ValueUnknown
 	}
 }
 

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/cli/go-gh/v2/pkg/api"
+	"github.com/gechr/prl/internal/constant"
+	"github.com/gechr/prl/internal/github"
 )
 
 // Event notifications have no replay. Retain transiently failed reads until the
@@ -20,8 +22,8 @@ func eventReadRetryDelay(err error) time.Duration {
 		return 0
 	}
 	if e, ok := errors.AsType[*api.HTTPError](err); ok {
-		retryAfter, _ := parseRetryAfter(e.Headers.Get(headerRetryAfter))
-		reset, _ := parseRateLimitReset(e.Headers)
+		retryAfter, _ := github.ParseRetryAfter(e.Headers.Get(constant.HeaderRetryAfter))
+		reset, _ := github.ParseRateLimitReset(e.Headers)
 		switch {
 		case e.StatusCode >= http.StatusInternalServerError,
 			e.StatusCode == http.StatusRequestTimeout, e.StatusCode == http.StatusTooManyRequests,
@@ -34,7 +36,7 @@ func eventReadRetryDelay(err error) time.Duration {
 		for _, item := range e.Errors {
 			switch item.Type {
 			case "INTERNAL", "RATE_LIMITED", "SERVICE_UNAVAILABLE":
-				return refreshCooldownDelay(watchMinInterval)
+				return github.RefreshCooldownDelay(watchMinInterval)
 			}
 		}
 	}
@@ -48,10 +50,10 @@ func eventReadRetryDelay(err error) time.Duration {
 }
 
 // eventPRs copies just the rows that can be updated by this batch.
-func eventPRs(previous []PullRequest, changed prEvents) []PullRequest {
-	var prs []PullRequest
+func eventPRs(previous []github.PullRequest, changed prEvents) []github.PullRequest {
+	var prs []github.PullRequest
 	for _, pr := range previous {
-		if _, ok := changed[makePRKey(pr)]; ok && pr.NodeID != "" {
+		if _, ok := changed[github.MakePRKey(pr)]; ok && pr.NodeID != "" {
 			prs = append(prs, pr)
 		}
 	}
@@ -60,7 +62,7 @@ func eventPRs(previous []PullRequest, changed prEvents) []PullRequest {
 
 func refreshEventFields(
 	gql *api.GraphQLClient,
-	prs []PullRequest,
+	prs []github.PullRequest,
 	events prEvents,
 	req listMetadataRequest,
 ) error {
@@ -70,7 +72,7 @@ func refreshEventFields(
 
 // Apply current lifecycle fields before computing readiness, including when a
 // previously closed PR reopens. A missing node leaves the published list intact.
-func applyEventState(prs []PullRequest, nodes []listMergeStatusNode) error {
+func applyEventState(prs []github.PullRequest, nodes []listMergeStatusNode) error {
 	byID := make(map[string]listMergeStatusNode, len(nodes))
 	for _, node := range nodes {
 		byID[node.ID] = node
@@ -79,7 +81,7 @@ func applyEventState(prs []PullRequest, nodes []listMergeStatusNode) error {
 		pr := &prs[i]
 		node := byID[pr.NodeID]
 		if node.State == "" || node.UpdatedAt.IsZero() {
-			return fmt.Errorf("missing event refresh data for %s", makePRKey(*pr))
+			return fmt.Errorf("missing event refresh data for %s", github.MakePRKey(*pr))
 		}
 		pr.State = strings.ToLower(node.State)
 		pr.IsDraft = node.IsDraft
@@ -87,18 +89,18 @@ func applyEventState(prs []PullRequest, nodes []listMergeStatusNode) error {
 		pr.HeadSHA = node.HeadRefOID
 		pr.BaseRefName = node.BaseRefName
 		pr.Automerge = node.AutomergeRequest != nil
-		pr.automergeLoaded = true
+		pr.AutomergeLoaded = true
 		pr.ReviewDecision = ""
 		if node.ReviewDecision != nil {
 			pr.ReviewDecision = *node.ReviewDecision
 		}
-		pr.reviewDecisionLoaded = true
-		if pr.State != valueOpen {
-			pr.MergeStatus = MergeStatusUnknown
-			pr.awaitingChecks = false
-			pr.behind = false
-			pr.headValidated = node.HeadRefOID != ""
-			pr.statusFetchedAt = time.Now()
+		pr.ReviewDecisionLoaded = true
+		if pr.State != constant.ValueOpen {
+			pr.MergeStatus = github.MergeStatusUnknown
+			pr.AwaitingChecks = false
+			pr.Behind = false
+			pr.HeadValidated = node.HeadRefOID != ""
+			pr.StatusFetchedAt = time.Now()
 		}
 	}
 	return nil
@@ -108,10 +110,10 @@ func refreshWatchEvents(
 	gql *api.GraphQLClient,
 	cli *CLI,
 	params *SearchParams,
-	previous []PullRequest,
+	previous []github.PullRequest,
 	changed prEvents,
 	cache *listMetadataCache,
-) ([]PullRequest, error) {
+) ([]github.PullRequest, error) {
 	updates := eventPRs(previous, changed)
 	req := listMetadataRequest{
 		automerge:      true,
@@ -121,11 +123,11 @@ func refreshWatchEvents(
 	if err := refreshEventFields(gql, updates, changed, req); err != nil {
 		return nil, err
 	}
-	byKey := make(map[prKey]PullRequest, len(updates))
+	byKey := make(map[github.PRKey]github.PullRequest, len(updates))
 	for _, pr := range updates {
-		key := makePRKey(pr)
-		if cli.Quick && !req.mergeStatus && pr.State == valueOpen {
-			pr.MergeStatus = MergeStatusBlocked
+		key := github.MakePRKey(pr)
+		if cli.Quick && !req.mergeStatus && pr.State == constant.ValueOpen {
+			pr.MergeStatus = github.MergeStatusBlocked
 		}
 		byKey[key] = pr
 		cache.store(pr, listMetadataRequest{
@@ -134,9 +136,9 @@ func refreshWatchEvents(
 		}, newTimelineActors())
 	}
 
-	prs := make([]PullRequest, 0, len(previous))
+	prs := make([]github.PullRequest, 0, len(previous))
 	for _, pr := range previous {
-		if update, ok := byKey[makePRKey(pr)]; ok {
+		if update, ok := byKey[github.MakePRKey(pr)]; ok {
 			pr = update
 			if !watchEventMatches(cli, params, pr) {
 				continue
@@ -149,12 +151,12 @@ func refreshWatchEvents(
 
 // The full search reconciles server-only qualifiers. Direct references skip
 // search qualifiers, just as they do on a full refresh.
-func watchEventMatches(cli *CLI, params *SearchParams, pr PullRequest) bool {
+func watchEventMatches(cli *CLI, params *SearchParams, pr github.PullRequest) bool {
 	state := cli.PRState()
-	if state == StateReady && pr.MergeStatus != MergeStatusReady ||
+	if state == github.StateReady && pr.MergeStatus != github.MergeStatusReady ||
 		!cli.CIFilter().Matches(pr) ||
 		cli.Merge != nil && pr.Automerge == *cli.Merge ||
-		cli.ReviewSelfRequired() && (pr.viewerIsAuthor || isViewerApproved(pr)) {
+		cli.ReviewSelfRequired() && (pr.ViewerIsAuthor || github.IsViewerApproved(pr)) {
 		return false
 	}
 	if len(params.PRRefs) > 0 {
@@ -164,24 +166,24 @@ func watchEventMatches(cli *CLI, params *SearchParams, pr PullRequest) bool {
 		return false
 	}
 	switch state {
-	case StateOpen, StateReady:
-		if pr.State != valueOpen {
+	case github.StateOpen, github.StateReady:
+		if pr.State != constant.ValueOpen {
 			return false
 		}
-	case StateClosed:
-		if pr.State == valueOpen {
+	case github.StateClosed:
+		if pr.State == constant.ValueOpen {
 			return false
 		}
-	case StateMerged:
-		if pr.State != valueMerged {
+	case github.StateMerged:
+		if pr.State != constant.ValueMerged {
 			return false
 		}
-	case StateAll:
+	case github.StateAll:
 	}
-	if (cli.Review == valueReviewFilterRequired || cli.ReviewSelfRequired()) &&
-		state != StateOpen &&
-		state != StateReady {
+	if (cli.Review == constant.ReviewFilterRequired || cli.ReviewSelfRequired()) &&
+		state != github.StateOpen &&
+		state != github.StateReady {
 		return true
 	}
-	return matchesReviewDecision(pr, cli.Review)
+	return github.MatchesReviewDecision(pr, cli.Review)
 }
