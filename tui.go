@@ -1667,22 +1667,19 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 // on: to the next queued diff, back to the list, or by refreshing the detail.
 func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 	idx := m.resolveIndex(msg.key, msg.index)
-	if idx < 0 {
-		if msg.action == tuiActionClosed && msg.ref != "" {
-			return m, m.actionFlash(msg)
-		}
-		return m, nil // PR no longer in list (removed by refresh)
-	}
-	pr := m.rows[idx].Item.PR
 	if msg.ref == "" {
-		msg.ref, msg.url = pr.Ref(), pr.URL
+		msg.ref = string(msg.key)
+		if idx >= 0 {
+			pr := m.rows[idx].Item.PR
+			msg.ref, msg.url = pr.Ref(), pr.URL
+		}
 	}
 	// HintError: action succeeded but has a follow-up hint for the user.
 	hint, isHint := errors.AsType[*HintError](msg.err)
 	if isHint {
 		msg.err = nil // treat as success
 	}
-	if msg.err == nil {
+	if idx >= 0 && msg.err == nil {
 		m.applyActionState(msg.key, msg.action)
 		m.resyncCursorAndOffset()
 	}
@@ -1690,6 +1687,9 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 	if hint != nil {
 		cmd := styleAccent.Bold(true).Render(hint.Hint)
 		m.showInfo("To also mute notifications, run:\n\n" + cmd)
+	}
+	if idx < 0 {
+		return m, flashCmd // PR no longer in list (removed by refresh)
 	}
 	if m.cli.diffOnly() && (msg.err != nil || hint != nil) {
 		return m, flashCmd

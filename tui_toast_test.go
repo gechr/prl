@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -74,6 +75,35 @@ func TestStatusToastStackFitsViewport(t *testing.T) {
 			labels = append(labels, fmt.Sprintf("│ Operation %d complete │", i))
 		}
 		require.Equal(t, labels, got)
+	}
+}
+
+func TestActionToastFinishesAfterPRLeavesList(t *testing.T) {
+	pr, other := approvalTestPR(1), approvalTestPR(2)
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "success", want: "Merged " + pr.Ref()},
+		{name: "failure", err: errors.New("merge rejected"), want: "Merged failed: merge rejected"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := listTUIModel(pr, other)
+			toast := flashPending(&m, statusMerging, &pr)
+			done := m.trackActionWithToast(func() tea.Msg {
+				return actionMsg{key: makePRKey(pr), action: tuiActionMerged, err: tc.err}
+			}, toast)
+			m, _ = updateModel(t, m, refreshResultMsg{items: []PRRowModel{{PR: other}}})
+			require.Equal(t, -1, m.resolveIndex(makePRKey(pr), 0))
+
+			m, expiry := updateModel(t, m, done())
+			require.NotNil(t, expiry)
+			require.Equal(t, toast, m.toasts.latest().id)
+			require.Equal(t, tc.want, ansi.Strip(m.toasts.latest().text))
+			require.Equal(t, tc.err != nil, m.toasts.latest().isErr)
+			require.False(t, m.toasts.latest().pending)
+		})
 	}
 }
 
