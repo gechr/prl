@@ -11,20 +11,6 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 )
 
-func NewEventClient() (client.EventClient, error) {
-	// Event streams are long-lived. The ordinary REST transport buffers GETs for conditional reads.
-	httpClient, err := newGitHubHTTPClient(
-		api.ClientOptions{Host: Host, LogIgnoreEnv: true},
-	)
-	if err != nil {
-		return nil, err
-	}
-	return &githubEventClient{
-		EventClient: client.NewEventClient(httpClient, Host),
-		api:         cliapi.NewClientFromHTTP(httpClient),
-	}, nil
-}
-
 type githubEventClient struct {
 	client.EventClient
 
@@ -49,4 +35,18 @@ func (c *githubEventClient) DeleteSubscription(ctx context.Context, id string) e
 		return err
 	}
 	return resp.Body.Close()
+}
+
+func NewEventClient() (client.EventClient, error) {
+	// Event streams are long-lived. The ordinary REST transport buffers GETs for conditional reads.
+	httpClient, err := newGitHubHTTPClient(
+		api.ClientOptions{Host: Host, LogIgnoreEnv: true},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return &githubEventClient{
+		EventClient: client.NewEventClient(httpClient, Host),
+		api:         cliapi.NewClientFromHTTP(httpClient),
+	}, nil
 }

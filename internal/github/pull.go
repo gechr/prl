@@ -9,25 +9,11 @@ import (
 	"github.com/gechr/prl/internal/constant"
 )
 
-// NeedsReview reports whether a PR is awaiting review rather than ready to
-// merge, still a draft, or waiting for requested changes.
-func NeedsReview(pr PullRequest) bool {
-	if !strings.EqualFold(pr.State, constant.ValueOpen) || pr.IsDraft ||
-		pr.MergeStatus == MergeStatusReady {
-		return false
-	}
-	return !pr.ReviewDecisionLoaded ||
-		(pr.ReviewDecision != constant.ReviewApproved && pr.ReviewDecision != constant.ReviewChanges)
-}
-
 // Bot author constants.
 const (
 	BotName   = "Bot"   // Display name indicating a bot in config authors.
 	BotSuffix = "[bot]" // Suffix for GitHub bot accounts.
 )
-
-// MergeStatus represents the CI/review readiness of a PR.
-type MergeStatus int
 
 const (
 	MergeStatusUnknown   MergeStatus = iota
@@ -39,6 +25,65 @@ const (
 	MergeStatusCIError               // a workflow failed to start; no check failed
 	MergeStatusBehind                // CI passing + approved, but the base requires an up-to-date head
 )
+
+const (
+	ResolvedClosed      ResolvedStatus = iota
+	ResolvedMerged                     // merged
+	ResolvedDraft                      // open + draft
+	ResolvedDraftCIFail                // open + draft + CI failed
+	ResolvedReady                      // open + CI pass + approved
+	ResolvedCIPending                  // open + CI in progress
+	ResolvedCIFailed                   // open + CI failed
+	ResolvedCIError                    // open + workflow failed to start
+	ResolvedBlocked                    // open + awaiting review
+	ResolvedConflict                   // open + merge conflicts
+	ResolvedBehind                     // open + CI pass + approved, but out of date
+	ResolvedUnknown                    // unknown state
+)
+
+const (
+	SortName SortField = iota
+	SortCreated
+	SortUpdated
+)
+
+const (
+	StateOpen State = iota
+	StateClosed
+	StateReady
+	StateMerged
+	StateAll
+)
+
+const (
+	CINone CIStatus = iota
+	CISuccess
+	CIFailure
+	CIPending
+)
+
+const (
+	CIConclusionActionRequired = "action_required"
+	CIConclusionCancelled      = "cancelled"
+	CIConclusionNeutral        = "neutral"
+	CIConclusionSkipped        = "skipped"
+	CIConclusionStale          = "stale"
+	CIConclusionTimedOut       = "timed_out"
+	CIStatusFailure            = "failure"
+	CIStatusPending            = "pending"
+	CIStatusSuccess            = "success"
+	CIFilterNotFailing         = "!" + CIStatusFailure
+)
+
+// RefSingleOwner is set when all results belong to a single owner,
+// causing Ref to omit the owner prefix for brevity.
+var RefSingleOwner string
+
+// ciStatuses lists the filterable CI statuses in canonical order.
+var ciStatuses = [...]CIStatus{CISuccess, CIFailure, CIPending}
+
+// MergeStatus represents the CI/review readiness of a PR.
+type MergeStatus int
 
 func (m MergeStatus) String() string {
 	switch m {
@@ -69,60 +114,6 @@ func (m MergeStatus) MarshalJSON() ([]byte, error) {
 // ResolvedStatus is the fully resolved display status of a PR,
 // combining State, MergeStatus, and IsDraft into a single value.
 type ResolvedStatus uint8
-
-const (
-	ResolvedClosed      ResolvedStatus = iota
-	ResolvedMerged                     // merged
-	ResolvedDraft                      // open + draft
-	ResolvedDraftCIFail                // open + draft + CI failed
-	ResolvedReady                      // open + CI pass + approved
-	ResolvedCIPending                  // open + CI in progress
-	ResolvedCIFailed                   // open + CI failed
-	ResolvedCIError                    // open + workflow failed to start
-	ResolvedBlocked                    // open + awaiting review
-	ResolvedConflict                   // open + merge conflicts
-	ResolvedBehind                     // open + CI pass + approved, but out of date
-	ResolvedUnknown                    // unknown state
-)
-
-// ResolveStatus maps a PullRequest to its display status.
-func ResolveStatus(pr PullRequest) ResolvedStatus {
-	state := strings.ToLower(pr.State)
-	if state == constant.ValueClosed {
-		return ResolvedClosed
-	}
-	if state == constant.ValueMerged {
-		return ResolvedMerged
-	}
-	if state != constant.ValueOpen {
-		return ResolvedUnknown
-	}
-	if pr.IsDraft {
-		if pr.MergeStatus == MergeStatusCIFailed {
-			return ResolvedDraftCIFail
-		}
-		return ResolvedDraft
-	}
-	switch pr.MergeStatus {
-	case MergeStatusReady:
-		return ResolvedReady
-	case MergeStatusCIPending:
-		return ResolvedCIPending
-	case MergeStatusCIFailed:
-		return ResolvedCIFailed
-	case MergeStatusCIError:
-		return ResolvedCIError
-	case MergeStatusBlocked:
-		return ResolvedBlocked
-	case MergeStatusConflict:
-		return ResolvedConflict
-	case MergeStatusBehind:
-		return ResolvedBehind
-	case MergeStatusUnknown:
-		return ResolvedUnknown
-	}
-	return ResolvedUnknown
-}
 
 type Author struct {
 	Login string `json:"login"`
@@ -170,10 +161,6 @@ type PullRequest struct {
 	ViewerIsAuthor       bool `json:"-"`
 }
 
-// RefSingleOwner is set when all results belong to a single owner,
-// causing Ref to omit the owner prefix for brevity.
-var RefSingleOwner string
-
 // Ref returns a short GitHub-style reference.
 // When a single owner is active, returns "repo#123"; otherwise "owner/repo#123".
 func (pr PullRequest) Ref() string {
@@ -192,25 +179,6 @@ type Repository struct {
 // SortField determines the sort order for results.
 type SortField int
 
-const (
-	SortName SortField = iota
-	SortCreated
-	SortUpdated
-)
-
-func ParseSortField(s string) (SortField, bool) {
-	switch s {
-	case constant.ValueName, "n":
-		return SortName, true
-	case constant.ValueCreated, "c":
-		return SortCreated, true
-	case constant.ValueUpdated, "u":
-		return SortUpdated, true
-	default:
-		return 0, false
-	}
-}
-
 func (f SortField) String() string {
 	switch f {
 	case SortName:
@@ -226,31 +194,6 @@ func (f SortField) String() string {
 
 // State filters pull requests by state.
 type State int
-
-const (
-	StateOpen State = iota
-	StateClosed
-	StateReady
-	StateMerged
-	StateAll
-)
-
-func ParseState(s string) (State, bool) {
-	switch s {
-	case constant.ValueOpen, "o":
-		return StateOpen, true
-	case constant.ValueClosed, "c":
-		return StateClosed, true
-	case constant.ValueReady, "r":
-		return StateReady, true
-	case constant.ValueMerged, "m":
-		return StateMerged, true
-	case constant.ValueAll, constant.ValueAny, "a":
-		return StateAll, true
-	default:
-		return 0, false
-	}
-}
 
 func (s State) String() string {
 	switch s {
@@ -272,39 +215,6 @@ func (s State) String() string {
 // CIStatus represents CI check status.
 type CIStatus int
 
-const (
-	CINone CIStatus = iota
-	CISuccess
-	CIFailure
-	CIPending
-)
-
-const (
-	CIConclusionActionRequired = "action_required"
-	CIConclusionCancelled      = "cancelled"
-	CIConclusionNeutral        = "neutral"
-	CIConclusionSkipped        = "skipped"
-	CIConclusionStale          = "stale"
-	CIConclusionTimedOut       = "timed_out"
-	CIStatusFailure            = "failure"
-	CIStatusPending            = "pending"
-	CIStatusSuccess            = "success"
-	CIFilterNotFailing         = "!" + CIStatusFailure
-)
-
-func ParseCIStatus(s string) (CIStatus, bool) {
-	switch s {
-	case CIStatusSuccess, "s", "pass", "passed":
-		return CISuccess, true
-	case CIStatusFailure, "f", "fail", "failed":
-		return CIFailure, true
-	case CIStatusPending, "p":
-		return CIPending, true
-	default:
-		return 0, false
-	}
-}
-
 func (c CIStatus) String() string {
 	switch c {
 	case CISuccess:
@@ -319,14 +229,139 @@ func (c CIStatus) String() string {
 	return ""
 }
 
-// ciStatuses lists the filterable CI statuses in canonical order.
-var ciStatuses = [...]CIStatus{CISuccess, CIFailure, CIPending}
-
 // CIFilter selects PRs by CI status. A PR must match one of the included
 // statuses (when any are set) and none of the excluded ones.
 type CIFilter struct {
 	include []CIStatus
 	exclude []CIStatus
+}
+
+// Active reports whether the filter constrains anything.
+func (f CIFilter) Active() bool {
+	return len(f.include) > 0 || len(f.exclude) > 0
+}
+
+// Matches reports whether a PR's enriched MergeStatus satisfies the filter.
+// PRs without a CI status (unknown, conflict) only pass exclusion-only filters.
+func (f CIFilter) Matches(pr PullRequest) bool {
+	if len(f.include) > 0 && !slices.ContainsFunc(f.include, func(ci CIStatus) bool {
+		return MatchesCI(pr, ci)
+	}) {
+		return false
+	}
+	return !slices.ContainsFunc(f.exclude, func(ci CIStatus) bool {
+		return MatchesCI(pr, ci)
+	})
+}
+
+// String returns the canonical form: included statuses, then negated ones.
+func (f CIFilter) String() string {
+	return f.Join(func(ci CIStatus) string { return ci.String() })
+}
+
+// Join renders each status with name and negates excluded ones with "!".
+func (f CIFilter) Join(name func(CIStatus) string) string {
+	parts := make([]string, 0, len(f.include)+len(f.exclude))
+	for _, ci := range f.include {
+		parts = append(parts, name(ci))
+	}
+	for _, ci := range f.exclude {
+		parts = append(parts, "!"+name(ci))
+	}
+	return strings.Join(parts, ",")
+}
+
+// NeedsReview reports whether a PR is awaiting review rather than ready to
+// merge, still a draft, or waiting for requested changes.
+func NeedsReview(pr PullRequest) bool {
+	if !strings.EqualFold(pr.State, constant.ValueOpen) || pr.IsDraft ||
+		pr.MergeStatus == MergeStatusReady {
+		return false
+	}
+	return !pr.ReviewDecisionLoaded ||
+		(pr.ReviewDecision != constant.ReviewApproved && pr.ReviewDecision != constant.ReviewChanges)
+}
+
+// ResolveStatus maps a PullRequest to its display status.
+func ResolveStatus(pr PullRequest) ResolvedStatus {
+	state := strings.ToLower(pr.State)
+	if state == constant.ValueClosed {
+		return ResolvedClosed
+	}
+	if state == constant.ValueMerged {
+		return ResolvedMerged
+	}
+	if state != constant.ValueOpen {
+		return ResolvedUnknown
+	}
+	if pr.IsDraft {
+		if pr.MergeStatus == MergeStatusCIFailed {
+			return ResolvedDraftCIFail
+		}
+		return ResolvedDraft
+	}
+	switch pr.MergeStatus {
+	case MergeStatusReady:
+		return ResolvedReady
+	case MergeStatusCIPending:
+		return ResolvedCIPending
+	case MergeStatusCIFailed:
+		return ResolvedCIFailed
+	case MergeStatusCIError:
+		return ResolvedCIError
+	case MergeStatusBlocked:
+		return ResolvedBlocked
+	case MergeStatusConflict:
+		return ResolvedConflict
+	case MergeStatusBehind:
+		return ResolvedBehind
+	case MergeStatusUnknown:
+		return ResolvedUnknown
+	}
+	return ResolvedUnknown
+}
+
+func ParseSortField(s string) (SortField, bool) {
+	switch s {
+	case constant.ValueName, "n":
+		return SortName, true
+	case constant.ValueCreated, "c":
+		return SortCreated, true
+	case constant.ValueUpdated, "u":
+		return SortUpdated, true
+	default:
+		return 0, false
+	}
+}
+
+func ParseState(s string) (State, bool) {
+	switch s {
+	case constant.ValueOpen, "o":
+		return StateOpen, true
+	case constant.ValueClosed, "c":
+		return StateClosed, true
+	case constant.ValueReady, "r":
+		return StateReady, true
+	case constant.ValueMerged, "m":
+		return StateMerged, true
+	case constant.ValueAll, constant.ValueAny, "a":
+		return StateAll, true
+	default:
+		return 0, false
+	}
+}
+
+func ParseCIStatus(s string) (CIStatus, bool) {
+	switch s {
+	case CIStatusSuccess, "s", "pass", "passed":
+		return CISuccess, true
+	case CIStatusFailure, "f", "fail", "failed":
+		return CIFailure, true
+	case CIStatusPending, "p":
+		return CIPending, true
+	default:
+		return 0, false
+	}
 }
 
 // ParseCIFilter parses a comma-separated list of CI statuses, each optionally
@@ -368,39 +403,4 @@ func ParseCIFilter(s string) (CIFilter, bool) {
 		}
 	}
 	return f, true
-}
-
-// Active reports whether the filter constrains anything.
-func (f CIFilter) Active() bool {
-	return len(f.include) > 0 || len(f.exclude) > 0
-}
-
-// Matches reports whether a PR's enriched MergeStatus satisfies the filter.
-// PRs without a CI status (unknown, conflict) only pass exclusion-only filters.
-func (f CIFilter) Matches(pr PullRequest) bool {
-	if len(f.include) > 0 && !slices.ContainsFunc(f.include, func(ci CIStatus) bool {
-		return MatchesCI(pr, ci)
-	}) {
-		return false
-	}
-	return !slices.ContainsFunc(f.exclude, func(ci CIStatus) bool {
-		return MatchesCI(pr, ci)
-	})
-}
-
-// String returns the canonical form: included statuses, then negated ones.
-func (f CIFilter) String() string {
-	return f.Join(func(ci CIStatus) string { return ci.String() })
-}
-
-// Join renders each status with name and negates excluded ones with "!".
-func (f CIFilter) Join(name func(CIStatus) string) string {
-	parts := make([]string, 0, len(f.include)+len(f.exclude))
-	for _, ci := range f.include {
-		parts = append(parts, name(ci))
-	}
-	for _, ci := range f.exclude {
-		parts = append(parts, "!"+name(ci))
-	}
-	return strings.Join(parts, ",")
 }

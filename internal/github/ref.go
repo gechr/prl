@@ -25,24 +25,6 @@ func (r Ref) URL() string {
 		strconv.Itoa(r.Number)
 }
 
-// parseRef parses a pull request URL (https://github.com/owner/repo/pull/1)
-// or shorthand (owner/repo#1, owner/repo/pull/1). It reports false when value
-// does not name a pull request.
-func parseRef(value string) (Ref, bool, error) {
-	ref, err := forge.Parse(value)
-	if err != nil || ref.PullRequest == "" || ref.Owner == "" || ref.Name == "" {
-		return Ref{}, false, nil //nolint:nilerr // not a pull request reference
-	}
-	if ref.Host != "" && ref.Host != forge.HostGitHub {
-		return Ref{}, false, fmt.Errorf("pull request URL must refer to GitHub: %s", value)
-	}
-	number, err := strconv.Atoi(ref.PullRequest)
-	if err != nil || number <= 0 {
-		return Ref{}, false, fmt.Errorf("invalid pull request number: %s", value)
-	}
-	return Ref{Owner: ref.Owner, Repo: ref.Name, Number: number}, true, nil
-}
-
 // ParseRefs returns the pull requests named by the positional arguments.
 // Arguments may hold several references separated by whitespace or commas,
 // so a pasted list works whether or not it is quoted. It returns nil when
@@ -78,6 +60,24 @@ func ParseRefs(args []string) ([]Ref, error) {
 		)
 	}
 	return refs, nil
+}
+
+// parseRef parses a pull request URL (https://github.com/owner/repo/pull/1)
+// or shorthand (owner/repo#1, owner/repo/pull/1). It reports false when value
+// does not name a pull request.
+func parseRef(value string) (Ref, bool, error) {
+	ref, err := forge.Parse(value)
+	if err != nil || ref.PullRequest == "" || ref.Owner == "" || ref.Name == "" {
+		return Ref{}, false, nil //nolint:nilerr // not a pull request reference
+	}
+	if ref.Host != "" && ref.Host != forge.HostGitHub {
+		return Ref{}, false, fmt.Errorf("pull request URL must refer to GitHub: %s", value)
+	}
+	number, err := strconv.Atoi(ref.PullRequest)
+	if err != nil || number <= 0 {
+		return Ref{}, false, fmt.Errorf("invalid pull request number: %s", value)
+	}
+	return Ref{Owner: ref.Owner, Repo: ref.Name, Number: number}, true, nil
 }
 
 func isRefSeparator(r rune) bool {

@@ -21,21 +21,12 @@ const EnvKeyToken = "PRL_GITHUB_TOKEN" //nolint:gosec // env var name, not a cre
 
 var tokenEnvKeys = []string{EnvKeyToken, "GITHUB_TOKEN", "GH_TOKEN"}
 
-func githubEnvToken() string {
-	for _, key := range tokenEnvKeys {
-		if token := os.Getenv(key); token != "" {
-			return token
-		}
-	}
-	return ""
-}
+var storedGitHubCredential = new(githubCredentialStore)
 
 type githubCredentialStore struct {
 	mu    sync.Mutex
 	value string
 }
-
-var storedGitHubCredential = new(githubCredentialStore)
 
 // Looking up a keyring credential may run gh. Reuse a successful lookup for
 // API clients and cache identities until GitHub rejects it.
@@ -55,45 +46,6 @@ func (s *githubCredentialStore) resolve(refresh bool) string {
 	return s.value
 }
 
-func Token() string {
-	return storedGitHubCredential.resolve(false)
-}
-
-func EnsureAuth() error {
-	if value := githubEnvToken(); value != "" {
-		return os.Setenv("GH_TOKEN", value)
-	}
-	if Token() == "" {
-		return fmt.Errorf(
-			"not authenticated with GitHub (set %s or run 'gh auth login')",
-			tokenEnvKeys[0],
-		)
-	}
-	return nil
-}
-
-// githubErrorDetail returns the error messages GitHub sent that go-gh dropped
-// from err. api.HandleHTTPError swaps an item's own message for a generic
-// "<resource>.<field> is invalid" summary whenever the item carries a code
-// other than "custom", so a search refused because the token may not reach
-// `user:<org>` reports only "Search.q is invalid" and loses GitHub's reason.
-// The originals survive on HTTPError.Errors.
-func githubErrorDetail(err error) []string {
-	httpErr, ok := errors.AsType[*api.HTTPError](err)
-	if !ok {
-		return nil
-	}
-	detail := make([]string, 0, len(httpErr.Errors))
-	for _, item := range httpErr.Errors {
-		msg := strings.TrimSpace(item.Message)
-		if msg == "" || strings.Contains(httpErr.Message, msg) {
-			continue
-		}
-		detail = append(detail, msg)
-	}
-	return xslices.Unique(detail)
-}
-
 // githubDetailError appends GitHub's dropped messages to the error it wraps.
 // Wrapping happens where errors are displayed, leaving the wrapped error itself
 // intact so errors.Is and errors.As keep matching what the caller returned.
@@ -108,31 +60,37 @@ func (e *githubDetailError) Error() string {
 
 func (e *githubDetailError) Unwrap() error { return e.err }
 
-// WithErrorDetail returns err with GitHub's own messages appended when
-// go-gh replaced them with its generic summary, and err untouched otherwise.
-func WithErrorDetail(err error) error {
-	detail := githubErrorDetail(err)
-	if len(detail) == 0 {
-		return err
-	}
-	return &githubDetailError{err: err, detail: detail}
-}
-
-// CurrentLogin returns the login of the authenticated GitHub user.
-func CurrentLogin(rest *api.RESTClient) (string, error) {
-	var u struct {
-		Login string `json:"login"`
-	}
-	if err := rest.Get("user", &u); err != nil {
-		return "", err
-	}
-	return u.Login, nil
-}
-
 type Clients struct {
 	REST    *api.RESTClient                    `json:"-"`
 	GraphQL func() (*api.GraphQLClient, error) `json:"-"`
 	Events  func() (client.EventClient, error) `json:"-"`
+}
+
+func NewClients(debug bool) (*Clients, error) {
+	opts := api.ClientOptions{Transport: SharedRateLimiter.wrap(nil)}
+	if debug {
+		opts.Log = os.Stderr
+	}
+	opts, err := APIOptions(opts)
+	if err != nil {
+		return nil, fmt.Errorf("creating GitHub client: %w", err)
+	}
+	rest, err := api.NewRESTClient(opts)
+	if err != nil {
+		return nil, fmt.Errorf("creating REST client: %w", err)
+	}
+	getGraphQL := sync.OnceValues(func() (*api.GraphQLClient, error) {
+		gql, err := api.NewGraphQLClient(opts)
+		if err != nil {
+			return nil, fmt.Errorf("creating GraphQL client: %w", err)
+		}
+		return gql, nil
+	})
+	return &Clients{
+		REST:    rest,
+		GraphQL: getGraphQL,
+		Events:  sync.OnceValues(NewEventClient),
+	}, nil
 }
 
 // go-gh resolves authentication when it builds an HTTP client. Keep a client
@@ -142,27 +100,6 @@ type githubAuthTransport struct {
 	mu      sync.Mutex
 	current *http.Client
 	options api.ClientOptions
-}
-
-func (t *githubAuthTransport) newClient(refresh bool) (*http.Client, error) {
-	opts := t.options
-	if strings.EqualFold(opts.Host, Host) {
-		opts.AuthToken = storedGitHubCredential.resolve(refresh)
-		if opts.AuthToken == "" {
-			return nil, errors.New("GitHub authentication unavailable")
-		}
-	}
-	return api.NewHTTPClient(opts)
-}
-
-func newGitHubHTTPClient(opts api.ClientOptions) (*http.Client, error) {
-	t := &githubAuthTransport{options: opts}
-	initial, err := t.newClient(false)
-	if err != nil {
-		return nil, err
-	}
-	t.current = initial
-	return &http.Client{Transport: t}, nil
 }
 
 func (t *githubAuthTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -193,6 +130,17 @@ func (t *githubAuthTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	return next.Transport.RoundTrip(retry)
 }
 
+func (t *githubAuthTransport) newClient(refresh bool) (*http.Client, error) {
+	opts := t.options
+	if strings.EqualFold(opts.Host, Host) {
+		opts.AuthToken = storedGitHubCredential.resolve(refresh)
+		if opts.AuthToken == "" {
+			return nil, errors.New("GitHub authentication unavailable")
+		}
+	}
+	return api.NewHTTPClient(opts)
+}
+
 func (t *githubAuthTransport) renew(previous *http.Client) (*http.Client, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -207,6 +155,44 @@ func (t *githubAuthTransport) renew(previous *http.Client) (*http.Client, error)
 		t.current = next
 	}
 	return t.current, nil
+}
+
+func Token() string {
+	return storedGitHubCredential.resolve(false)
+}
+
+func EnsureAuth() error {
+	if value := githubEnvToken(); value != "" {
+		return os.Setenv("GH_TOKEN", value)
+	}
+	if Token() == "" {
+		return fmt.Errorf(
+			"not authenticated with GitHub (set %s or run 'gh auth login')",
+			tokenEnvKeys[0],
+		)
+	}
+	return nil
+}
+
+// WithErrorDetail returns err with GitHub's own messages appended when
+// go-gh replaced them with its generic summary, and err untouched otherwise.
+func WithErrorDetail(err error) error {
+	detail := githubErrorDetail(err)
+	if len(detail) == 0 {
+		return err
+	}
+	return &githubDetailError{err: err, detail: detail}
+}
+
+// CurrentLogin returns the login of the authenticated GitHub user.
+func CurrentLogin(rest *api.RESTClient) (string, error) {
+	var u struct {
+		Login string `json:"login"`
+	}
+	if err := rest.Get("user", &u); err != nil {
+		return "", err
+	}
+	return u.Login, nil
 }
 
 // APIOptions makes REST and GraphQL delegate authentication and default
@@ -231,29 +217,43 @@ func APIOptions(opts api.ClientOptions) (api.ClientOptions, error) {
 	}, nil
 }
 
-func NewClients(debug bool) (*Clients, error) {
-	opts := api.ClientOptions{Transport: SharedRateLimiter.wrap(nil)}
-	if debug {
-		opts.Log = os.Stderr
-	}
-	opts, err := APIOptions(opts)
-	if err != nil {
-		return nil, fmt.Errorf("creating GitHub client: %w", err)
-	}
-	rest, err := api.NewRESTClient(opts)
-	if err != nil {
-		return nil, fmt.Errorf("creating REST client: %w", err)
-	}
-	getGraphQL := sync.OnceValues(func() (*api.GraphQLClient, error) {
-		gql, err := api.NewGraphQLClient(opts)
-		if err != nil {
-			return nil, fmt.Errorf("creating GraphQL client: %w", err)
+func githubEnvToken() string {
+	for _, key := range tokenEnvKeys {
+		if token := os.Getenv(key); token != "" {
+			return token
 		}
-		return gql, nil
-	})
-	return &Clients{
-		REST:    rest,
-		GraphQL: getGraphQL,
-		Events:  sync.OnceValues(NewEventClient),
-	}, nil
+	}
+	return ""
+}
+
+// githubErrorDetail returns the error messages GitHub sent that go-gh dropped
+// from err. api.HandleHTTPError swaps an item's own message for a generic
+// "<resource>.<field> is invalid" summary whenever the item carries a code
+// other than "custom", so a search refused because the token may not reach
+// `user:<org>` reports only "Search.q is invalid" and loses GitHub's reason.
+// The originals survive on HTTPError.Errors.
+func githubErrorDetail(err error) []string {
+	httpErr, ok := errors.AsType[*api.HTTPError](err)
+	if !ok {
+		return nil
+	}
+	detail := make([]string, 0, len(httpErr.Errors))
+	for _, item := range httpErr.Errors {
+		msg := strings.TrimSpace(item.Message)
+		if msg == "" || strings.Contains(httpErr.Message, msg) {
+			continue
+		}
+		detail = append(detail, msg)
+	}
+	return xslices.Unique(detail)
+}
+
+func newGitHubHTTPClient(opts api.ClientOptions) (*http.Client, error) {
+	t := &githubAuthTransport{options: opts}
+	initial, err := t.newClient(false)
+	if err != nil {
+		return nil, err
+	}
+	t.current = initial
+	return &http.Client{Transport: t}, nil
 }

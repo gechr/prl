@@ -1,6 +1,6 @@
 package constant
 
-// GitHub API pacing and rate-limit backoff.
+// HTTP headers read by more than one GitHub client.
 const (
 	HeaderRetryAfter = "Retry-After"
 )

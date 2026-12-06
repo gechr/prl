@@ -31,22 +31,6 @@ const blockedOrgBody = `{
 
 const searchIssuesURL = "https://api.github.com/search/issues"
 
-// blockedOrgHTTPError is that response as go-gh parses it: the explanation
-// survives on Errors but never reaches Message.
-func blockedOrgHTTPError() *api.HTTPError {
-	return &api.HTTPError{
-		StatusCode: http.StatusUnprocessableEntity,
-		Message:    "Validation Failed\nSearch.q is invalid",
-		RequestURL: &url.URL{Scheme: "https", Host: "api.github.com", Path: "/search/issues"},
-		Errors: []api.HTTPErrorItem{{
-			Resource: "Search",
-			Field:    "q",
-			Code:     "invalid",
-			Message:  blockedOrgDetail,
-		}},
-	}
-}
-
 // TestGoGHDropsErrorItemMessages pins the upstream behaviour githubErrorDetail
 // works around: HandleHTTPError keeps the item's message on Errors but replaces
 // it with a generic summary in Message, the only field HTTPError.Error prints.
@@ -172,4 +156,20 @@ func TestCredentialStoreRemainsLiveAfterStartup(t *testing.T) {
 	renewed := storedGitHubCredential.resolve(true) == next && Token() == next
 	require.True(t, renewed)
 	require.Equal(t, 2, lookups)
+}
+
+// blockedOrgHTTPError is that response as go-gh parses it: the explanation
+// survives on Errors but never reaches Message.
+func blockedOrgHTTPError() *api.HTTPError {
+	return &api.HTTPError{
+		StatusCode: http.StatusUnprocessableEntity,
+		Message:    "Validation Failed\nSearch.q is invalid",
+		RequestURL: &url.URL{Scheme: "https", Host: "api.github.com", Path: "/search/issues"},
+		Errors: []api.HTTPErrorItem{{
+			Resource: "Search",
+			Field:    "q",
+			Code:     "invalid",
+			Message:  blockedOrgDetail,
+		}},
+	}
 }

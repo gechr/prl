@@ -1,12 +1,12 @@
 package constant
 
-// PR table-model status strings (pr_table_model.go). valueMergeCIError and
-// valueMergeCIPending above are shared.
+// Review status strings shown in the PR table.
 const (
 	ValueNeedsReview  = "needs_review"
 	ValueReadyToMerge = "ready_to_merge"
 )
 
+// Filter, state and sort values shared across commands and the TUI.
 const (
 	ValueAll     = "all"
 	ValueAny     = "any"

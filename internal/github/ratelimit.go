@@ -27,22 +27,31 @@ type RateLimiter struct {
 	Conditional map[string]ConditionalResponse `json:"-"`
 }
 
-type ConditionalResponse struct {
-	body         []byte
-	header       http.Header
-	etag         string
-	lastModified string
-}
-
-type githubRateLimitTransport struct {
-	base    http.RoundTripper
-	limiter *RateLimiter
-}
-
 func NewRateLimiter() *RateLimiter {
 	return &RateLimiter{
 		Conditional: map[string]ConditionalResponse{},
 	}
+}
+
+func (l *RateLimiter) NoteRetryAfter(wait time.Duration) {
+	if wait <= 0 {
+		return
+	}
+	until := time.Now().Add(wait)
+	l.mu.Lock()
+	if until.After(l.retryUntil) {
+		l.retryUntil = until
+	}
+	l.mu.Unlock()
+}
+
+func (l *RateLimiter) NoteSuccess(req *http.Request) {
+	if !isMutatingMethod(req.Method) || readOnlyGraphQL(req) {
+		return
+	}
+	l.mu.Lock()
+	clear(l.Conditional)
+	l.mu.Unlock()
 }
 
 func (l *RateLimiter) wrap(base http.RoundTripper) http.RoundTripper {
@@ -72,27 +81,6 @@ func (l *RateLimiter) wait(ctx context.Context, _ *http.Request) error {
 		case <-timer.C:
 		}
 	}
-}
-
-func (l *RateLimiter) NoteRetryAfter(wait time.Duration) {
-	if wait <= 0 {
-		return
-	}
-	until := time.Now().Add(wait)
-	l.mu.Lock()
-	if until.After(l.retryUntil) {
-		l.retryUntil = until
-	}
-	l.mu.Unlock()
-}
-
-func (l *RateLimiter) NoteSuccess(req *http.Request) {
-	if !isMutatingMethod(req.Method) || readOnlyGraphQL(req) {
-		return
-	}
-	l.mu.Lock()
-	clear(l.Conditional)
-	l.mu.Unlock()
 }
 
 func (l *RateLimiter) cooldownRemaining() time.Duration {
@@ -158,6 +146,18 @@ func (l *RateLimiter) synthesizeCachedResponse(
 	}
 }
 
+type ConditionalResponse struct {
+	body         []byte
+	header       http.Header
+	etag         string
+	lastModified string
+}
+
+type githubRateLimitTransport struct {
+	base    http.RoundTripper
+	limiter *RateLimiter
+}
+
 func (t githubRateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := t.limiter.wait(req.Context(), req); err != nil {
 		return nil, err
@@ -191,6 +191,46 @@ func (t githubRateLimitTransport) RoundTrip(req *http.Request) (*http.Response, 
 	t.limiter.NoteSuccess(req)
 	t.limiter.storeConditional(req, resp)
 	return resp, nil
+}
+
+func ParseRetryAfter(value string) (time.Duration, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, false
+	}
+	if seconds, err := strconv.Atoi(value); err == nil {
+		return time.Duration(seconds) * time.Second, true
+	}
+	if ts, err := http.ParseTime(value); err == nil {
+		if wait := time.Until(ts); wait > 0 {
+			return wait, true
+		}
+		return 0, true
+	}
+	return 0, false
+}
+
+func ParseRateLimitReset(headers http.Header) (time.Duration, bool) {
+	if strings.TrimSpace(headers.Get(headerRateLimitRemaining)) != "0" {
+		return 0, false
+	}
+	reset := strings.TrimSpace(headers.Get(headerRateLimitReset))
+	if reset == "" {
+		return 0, false
+	}
+	epoch, err := strconv.ParseInt(reset, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	wait := time.Until(time.Unix(epoch, 0).Add(githubRateLimitResetSkew))
+	if wait < 0 {
+		return 0, true
+	}
+	return wait, true
+}
+
+func RefreshCooldownDelay(base time.Duration) time.Duration {
+	return max(base, githubAPICooldown())
 }
 
 func secondaryRateLimitRetry(resp *http.Response) (time.Duration, bool) {
@@ -255,42 +295,6 @@ func isSecondaryRateLimit(status int, headers http.Header, body []byte) bool {
 	return xstrings.ContainsAny(msg, "rate limit", "abuse detection")
 }
 
-func ParseRetryAfter(value string) (time.Duration, bool) {
-	value = strings.TrimSpace(value)
-	if value == "" {
-		return 0, false
-	}
-	if seconds, err := strconv.Atoi(value); err == nil {
-		return time.Duration(seconds) * time.Second, true
-	}
-	if ts, err := http.ParseTime(value); err == nil {
-		if wait := time.Until(ts); wait > 0 {
-			return wait, true
-		}
-		return 0, true
-	}
-	return 0, false
-}
-
-func ParseRateLimitReset(headers http.Header) (time.Duration, bool) {
-	if strings.TrimSpace(headers.Get(headerRateLimitRemaining)) != "0" {
-		return 0, false
-	}
-	reset := strings.TrimSpace(headers.Get(headerRateLimitReset))
-	if reset == "" {
-		return 0, false
-	}
-	epoch, err := strconv.ParseInt(reset, 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	wait := time.Until(time.Unix(epoch, 0).Add(githubRateLimitResetSkew))
-	if wait < 0 {
-		return 0, true
-	}
-	return wait, true
-}
-
 func conditionalCacheKey(u *url.URL) string {
 	if u == nil {
 		return ""
@@ -309,8 +313,4 @@ func isMutatingMethod(method string) bool {
 
 func githubAPICooldown() time.Duration {
 	return SharedRateLimiter.cooldownRemaining()
-}
-
-func RefreshCooldownDelay(base time.Duration) time.Duration {
-	return max(base, githubAPICooldown())
 }
