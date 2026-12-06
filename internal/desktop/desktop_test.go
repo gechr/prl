@@ -1,4 +1,4 @@
-package main
+package desktop_test
 
 import (
 	"fmt"
@@ -9,54 +9,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gechr/prl/internal/desktop"
+	"github.com/gechr/prl/internal/desktop/desktoptest"
 	xos "github.com/gechr/x/os"
 	"github.com/stretchr/testify/require"
 )
 
-func fakeWSLDesktopCommands(t *testing.T) (string, string) {
-	t.Helper()
-	if !xos.IsLinux() {
-		t.Skip("WSL routing requires Linux")
-	}
-	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
-	t.Setenv("WSL_INTEROP", "")
-	t.Setenv("WT_SESSION", "")
-	return stubDesktopCommands(t)
-}
-
-func stubDesktopCommands(t *testing.T) (string, string) {
-	t.Helper()
-	binDir := t.TempDir()
-	argsFile := filepath.Join(t.TempDir(), "args")
-	inputFile := filepath.Join(t.TempDir(), "input")
-	script := `#!/bin/sh
-printf '%s\000' "$@" >> "$PRL_TEST_ARGS"
-/bin/cat >> "$PRL_TEST_INPUT"
-if [ "$PRL_TEST_FAIL" = 1 ]; then
-  echo 'desktop action failed' >&2
-  exit 7
-fi
-if [ "$PRL_TEST_FAIL" = silent ]; then
-  exit 7
-fi
-`
-	for _, name := range []string{"powershell.exe", "xdg-open", "open", "pbcopy"} {
-		require.NoError(t, os.WriteFile(filepath.Join(binDir, name), []byte(script), 0o700))
-	}
-	t.Setenv("PATH", binDir)
-	t.Setenv("PRL_TEST_ARGS", argsFile)
-	t.Setenv("PRL_TEST_INPUT", inputFile)
-	t.Setenv("PRL_TEST_FAIL", "")
-	return argsFile, inputFile
-}
-
 func TestOpenBrowserWSL(t *testing.T) {
-	argsFile, inputFile := fakeWSLDesktopCommands(t)
+	argsFile, inputFile := desktoptest.FakeWSLCommands(t)
 	urls := []string{
 		"https://github.com/owner/repo/pull/42",
 		"https://github.com/search?q=is%3Apr&text='quoted';$value&unicode=é",
 	}
-	require.NoError(t, openBrowser(urls...))
+	require.NoError(t, desktop.OpenURL(urls...))
 	args, err := os.ReadFile(argsFile)
 	require.NoError(t, err)
 	const wantArgs = "-NoLogo\x00-NoProfile\x00-NonInteractive\x00-STA\x00-Command\x00" +
@@ -69,24 +34,24 @@ func TestOpenBrowserWSL(t *testing.T) {
 }
 
 func TestOpenBrowserLinux(t *testing.T) {
-	argsFile, _ := fakeWSLDesktopCommands(t)
+	argsFile, _ := desktoptest.FakeWSLCommands(t)
 	t.Setenv("WSL_DISTRO_NAME", "")
 	const url = "https://github.com/owner/repo/pull/42"
-	require.NoError(t, openBrowser(url))
+	require.NoError(t, desktop.OpenURL(url))
 	args, err := os.ReadFile(argsFile)
 	require.NoError(t, err)
 	require.Equal(t, url+"\x00", string(args))
 }
 
 func TestOpenBrowserNoURLs(t *testing.T) {
-	argsFile, _ := fakeWSLDesktopCommands(t)
-	require.NoError(t, openBrowser())
+	argsFile, _ := desktoptest.FakeWSLCommands(t)
+	require.NoError(t, desktop.OpenURL())
 	_, err := os.Stat(argsFile)
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestBrowserCommand(t *testing.T) {
-	argsFile, _ := fakeWSLDesktopCommands(t)
+	argsFile, _ := desktoptest.FakeWSLCommands(t)
 	const url = "https://github.com/search?q=is%3Apr&text='quoted';$value"
 	powerShellArgs := []string{
 		"-NoLogo",
@@ -123,7 +88,7 @@ func TestBrowserCommand(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cmd, err := browserCommand(url, tc.platform, tc.wsl)
+			cmd, err := desktop.BrowserCommand(url, tc.platform, tc.wsl)
 			require.NoError(t, err)
 			require.NoError(t, cmd.Err)
 			require.Equal(t, filepath.Join(os.Getenv("PATH"), tc.program), cmd.Path)
@@ -142,9 +107,13 @@ func TestBrowserCommand(t *testing.T) {
 }
 
 func TestBrowserCommandMissingPowerShell(t *testing.T) {
-	fakeWSLDesktopCommands(t)
+	desktoptest.FakeWSLCommands(t)
 	t.Setenv("PATH", t.TempDir())
-	cmd, err := browserCommand("https://github.com/owner/repo/pull/42", xos.PlatformWindows, false)
+	cmd, err := desktop.BrowserCommand(
+		"https://github.com/owner/repo/pull/42",
+		xos.PlatformWindows,
+		false,
+	)
 	require.Nil(t, cmd)
 	require.ErrorIs(t, err, exec.ErrNotFound)
 	lookupErr := &exec.Error{Name: "powershell.exe", Err: exec.ErrNotFound}
@@ -156,9 +125,9 @@ func TestBrowserCommandMissingPowerShell(t *testing.T) {
 }
 
 func TestCopyToClipboardWSL(t *testing.T) {
-	argsFile, inputFile := fakeWSLDesktopCommands(t)
+	argsFile, inputFile := desktoptest.FakeWSLCommands(t)
 	const text = "PR #42: café \u4e16\u754c 🐱\nsecond line\n'\";$value & %PATH%"
-	require.NoError(t, copyToClipboard(text))
+	require.NoError(t, desktop.Copy(text))
 	args, err := os.ReadFile(argsFile)
 	require.NoError(t, err)
 	const wantArgs = "-NoLogo\x00-NoProfile\x00-NonInteractive\x00-STA\x00-Command\x00" +
@@ -171,10 +140,10 @@ func TestCopyToClipboardWSL(t *testing.T) {
 }
 
 func TestDesktopWSLInteropDetection(t *testing.T) {
-	_, inputFile := fakeWSLDesktopCommands(t)
+	_, inputFile := desktoptest.FakeWSLCommands(t)
 	t.Setenv("WSL_DISTRO_NAME", "")
 	t.Setenv("WSL_INTEROP", "/run/WSL/123_interop")
-	require.NoError(t, copyToClipboard("interop-only"))
+	require.NoError(t, desktop.Copy("interop-only"))
 	input, err := os.ReadFile(inputFile)
 	require.NoError(t, err)
 	require.Equal(t, "interop-only", string(input))
@@ -203,7 +172,7 @@ func TestFindDesktopPowerShell(t *testing.T) {
 				}
 				return "", exec.ErrNotFound
 			}
-			path, err := findDesktopPowerShell(lookPath, tc.wsl)
+			path, err := desktop.FindDesktopPowerShell(lookPath, tc.wsl)
 			if tc.available == "" {
 				require.ErrorIs(t, err, exec.ErrNotFound)
 			} else {
@@ -216,14 +185,14 @@ func TestFindDesktopPowerShell(t *testing.T) {
 }
 
 func TestDesktopCommandFailures(t *testing.T) {
-	fakeWSLDesktopCommands(t)
+	desktoptest.FakeWSLCommands(t)
 	t.Setenv("PRL_TEST_FAIL", "1")
 	for _, tc := range []struct {
 		name string
 		run  func() error
 	}{
-		{"open", func() error { return openBrowser("https://github.com/owner/repo/pull/42") }},
-		{"copy", func() error { return copyToClipboard("text") }},
+		{"open", func() error { return desktop.OpenURL("https://github.com/owner/repo/pull/42") }},
+		{"copy", func() error { return desktop.Copy("text") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.run()
@@ -234,10 +203,10 @@ func TestDesktopCommandFailures(t *testing.T) {
 }
 
 func TestOpenBrowserStopsAfterFailure(t *testing.T) {
-	_, inputFile := fakeWSLDesktopCommands(t)
+	_, inputFile := desktoptest.FakeWSLCommands(t)
 	t.Setenv("PRL_TEST_FAIL", "1")
 	const first = "https://github.com/owner/repo/pull/42"
-	err := openBrowser(first, "https://github.com/owner/repo/pull/43")
+	err := desktop.OpenURL(first, "https://github.com/owner/repo/pull/43")
 	var exitErr *exec.ExitError
 	require.ErrorAs(t, err, &exitErr)
 	require.Equal(t, 7, exitErr.ExitCode())
@@ -247,11 +216,11 @@ func TestOpenBrowserStopsAfterFailure(t *testing.T) {
 }
 
 func TestRunDesktopCommandSilentFailure(t *testing.T) {
-	fakeWSLDesktopCommands(t)
+	desktoptest.FakeWSLCommands(t)
 	t.Setenv("PRL_TEST_FAIL", "silent")
-	cmd, err := desktopPowerShellCommand("Set-Clipboard -Value", "text", true)
+	cmd, err := desktop.DesktopPowerShellCommand("Set-Clipboard -Value", "text", true)
 	require.NoError(t, err)
-	err = runDesktopCommand(cmd)
+	err = desktop.RunDesktopCommand(cmd)
 	require.EqualError(t, err, cmd.Path+": exit status 7")
 	var exitErr *exec.ExitError
 	require.ErrorAs(t, err, &exitErr)

@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"getsteep.dev/steep/reel"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/desktop/desktoptest"
 	xos "github.com/gechr/x/os"
 	"github.com/stretchr/testify/require"
 )
@@ -18,9 +19,9 @@ func TestDesktopActionFailures(t *testing.T) {
 	command := "powershell.exe"
 	if xos.IsDarwin() {
 		command = "open"
-		stubDesktopCommands(t)
+		desktoptest.StubCommands(t)
 	} else {
-		fakeWSLDesktopCommands(t)
+		desktoptest.FakeWSLCommands(t)
 	}
 	t.Setenv("PRL_TEST_FAIL", "1")
 	openFailure := filepath.Join(

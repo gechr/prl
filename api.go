@@ -18,6 +18,7 @@ import (
 	"github.com/gechr/clog"
 	cfx "github.com/gechr/clog/fx"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/desktop"
 )
 
 var errReviewChanged = errors.New("the pull request changed, review its current revision")
@@ -133,7 +134,7 @@ func (a *ActionRunner) Execute(cli *CLI, prs []PullRequest) error {
 		for i, pr := range prs {
 			urls[i] = pr.URL
 		}
-		if err := openBrowser(urls...); err != nil {
+		if err := desktop.OpenURL(urls...); err != nil {
 			return fmt.Errorf("failed to open browser: %w", err)
 		}
 	}

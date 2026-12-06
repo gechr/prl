@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/prl/internal/diff"
 )
 
@@ -222,7 +223,7 @@ func (v *reviewViewport) resetInput() {
 	v.root = bloom.New(
 		bloom.WithWidthMethod(v.method),
 		bloom.WithTooltips(bloom.Tooltips{}),
-		bloom.WithClipboard(copyToClipboard),
+		bloom.WithClipboard(desktop.Copy),
 		bloom.WithCopyFlash(v.animations),
 		// Diff headers jump on release. There is no double-click action to disambiguate.
 		bloom.WithClickDelay(v.projection == nil),

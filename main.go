@@ -24,6 +24,7 @@ import (
 	cli "github.com/gechr/conductor/cli/kong"
 	"github.com/gechr/primer/pick"
 	"github.com/gechr/prl/internal/app"
+	"github.com/gechr/prl/internal/desktop"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 	"github.com/gechr/x/terminal"
@@ -835,7 +836,7 @@ func runOnce(
 			urls[i] = pr.URL
 		}
 		xslices.SortNatural(urls)
-		if err := copyToClipboard(strings.Join(urls, nl)); err != nil {
+		if err := desktop.Copy(strings.Join(urls, nl)); err != nil {
 			clog.Warn().Err(err).Msg("Clipboard copy failed")
 		}
 	}
@@ -870,7 +871,7 @@ func runOnce(
 		for i, pr := range prs {
 			urls[i] = pr.URL
 		}
-		return "", openBrowser(urls...)
+		return "", desktop.OpenURL(urls...)
 	}
 
 	// Send to Slack via plugin

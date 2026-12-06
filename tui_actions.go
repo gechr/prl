@@ -12,6 +12,7 @@ import (
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/primer/key"
+	"github.com/gechr/prl/internal/desktop"
 	"github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 )
@@ -861,7 +862,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		for _, t := range targets {
-			if err := openBrowser(t.pr.URL); err != nil {
+			if err := desktop.OpenURL(t.pr.URL); err != nil {
 				return m, flashResult(&m, "Open failed:", err.Error(), "", true), true
 			}
 		}
@@ -880,7 +881,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		urls := xslices.Map(targets, func(t targetPR) string { return t.pr.URL })
 		xslices.SortNatural(urls)
-		if err := copyToClipboard(strings.Join(urls, nl)); err != nil {
+		if err := desktop.Copy(strings.Join(urls, nl)); err != nil {
 			return m, flashResult(&m, "Copy failed:", err.Error(), "", true), true
 		}
 		last := targets[len(targets)-1]
@@ -1108,12 +1109,12 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, tea.Batch(refresh, flash), true
 		}
 	case tuiKeybindOpen:
-		if err := openBrowser(ctx.pr.URL); err != nil {
+		if err := desktop.OpenURL(ctx.pr.URL); err != nil {
 			return m, flashResult(&m, "Open failed:", err.Error(), "", true), true
 		}
 		return m, nil, true
 	case tuiKeybindCopyURL:
-		if err := copyToClipboard(ctx.pr.URL); err != nil {
+		if err := desktop.Copy(ctx.pr.URL); err != nil {
 			return m, flashResult(&m, "Copy failed:", err.Error(), "", true), true
 		}
 		return m, flashResult(&m, resultCopied, ctx.pr.Ref(), "", false), true

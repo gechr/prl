@@ -1,4 +1,4 @@
-package main
+package desktop
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 	xos "github.com/gechr/x/os"
 )
 
-// openBrowser opens the given URLs in the default browser.
-func openBrowser(urls ...string) error {
+// OpenURL opens the given URLs in the default browser.
+func OpenURL(urls ...string) error {
 	for _, url := range urls {
 		cmd, err := browserCommand(url, runtime.GOOS, inWSL())
 		if err != nil {
@@ -38,8 +38,8 @@ func browserCommand(url, platform string, wsl bool) (*exec.Cmd, error) {
 	return exec.CommandContext(context.Background(), name, url), nil
 }
 
-// copyToClipboard copies text to the system clipboard.
-func copyToClipboard(text string) error {
+// Copy copies text to the system clipboard.
+func Copy(text string) error {
 	if !inWSL() {
 		return clipboard.WriteAll(text)
 	}

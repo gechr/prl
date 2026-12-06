@@ -10,6 +10,7 @@ import (
 
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/desktop"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -863,9 +864,9 @@ func executeCount(rest *api.RESTClient, params *SearchParams) (int, error) {
 // executeWebSearch opens the GitHub search in the browser.
 func executeWebSearch(params *SearchParams) error {
 	if len(params.PRRefs) > 0 {
-		return openBrowser(xslices.Map(params.PRRefs, prRef.URL)...)
+		return desktop.OpenURL(xslices.Map(params.PRRefs, prRef.URL)...)
 	}
-	return openBrowser(githubSearchURL(params.Query))
+	return desktop.OpenURL(githubSearchURL(params.Query))
 }
 
 // githubSearchURL returns the GitHub pull-request search page for query.
