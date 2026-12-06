@@ -35,6 +35,7 @@ import (
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/vcs"
 	xansi "github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 	"github.com/gechr/x/terminal"
@@ -855,7 +856,7 @@ func runOnce(
 		if stopSpinner != nil {
 			stopSpinner()
 		}
-		return "", cloneRepos(clients, prs, cfg.VCS)
+		return "", vcs.Clone(clients, prs, cfg.VCS)
 	}
 
 	// Non-interactive actions: pass PRs directly
@@ -913,7 +914,7 @@ func runInteractive(
 
 	// Clone repos
 	if cli.Clone {
-		return cloneRepos(clients, selectedPRs, cfg.VCS)
+		return vcs.Clone(clients, selectedPRs, cfg.VCS)
 	}
 
 	// Run actions first (approve, merge, close, etc.)

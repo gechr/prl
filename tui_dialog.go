@@ -14,6 +14,7 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/review"
 )
 
 var reviewChevrons = pill.Chevrons{Left: "❮", Right: "❯"}
@@ -141,13 +142,13 @@ func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
 	}
 	model := config.NormalizeReviewModel(m.cfg, provider, fm.Value(1))
 	effort := ""
-	if row := reviewOptionRow(d.options, reviewEffortOptionLabel); row >= 0 {
+	if row := reviewOptionRow(d.options, review.EffortOptionLabel); row >= 0 {
 		effort = config.NormalizeReviewEffort(m.cfg, provider, model, fm.Value(row))
 	}
 	// Yolo never persisted: carry across rebuilds only.
-	yolo := reviewYoloNo
-	if row := reviewOptionRow(d.options, reviewYoloOptionLabel); row >= 0 {
-		yolo = normalizeReviewYolo(fm.Value(row))
+	yolo := review.YoloNo
+	if row := reviewOptionRow(d.options, review.YoloOptionLabel); row >= 0 {
+		yolo = review.NormalizeYolo(fm.Value(row))
 	}
 	// Remember the navigated combination immediately - the next dialog opens
 	// here even if this one is cancelled. Explicit config keys still win when
@@ -174,10 +175,10 @@ func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
 		d.field.setValue(promptValue)
 	}
 	values := []string{string(provider), model}
-	if reviewOptionRow(next, reviewEffortOptionLabel) >= 0 {
+	if reviewOptionRow(next, review.EffortOptionLabel) >= 0 {
 		values = append(values, effort)
 	}
-	if reviewOptionRow(next, reviewYoloOptionLabel) >= 0 {
+	if reviewOptionRow(next, review.YoloOptionLabel) >= 0 {
 		values = append(values, yolo)
 	}
 	if len(next) != len(d.options) {
@@ -481,8 +482,8 @@ func reviewEffortValueStyles() map[string]lg.Style {
 func reviewYoloValueStyles() map[string]lg.Style {
 	ld := lg.LightDark(!render.PaletteIsLight)
 	return map[string]lg.Style{
-		reviewYoloNo: lg.NewStyle().Faint(true),
-		reviewYoloYes: lg.NewStyle().Bold(true).
+		review.YoloNo: lg.NewStyle().Faint(true),
+		review.YoloYes: lg.NewStyle().Bold(true).
 			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
 	}
 }
@@ -519,13 +520,13 @@ func reviewModelValueStyles() map[string]lg.Style {
 func confirmValueRenderer(label string) func(string) string {
 	var styles map[string]lg.Style
 	switch label {
-	case reviewProviderOptionLabel:
+	case review.ProviderOptionLabel:
 		styles = reviewProviderValueStyles()
-	case reviewModelOptionLabel:
+	case review.ModelOptionLabel:
 		styles = reviewModelValueStyles()
-	case reviewEffortOptionLabel:
+	case review.EffortOptionLabel:
 		styles = reviewEffortValueStyles()
-	case reviewYoloOptionLabel:
+	case review.YoloOptionLabel:
 		styles = reviewYoloValueStyles()
 	default:
 		return nil

@@ -209,7 +209,7 @@ func TestApproveMergeKeepsSelectedRevision(t *testing.T) {
 }
 
 func TestInlineReviewThreadPagination(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	var calls []string
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		g := githubtest.DecodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))

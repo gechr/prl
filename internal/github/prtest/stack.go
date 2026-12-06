@@ -21,7 +21,7 @@ const (
 // fourth stands alone.
 func Stacked() []github.PullRequest {
 	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
-	repo := github.Repository{Name: "repo", NameWithOwner: "owner/repo"}
+	repo := github.Repository{Name: Repo, NameWithOwner: RepoNWO}
 	stack := &github.Stack{ID: "example-stack", BaseRefName: "main"}
 	prs := make([]github.PullRequest, stackedPRs)
 	for i := range prs {

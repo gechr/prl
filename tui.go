@@ -40,6 +40,7 @@ import (
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/markdown"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/review"
 	"github.com/gechr/prl/internal/timefmt"
 	xansi "github.com/gechr/x/ansi"
 	"github.com/gechr/x/human"
@@ -2786,7 +2787,7 @@ func (m tuiModel) listHelpPairs() []key.Hint {
 			key.Hint{Key: tuiKeybindCopyURL, Desc: tuiHelpCopy},
 		)
 	}
-	if hasCursorPR && hasAIReviewLauncher() {
+	if hasCursorPR && review.HasLauncher() {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
 	}
 	if m.autoRefresh {
@@ -2893,7 +2894,7 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindSlack, Desc: tuiHelpSlack})
 	}
 
-	if ok && hasAIReviewLauncher() {
+	if ok && review.HasLauncher() {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
 	}
 	if actionable && !ctx.draft {
@@ -2942,7 +2943,7 @@ func (m tuiModel) detailHelpPairs() []key.Hint {
 	if actionable && m.detail.MergeableState == constant.ValueBehind {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindUpdateBranch, Desc: tuiHelpUpdateBranch})
 	}
-	if ok && hasAIReviewLauncher() {
+	if ok && review.HasLauncher() {
 		pairs = append(pairs, key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
 	}
 	if actionable && !ctx.draft {

@@ -12,6 +12,9 @@ import (
 	"github.com/gechr/x/ansi"
 )
 
+// herdrEnvVar marks a Herdr pane for emulator detection.
+const herdrEnvVar = "HERDR_ENV"
+
 var testPRL = render.New()
 
 // testPRs returns 3 PRs ordered oldest to newest by CreatedAt.

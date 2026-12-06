@@ -21,7 +21,7 @@ import (
 )
 
 func TestDiffSelectionScrollsBeyondViewportAndCopies(t *testing.T) {
-	m := diffTestModel(testReviewPullRequest())
+	m := diffTestModel(prtest.Review())
 	m.p = m.p.WithGraphemeWidth()
 	lines := make([]string, 32)
 	for i := range lines {
@@ -58,7 +58,7 @@ func TestReviewSelectionBackground(t *testing.T) {
 			previous := render.PaletteIsLight
 			render.InitPalette(tc.light)
 			t.Cleanup(func() { render.InitPalette(previous) })
-			m := diffTestModel(testReviewPullRequest())
+			m := diffTestModel(prtest.Review())
 			m.diff = "+selected text"
 			h := newTUIHarness(t, m)
 			start := h.Locate(reel.Contains(m.diff))
@@ -73,7 +73,7 @@ func TestReviewSelectionBackground(t *testing.T) {
 func TestSelectionScrollStopsOnReleaseOrPointerReturn(t *testing.T) {
 	for _, lostRelease := range []bool{false, true} {
 		t.Run(fmt.Sprintf("lost=%t", lostRelease), func(t *testing.T) {
-			m := diffTestModel(testReviewPullRequest())
+			m := diffTestModel(prtest.Review())
 			lines := make([]string, 200)
 			for i := range lines {
 				lines[i] = fmt.Sprintf("+row %03d", i)
@@ -141,7 +141,7 @@ func TestListScrollbarAccountsForStackHeaders(t *testing.T) {
 }
 
 func TestReviewResizePreservesLogicalScrollPosition(t *testing.T) {
-	m := diffTestModel(testReviewPullRequest())
+	m := diffTestModel(prtest.Review())
 	m.diff = strings.Repeat(strings.Repeat("x", 120)+constant.Newline, 40)
 	m.applyWindowSize(80, 15)
 	m.diffView.setOffset(20)
@@ -170,7 +170,7 @@ func TestInterruptedScrollbarDragKeepsLastPosition(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			m := diffTestModel(testReviewPullRequest())
+			m := diffTestModel(prtest.Review())
 			m.diff = strings.Repeat("+line\n", 100)
 			m.applyWindowSize(m.width, m.height)
 			m.View()
@@ -200,7 +200,7 @@ func TestInterruptedScrollbarDragKeepsLastPosition(t *testing.T) {
 }
 
 func TestReviewCopyErrorSchedulesFlashClear(t *testing.T) {
-	m := diffTestModel(testReviewPullRequest())
+	m := diffTestModel(prtest.Review())
 	got, cmd := updateModel(t, m, bloom.CopyMsg{Err: errors.New("clipboard unavailable")})
 	require.True(t, got.toasts.latest().isErr)
 	require.NotNil(t, cmd)

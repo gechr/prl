@@ -1,4 +1,4 @@
-package main
+package review
 
 import (
 	"context"
@@ -11,12 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/github"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
-	xslices "github.com/gechr/x/slices"
 	"github.com/gechr/x/terminal/emulator"
 )
 
@@ -31,33 +29,34 @@ const (
 )
 
 const (
-	reviewProviderOptionLabel = "Provider"
-	reviewModelOptionLabel    = "Model"
-	reviewEffortOptionLabel   = "Effort"
-	reviewYoloOptionLabel     = "YOLO"
+	ProviderOptionLabel = "Provider"
+	ModelOptionLabel    = "Model"
+	EffortOptionLabel   = "Effort"
+	YoloOptionLabel     = "YOLO"
 
-	reviewYoloNo  = "no"
-	reviewYoloYes = "yes"
+	YoloNo  = "no"
+	YoloYes = "yes"
 )
 
 // rexReviewShellScript runs the launch file, then replaces itself with the
 // login shell so the tab stays usable and any clone error stays visible.
 const rexReviewShellScript = `/bin/sh "$1"; exec "${SHELL:-/bin/sh}" -l`
 
-// Yolo drops the provider's sandbox and approval prompts. Off unless picked.
-var reviewYoloChoices = []config.Choice{
-	{Label: reviewYoloNo, Value: reviewYoloNo},
-	{Label: reviewYoloYes, Value: reviewYoloYes},
+// YoloChoices toggles yolo mode, which drops the provider's sandbox and
+// approval prompts. Off unless picked.
+var YoloChoices = []config.Choice{
+	{Label: YoloNo, Value: YoloNo},
+	{Label: YoloYes, Value: YoloYes},
 }
 
 type aiReviewLauncher string
 
-// reviewLaunch = one review's picked settings. Yolo is per-launch only.
-type reviewLaunch struct {
-	provider config.ReviewProvider
-	model    string
-	effort   string
-	isYolo   bool
+// Options = one review's picked settings. Yolo is per-launch only.
+type Options struct {
+	Provider config.ReviewProvider `json:"-"`
+	Model    string                `json:"-"`
+	Effort   string                `json:"-"`
+	IsYolo   bool                  `json:"-"`
 }
 
 // herdrTabCreateResponse is the subset of `herdr tab create` output we need:
@@ -68,58 +67,6 @@ type herdrTabCreateResponse struct {
 			PaneID string `json:"pane_id"`
 		} `json:"root_pane"`
 	} `json:"result"`
-}
-
-func (m tuiModel) prepareAIReviewConfirm(pr github.PullRequest, idx int) tuiModel {
-	prCopy := pr
-	provider := config.ConfiguredReviewProvider(m.cfg)
-	model := config.ConfiguredReviewModel(m.cfg, provider)
-	effort := config.ConfiguredReviewEffort(m.cfg, provider, model)
-	m.confirmAction = tuiActionReview
-	m.confirmHasInput = true
-	m.confirmInputLabel = "Prompt"
-	m.confirmOptions = reviewConfirmOptions(m.cfg, provider, model)
-	m.confirmOptionValues = reviewConfirmOptValues(m.cfg, provider, model, effort, reviewYoloNo)
-	m.confirmReviewPR = &prCopy
-	m.confirmSubject = prCopy.Ref()
-	m.confirmURL = prCopy.URL
-	m.confirmInputPlaceholder = "Leave blank to use the default prompt"
-	m.confirmInputValue = config.ReviewPrompt(pr, m.cfg, provider)
-	m.confirmPrompt = "Launch AI review for " + styledRef(&prCopy) + "?"
-	m.confirmCmdFn = func(submission confirmSubmission) tea.Cmd {
-		prompt := submission.Input
-		provider := config.NormalizeReviewProvider(submission.Option(reviewProviderOptionLabel))
-		if provider == config.ReviewProviderUnknown {
-			provider = config.ConfiguredReviewProvider(m.cfg)
-		}
-		model := config.NormalizeReviewModel(
-			m.cfg,
-			provider,
-			submission.Option(reviewModelOptionLabel),
-		)
-		effort := ""
-		if config.ReviewProviderHasEffort(m.cfg, provider, model) {
-			effort = config.NormalizeReviewEffort(
-				m.cfg,
-				provider,
-				model,
-				submission.Option(reviewEffortOptionLabel),
-			)
-		}
-		launch := reviewLaunch{
-			provider: provider,
-			model:    model,
-			effort:   effort,
-			isYolo: normalizeReviewYolo(
-				submission.Option(reviewYoloOptionLabel),
-			) == reviewYoloYes,
-		}
-		return func() tea.Msg {
-			err := launchAIReview(prCopy, prompt, m.cfg, launch)
-			return aiReviewMsg{index: idx, key: github.MakePRKey(prCopy), err: err}
-		}
-	}
-	return m
 }
 
 func currentAIReviewLauncher() aiReviewLauncher {
@@ -155,81 +102,23 @@ func currentAIReviewLauncher() aiReviewLauncher {
 	return aiReviewLauncherNone
 }
 
-func hasAIReviewLauncher() bool { return currentAIReviewLauncher() != aiReviewLauncherNone }
+func HasLauncher() bool { return currentAIReviewLauncher() != aiReviewLauncherNone }
 
-// reviewOptionRow finds row by label, -1 when absent. Rows conditional, so
-// positions shift per provider.
-func reviewOptionRow(defs []filterOptionDef, label string) int {
-	return xslices.LastIndexFunc(defs, func(def filterOptionDef) bool {
-		return def.label == label
-	})
-}
-
-func normalizeReviewYolo(yolo string) string {
-	if config.IsChoiceValue(reviewYoloChoices, yolo) {
+func NormalizeYolo(yolo string) string {
+	if config.IsChoiceValue(YoloChoices, yolo) {
 		return yolo
 	}
-	return reviewYoloNo
+	return YoloNo
 }
 
-func reviewConfirmOptions(
-	cfg *config.Config,
-	provider config.ReviewProvider,
-	model string,
-) []filterOptionDef {
-	model = config.NormalizeReviewModel(cfg, provider, model)
-	opts := []filterOptionDef{
-		{
-			label:   reviewProviderOptionLabel,
-			choices: config.ReviewProviderChoices(cfg),
-		},
-		{
-			label:   reviewModelOptionLabel,
-			choices: config.ReviewModelChoices(cfg, provider),
-		},
-	}
-	if config.ReviewProviderHasEffort(cfg, provider, model) {
-		opts = append(opts, filterOptionDef{
-			label:   reviewEffortOptionLabel,
-			choices: config.ReviewEffortChoicesForModel(cfg, provider, model),
-		})
-	}
-	opts = append(opts, filterOptionDef{
-		label:   reviewYoloOptionLabel,
-		choices: reviewYoloChoices,
-	})
-	return opts
-}
-
-func reviewConfirmOptValues(
-	cfg *config.Config,
-	provider config.ReviewProvider,
-	model, effort, yolo string,
-) []int {
-	model = config.NormalizeReviewModel(cfg, provider, model)
-	effort = config.NormalizeReviewEffort(cfg, provider, model, effort)
-	vals := []int{
-		choiceIndex(config.ReviewProviderChoices(cfg), string(provider)),
-		choiceIndex(config.ReviewModelChoices(cfg, provider), model),
-	}
-	if config.ReviewProviderHasEffort(cfg, provider, model) {
-		vals = append(
-			vals,
-			choiceIndex(config.ReviewEffortChoicesForModel(cfg, provider, model), effort),
-		)
-	}
-	vals = append(vals, choiceIndex(reviewYoloChoices, normalizeReviewYolo(yolo)))
-	return vals
-}
-
-// launchAIReview opens a new terminal tab, clones the PR there, and
+// Launch opens a new terminal tab, clones the PR there, and
 // launches an AI review session in that tab. Cloning happens in the new tab
 // so SSH prompts and progress are visible to the user.
-func launchAIReview(
+func Launch(
 	pr github.PullRequest,
 	prompt string,
 	cfg *config.Config,
-	launch reviewLaunch,
+	launch Options,
 ) error {
 	ctx := context.Background()
 	launcher := currentAIReviewLauncher()
@@ -507,7 +396,7 @@ func buildAIReviewCommand(
 	pr github.PullRequest,
 	promptFile string,
 	cfg *config.Config,
-	launch reviewLaunch,
+	launch Options,
 ) string {
 	nwo := pr.Repository.NameWithOwner
 
@@ -534,14 +423,14 @@ func buildAIReviewCommand(
 		pr.Number,
 		headGuard,
 	)
-	cmdModel := config.NormalizeReviewModel(cfg, launch.provider, launch.model)
-	cmdEffort := config.NormalizeReviewEffort(cfg, launch.provider, cmdModel, launch.effort)
+	cmdModel := config.NormalizeReviewModel(cfg, launch.Provider, launch.Model)
+	cmdEffort := config.NormalizeReviewEffort(cfg, launch.Provider, cmdModel, launch.Effort)
 	prompt, cleanup := promptArg(promptFile)
-	switch launch.provider {
+	switch launch.Provider {
 	case config.ReviewProviderCodex:
 		return baseCmd + fmt.Sprintf(
 			"codex %s -m %s -c model_reasoning_effort=%s %s%s",
-			codexSandboxArg(launch.isYolo),
+			codexSandboxArg(launch.IsYolo),
 			shell.Quote(cmdModel),
 			shell.Quote(cmdEffort),
 			prompt,
@@ -549,13 +438,13 @@ func buildAIReviewCommand(
 		)
 	case config.ReviewProviderGemini:
 		return baseCmd +
-			buildGeminiReviewCommand(cmdModel, cmdEffort, prompt, launch.isYolo) +
+			buildGeminiReviewCommand(cmdModel, cmdEffort, prompt, launch.IsYolo) +
 			cleanup
 	case config.ReviewProviderUnknown, config.ReviewProviderClaude:
-		return baseCmd + buildClaudeReviewCommand(cmdModel, cmdEffort, prompt, launch.isYolo) +
+		return baseCmd + buildClaudeReviewCommand(cmdModel, cmdEffort, prompt, launch.IsYolo) +
 			cleanup
 	}
-	return baseCmd + buildClaudeReviewCommand(cmdModel, cmdEffort, prompt, launch.isYolo) + cleanup
+	return baseCmd + buildClaudeReviewCommand(cmdModel, cmdEffort, prompt, launch.IsYolo) + cleanup
 }
 
 func aiReviewDir(pr github.PullRequest, promptFile string) string {
@@ -678,13 +567,13 @@ end run`, nil
 	end tell
 end run`, nil
 	case aiReviewLauncherKitty:
-		// unreachable: Kitty is dispatched before AppleScript in launchAIReview.
+		// unreachable: Kitty is dispatched before AppleScript in Launch.
 		return "", fmt.Errorf("kitty does not use AppleScript")
 	case aiReviewLauncherHerdr:
-		// unreachable: Herdr is dispatched before AppleScript in launchAIReview.
+		// unreachable: Herdr is dispatched before AppleScript in Launch.
 		return "", fmt.Errorf("herdr does not use AppleScript")
 	case aiReviewLauncherRex:
-		// unreachable: Rex is dispatched before AppleScript in launchAIReview.
+		// unreachable: Rex is dispatched before AppleScript in Launch.
 		return "", fmt.Errorf("rex does not use AppleScript")
 	case aiReviewLauncherWindowsTerminal:
 		return "", fmt.Errorf("windows terminal does not use AppleScript")

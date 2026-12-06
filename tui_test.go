@@ -53,7 +53,7 @@ func TestUpdateListViewAltRBypassesConfirm(t *testing.T) {
 
 	t.Setenv(herdrEnvVar, "")
 	t.Setenv("TERM_PROGRAM", "ghostty")
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	m := tuiModel{
 		items:    []render.PRRowModel{{PR: pr}},
 		rows:     []render.TableRow{{Item: render.PRRowModel{PR: pr}}},
@@ -128,7 +128,7 @@ func TestUpdateDiffViewRLaunchesAIReview(t *testing.T) {
 	}
 	t.Setenv(herdrEnvVar, "")
 	t.Setenv("TERM_PROGRAM", "ghostty")
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	h := newTUIHarness(t, actionViewTestModel(tuiViewDiff, pr))
 	h.Key("r").Wait("Launch AI review for " + pr.Ref() + "?").Assert("Provider")
 	h.KeyEsc().WaitNot("Launch AI review").Assert("+change")
@@ -139,7 +139,7 @@ func TestRenderHelpOverlayIncludesAltRReviewShortcut(t *testing.T) {
 	t.Setenv("WT_SESSION", "")
 	t.Setenv(herdrEnvVar, "")
 	t.Setenv("TERM_PROGRAM", "ghostty")
-	m := listTUIModel(testReviewPullRequest())
+	m := listTUIModel(prtest.Review())
 	m.width, m.height = 120, 40
 	h := newTUIHarness(t, m)
 	h.Key("?").Wait("shift+↕  Extend selection")
@@ -199,9 +199,9 @@ func TestInlineHelpKeyEmbedsModifiedCtrlShiftChord(t *testing.T) {
 }
 
 func TestDoPasteRoutesToFocusedReviewPrompt(t *testing.T) {
-	m := listTUIModel(testReviewPullRequest())
+	m := listTUIModel(prtest.Review())
 	m.width, m.height = 120, 40
-	m = m.prepareAIReviewConfirm(testReviewPullRequest(), 0)
+	m = m.prepareAIReviewConfirm(prtest.Review(), 0)
 	m.confirmInputValue = ""
 	m.syncConfirmDialog()
 	h := newTUIHarness(t, m)
@@ -221,7 +221,7 @@ func TestDoPasteRoutesToFocusedFilter(t *testing.T) {
 }
 
 func TestRenderHelpOverlayAlignsExtendedSelectionKey(t *testing.T) {
-	m := listTUIModel(testReviewPullRequest())
+	m := listTUIModel(prtest.Review())
 	m.width, m.height = 120, 40
 	h := newTUIHarness(t, m)
 	h.Key("?")
@@ -663,7 +663,7 @@ func TestRefreshTickIgnoresStaleAndInFlight(t *testing.T) {
 }
 
 func TestExitDetailViewReschedulesWhenRefreshNotDue(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	key := github.MakePRKey(pr)
 	m := tuiModel{
 		rows:            []render.TableRow{{Item: render.PRRowModel{PR: pr}}},
@@ -689,7 +689,7 @@ func TestExitDetailViewReschedulesWhenRefreshNotDue(t *testing.T) {
 }
 
 func TestExitDetailViewStartsImmediateRefreshWhenDue(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	key := github.MakePRKey(pr)
 	m := tuiModel{
 		rows:            []render.TableRow{{Item: render.PRRowModel{PR: pr}}},
@@ -715,7 +715,7 @@ func TestExitDetailViewStartsImmediateRefreshWhenDue(t *testing.T) {
 }
 
 func TestStaleDetailRefreshCompletionIgnoredAfterExitAndReopen(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	key := github.MakePRKey(pr)
 	m := tuiModel{
 		rows:      []render.TableRow{{Item: render.PRRowModel{PR: pr}}},
@@ -759,7 +759,7 @@ func TestStaleDetailRefreshCompletionIgnoredAfterExitAndReopen(t *testing.T) {
 }
 
 func TestDetailApproveUsesImmediateRefreshPathWhenDue(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	pr.State = constant.ValueOpen
 	key := github.MakePRKey(pr)
 	m := tuiModel{
@@ -786,7 +786,7 @@ func TestDetailApproveUsesImmediateRefreshPathWhenDue(t *testing.T) {
 }
 
 func TestExitDiffViewStartsImmediateRefreshWhenDue(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	m := tuiModel{
 		rows:            []render.TableRow{{Item: render.PRRowModel{PR: pr}}},
 		items:           []render.PRRowModel{{PR: pr}},
@@ -820,7 +820,7 @@ func TestDetailViewReviewAndStatusIcons(t *testing.T) {
 			previous := render.ActiveIcons
 			render.UseIcons(render.IconsFor(tc.mode))
 			t.Cleanup(func() { render.UseIcons(previous) })
-			pr := testReviewPullRequest()
+			pr := prtest.Review()
 			pr.Title, pr.Author.Login, pr.State = "Update list", "reviewer", tc.state
 			m := actionViewTestModel(tuiViewDetail, pr)
 			m.width = 80
@@ -869,7 +869,7 @@ func TestRenderReviewIconKeepsUnicodeApproval(t *testing.T) {
 }
 
 func TestDetailFetchReplacesUnknownListStatus(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	pr.State = constant.ValueOpen
 	pr.MergeStatus = github.MergeStatusUnknown
 	status := github.MergeStatusReady
@@ -1015,7 +1015,7 @@ func TestRenderDetailContentStylesCheckIcons(t *testing.T) {
 	render.UseIcons(render.IconsFor(config.IconNerd))
 	t.Cleanup(func() { render.UseIcons(previous) })
 
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	pr.Author.Login = "alice"
 	checks := []action.PRCheck{
 		{Name: "pending", Status: github.CIStatusPending},
@@ -1154,7 +1154,7 @@ func TestViewDiffShowsWrappedContinuationRows(t *testing.T) {
 	t.Setenv("KITTY_WINDOW_ID", "")
 	t.Setenv(herdrEnvVar, "")
 	t.Setenv("TERM_PROGRAM", "ghostty")
-	m := diffTestModel(testReviewPullRequest())
+	m := diffTestModel(prtest.Review())
 	m.width, m.height, m.diffQueueTotal = 80, 8, 0
 	m.diff = render.StyleDanger.Render("+" + strings.Repeat("a", 85))
 	h := newTUIHarness(t, m)
@@ -1184,7 +1184,7 @@ func TestViewDiffShowsWrappedContinuationRows(t *testing.T) {
 }
 
 func TestViewDiffFillsTerminalRectangle(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	m := tuiModel{
 		p:       testPRL,
 		rows:    []render.TableRow{{Item: render.PRRowModel{PR: pr}}},
@@ -1217,7 +1217,7 @@ func TestViewListDiffingStatusDoesNotAddFooterLines(t *testing.T) {
 			base := tuiModel{
 				header: "TITLE",
 				rows: []render.TableRow{{
-					Item:    render.PRRowModel{PR: testReviewPullRequest()},
+					Item:    render.PRRowModel{PR: prtest.Review()},
 					Display: "demo row",
 				}},
 				height:      8,
@@ -1286,7 +1286,7 @@ func TestTUIWheelFilterPassesNonWheelMessages(t *testing.T) {
 }
 
 func TestDiffScrollbar(t *testing.T) {
-	m := diffTestModel(testReviewPullRequest())
+	m := diffTestModel(prtest.Review())
 	const first, last = "+first line", "+last line"
 	m.diff = first + constant.Newline + strings.Repeat(" context\n", 60) + last
 	m.applyWindowSize(m.width, m.height)
@@ -1295,7 +1295,7 @@ func TestDiffScrollbar(t *testing.T) {
 }
 
 func TestDetailScrollbar(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	m := approvalTestModel("", pr)
 	m.view = tuiViewDetail
 	m.detailKey = github.MakePRKey(pr)
@@ -1383,7 +1383,7 @@ func TestBatchActionFailuresSurfaceDetails(t *testing.T) {
 }
 
 func TestMergeRefreshKeepsKeyedStateAcrossReorder(t *testing.T) {
-	prA := testReviewPullRequest()
+	prA := prtest.Review()
 	prB := github.PullRequest{
 		Number: 43,
 		Repository: github.Repository{
@@ -2247,7 +2247,7 @@ func TestApplyFilterOptionsKeepsUnrepresentedCIExpression(t *testing.T) {
 }
 
 func TestDetailCodeBlockFitsBesideScrollbar(t *testing.T) {
-	m := actionViewTestModel(tuiViewDetail, testReviewPullRequest())
+	m := actionViewTestModel(tuiViewDetail, prtest.Review())
 	m.detail.Body = "~~~go\nsun := 4\n~~~"
 	m.detail.Files = []action.PRFile{
 		{Filename: "arrival.txt", Status: valueAdded, Additions: 2456},
@@ -2329,15 +2329,4 @@ func testFilterRow(number int, mutate func(*render.PRRowModel)) render.TableRow 
 		mutate(&item)
 	}
 	return render.TableRow{Item: item}
-}
-
-func testReviewPullRequest() github.PullRequest {
-	return github.PullRequest{
-		Number: 42,
-		Repository: github.Repository{
-			Name:          "repo",
-			NameWithOwner: "owner/repo",
-		},
-		URL: "https://github.com/owner/repo/pull/42",
-	}
 }

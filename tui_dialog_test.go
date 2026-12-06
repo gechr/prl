@@ -26,6 +26,7 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/review"
 	"github.com/stretchr/testify/require"
 )
 
@@ -176,7 +177,7 @@ func TestConfirmFitsShortTerminalAndGuardsHiddenActions(t *testing.T) {
 func TestLongConfirmPromptsWrapInSplitPane(t *testing.T) {
 	m := plainConfirmModel()
 	m.width, m.height = 40, 12
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	pr.Repository.Name = "service-with-a-long-repository-name"
 	pr.Repository.NameWithOwner = "example/" + pr.Repository.Name
 	m.confirmPrompt = "Approve " + styledRef(&pr) + "?"
@@ -428,9 +429,9 @@ func TestInputConfirmDialogRestoresCanceledDraftForSamePR(t *testing.T) {
 }
 
 func TestReviewConfirmDialogUpdatesDependentFields(t *testing.T) {
-	m := approvalTestModel("", testReviewPullRequest())
+	m := approvalTestModel("", prtest.Review())
 	m.width, m.height = 120, 40
-	m = m.prepareAIReviewConfirm(testReviewPullRequest(), 0)
+	m = m.prepareAIReviewConfirm(prtest.Review(), 0)
 	m.syncConfirmDialog()
 	h := newTUIHarness(t, m)
 	for _, provider := range []config.ReviewProvider{config.ReviewProviderGemini, config.ReviewProviderClaude} {
@@ -447,7 +448,7 @@ func TestReviewConfirmDialogClickChevrons(t *testing.T) {
 			render.UseIcons(render.IconsFor(mode))
 			t.Cleanup(func() { render.UseIcons(old) })
 
-			pr := testReviewPullRequest()
+			pr := prtest.Review()
 			m := approvalTestModel("", pr)
 			m.width, m.height = 100, 36
 			m = m.prepareAIReviewConfirm(pr, 0)
@@ -462,8 +463,8 @@ func TestReviewConfirmDialogClickChevrons(t *testing.T) {
 			selector := func(value string) steep.Location {
 				return h.Locate(reel.Contains(left + " " + value + " " + right))
 			}
-			start := selector(reviewYoloNo)
-			at := selector(reviewYoloNo).Offset(3+len(reviewYoloNo), 0)
+			start := selector(review.YoloNo)
+			at := selector(review.YoloNo).Offset(3+len(review.YoloNo), 0)
 			normalLeft, normalRight := cellStyle(h, start), cellStyle(h, at)
 			at.Hover()
 			waitCellStyle(t, h, at, func(s reel.CellStyle) bool { return s.Fg != normalRight.Fg })
@@ -474,10 +475,10 @@ func TestReviewConfirmDialogClickChevrons(t *testing.T) {
 			start.Offset(1, 0).Hover()
 			waitCellStyle(t, h, at, func(s reel.CellStyle) bool { return s == normalRight })
 			require.Equal(t, normalLeft, cellStyle(h, start))
-			start.Offset(1, 0).LeftClick().Assert(left + " " + reviewYoloNo + " " + right)
+			start.Offset(1, 0).LeftClick().Assert(left + " " + review.YoloNo + " " + right)
 			start.Offset(2, 0).LeftClick()
-			at.LeftClick().Wait(left + " " + reviewYoloYes + " " + right)
-			selector(reviewYoloYes).LeftClick().Wait(left + " " + reviewYoloNo + " " + right)
+			at.LeftClick().Wait(left + " " + review.YoloYes + " " + right)
+			selector(review.YoloYes).LeftClick().Wait(left + " " + review.YoloNo + " " + right)
 
 			provider := string(config.DefaultReviewProvider)
 			selector(provider).Offset(3+len(provider), 0).LeftClick().
@@ -487,17 +488,17 @@ func TestReviewConfirmDialogClickChevrons(t *testing.T) {
 				string(config.ReviewProviderGemini),
 			).LeftClick().
 				Wait(config.DefaultReviewModel(nil, config.DefaultReviewProvider))
-			h.KeyRight().Wait(left + " " + reviewYoloYes + " " + right)
+			h.KeyRight().Wait(left + " " + review.YoloYes + " " + right)
 
 			h.Key("ctrl+x").Paste("example text").Wait("example text").KeyLeft()
-			selector(reviewYoloYes).LeftClick().Wait(left + " " + reviewYoloNo + " " + right)
+			selector(review.YoloYes).LeftClick().Wait(left + " " + review.YoloNo + " " + right)
 			h.Paste("!").Wait("example tex!t")
 		})
 	}
 }
 
 func TestReviewConfirmDialogWrappedChevron(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	m := approvalTestModel("", pr)
 	m.width, m.height = 28, 20
 	m = m.prepareAIReviewConfirm(pr, 0)
@@ -513,7 +514,7 @@ func TestReviewConfirmDialogWrappedChevron(t *testing.T) {
 }
 
 func TestReviewChevronKeepsFocusWhenEffortRowDisappears(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	m := approvalTestModel("", pr)
 	m.cfg = &config.Config{}
 	m.cfg.TUI.Review.Providers.Codex.Models = []string{
@@ -533,7 +534,7 @@ func TestReviewChevronKeepsFocusWhenEffortRowDisappears(t *testing.T) {
 }
 
 func TestReviewConfirmDialogClearPrompt(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	m := approvalTestModel("", pr)
 	m.width, m.height = 100, 36
 	m = m.prepareAIReviewConfirm(pr, 0)
@@ -664,7 +665,7 @@ func TestWrappedFormShortcutKeepsTextAndHitTargets(t *testing.T) {
 }
 
 func TestReviewPromptAcceptsPasteBeforeRepaint(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	m := approvalTestModel("", pr)
 	m.width, m.height = 100, 30
 	m = m.prepareAIReviewConfirm(pr, 0)
@@ -809,7 +810,7 @@ func TestBatchClosePromptListsKeptBranches(t *testing.T) {
 }
 
 func plainConfirmModel() tuiModel {
-	m := approvalTestModel("", testReviewPullRequest())
+	m := approvalTestModel("", prtest.Review())
 	m.confirmAction = tuiActionApprove
 	m.confirmPrompt = "Approve owner/repo#42?"
 	m.confirmSubject = "owner/repo#42"

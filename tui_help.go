@@ -9,6 +9,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/review"
 )
 
 type helpSheet struct {
@@ -193,7 +194,7 @@ func helpShortcuts() []key.Hint {
 		{Key: tuiKeybindHelp, Desc: tuiDescHelp},
 		{Key: tuiKeybindQuit, Desc: tuiDescQuit},
 	}
-	if hasAIReviewLauncher() {
+	if review.HasLauncher() {
 		// Insert review before the last two entries (?, q).
 		pairs = append(
 			pairs[:len(pairs)-2],

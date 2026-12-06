@@ -1,4 +1,4 @@
-package main
+package review //nolint:testpackage // exercises unexported internals
 
 import (
 	"fmt"
@@ -6,15 +6,12 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
-	"getsteep.dev/steep/reel"
-	"github.com/gechr/primer/key"
 	"github.com/gechr/prl/internal/config"
-	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
 	"github.com/gechr/x/terminal/emulator"
@@ -174,11 +171,11 @@ fi
 	t.Run("passes the launch file to a new tab", func(t *testing.T) {
 		tempDir := t.TempDir()
 		t.Setenv("TMPDIR", tempDir)
-		require.NoError(t, launchAIReview(
-			testReviewPullRequest(),
+		require.NoError(t, Launch(
+			prtest.Review(),
 			"test prompt",
 			nil,
-			reviewLaunch{provider: config.ReviewProviderCodex},
+			Options{Provider: config.ReviewProviderCodex},
 		))
 		data, err := os.ReadFile(argsFile)
 		require.NoError(t, err)
@@ -193,10 +190,10 @@ fi
 	})
 	t.Run("leading hyphen title falls back to the owner", func(t *testing.T) {
 		t.Setenv("TMPDIR", t.TempDir())
-		pr := testReviewPullRequest()
+		pr := prtest.Review()
 		pr.Repository.Name, pr.Repository.NameWithOwner = "-repo", "owner/-repo"
-		require.NoError(t, launchAIReview(
-			pr, "test prompt", nil, reviewLaunch{provider: config.ReviewProviderCodex},
+		require.NoError(t, Launch(
+			pr, "test prompt", nil, Options{Provider: config.ReviewProviderCodex},
 		))
 		data, err := os.ReadFile(argsFile)
 		require.NoError(t, err)
@@ -206,11 +203,11 @@ fi
 		tempDir := t.TempDir()
 		t.Setenv("TMPDIR", tempDir)
 		t.Setenv("PRL_TEST_FAIL", "1")
-		err := launchAIReview(
-			testReviewPullRequest(),
+		err := Launch(
+			prtest.Review(),
 			"test prompt",
 			nil,
-			reviewLaunch{provider: config.ReviewProviderCodex},
+			Options{Provider: config.ReviewProviderCodex},
 		)
 		require.EqualError(t, err, "rex window new: exit status 3: session not found")
 		files, err := os.ReadDir(tempDir)
@@ -469,11 +466,11 @@ func TestLaunchAIReviewWSLCleansFilesOnFailure(t *testing.T) {
 	tempDir := t.TempDir()
 	t.Setenv("TMPDIR", tempDir)
 
-	err := launchAIReview(
-		testReviewPullRequest(),
+	err := Launch(
+		prtest.Review(),
 		"test prompt",
 		nil,
-		reviewLaunch{provider: config.ReviewProviderCodex},
+		Options{Provider: config.ReviewProviderCodex},
 	)
 	require.EqualError(t, err, "windows terminal: exit status 7: ")
 	files, err := os.ReadDir(tempDir)
@@ -514,74 +511,10 @@ func TestBuildAIReviewAppleScriptITerm2UsesNewTab(t *testing.T) {
 end run`, script)
 }
 
-func TestReviewMergedPR(t *testing.T) {
-	bin := t.TempDir()
-	require.NoError(
-		t,
-		os.WriteFile(filepath.Join(bin, "herdr"), []byte("#!/bin/sh\nexit 0\n"), 0o700),
-	)
-	t.Setenv("PATH", bin)
-	t.Setenv(herdrEnvVar, "1")
-	pr := testReviewPullRequest()
-	pr.State = "MERGED"
-	for view, hints := range map[tuiView]func(tuiModel) []key.Hint{
-		tuiViewList: tuiModel.listHelpPairs, tuiViewDetail: tuiModel.detailHelpPairs, tuiViewDiff: tuiModel.diffHelpPairs,
-	} {
-		m := actionViewTestModel(view, pr)
-		m.cli.State = constant.ValueAll
-		require.Contains(t, hints(m), key.Hint{Key: tuiKeybindReview, Desc: tuiHelpReview})
-		m, _ = pressKey(t, m, tuiKeybindReview)
-		require.Equal(t, tuiActionReview, m.confirmAction, "view %v", view)
-		require.Equal(t, pr.URL, m.confirmReviewPR.URL)
-	}
-	m := actionViewTestModel(tuiViewList, pr)
-	m.cli.State = constant.ValueAll
-	m, _ = pressKey(t, m, tuiKeybindReviewNoConfirm)
-	require.Equal(t, 1, m.actionsInFlight)
-}
-
 func TestBuildAIReviewAppleScriptUnsupported(t *testing.T) {
 	_, err := buildAIReviewAppleScript(aiReviewLauncherNone)
 
 	require.EqualError(t, err, `unsupported terminal ""`)
-}
-
-func TestReviewDialogDefaults(t *testing.T) {
-	for _, provider := range []config.ReviewProvider{config.DefaultReviewProvider, config.ReviewProviderGemini} {
-		t.Run(string(provider), func(t *testing.T) {
-			pr := testReviewPullRequest()
-			m := listTUIModel(pr)
-			m.width, m.height = 120, 40
-			if provider == config.ReviewProviderGemini {
-				m.cfg.TUI.Review.Default = config.TUIReviewDefaultConfig{
-					Provider: string(provider), Model: config.GeminiReviewModel31Pro,
-				}
-			}
-			m = m.prepareAIReviewConfirm(pr, 0)
-			require.NotNil(t, m.confirmCmdFn)
-			require.Equal(t, config.ReviewPrompt(pr, m.cfg, provider), m.confirmInputValue)
-			m.syncConfirmDialog()
-			h := newTUIHarness(t, m)
-			model := config.ConfiguredReviewModel(m.cfg, provider)
-			rows := []struct{ label, value string }{
-				{"Provider", string(provider)},
-				{"Model", model},
-				{"Effort", config.ConfiguredReviewEffort(m.cfg, provider, model)},
-				{"YOLO", "no"},
-			}
-			title := h.Locate(reel.Contains("Launch AI review for " + pr.Ref() + "?"))
-			lastY := title.Y
-			for _, row := range rows {
-				want := regexp.QuoteMeta(row.label) + " +❮ " + regexp.QuoteMeta(row.value) + " ❯"
-				at := h.Locate(reel.Matches(regexp.MustCompile(want)))
-				require.Greater(t, at.Y, lastY)
-				lastY = at.Y
-			}
-			require.Greater(t, h.Locate(reel.Contains("Prompt (optional)")).Y, lastY)
-			h.Key("tab").Key("tab").Key("tab").KeyRight().Wait("❮ yes ❯")
-			h.KeyLeft().Wait("❮ no ❯")
-		})
-	}
 }
 
 func TestClaudeReviewDefaultsUseOpusHighAndIncludeFable(t *testing.T) {
@@ -607,7 +540,7 @@ func TestClaudeReviewDefaultsUseOpusHighAndIncludeFable(t *testing.T) {
 }
 
 func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	const promptFile = "/tmp/prl-prompt.txt"
 	promptExpr := fmt.Sprintf(`"$(/bin/cat %s)"`, shell.Quote(promptFile))
 	cleanup := fmt.Sprintf("; rm -f %s", shell.Quote(promptFile))
@@ -617,10 +550,10 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{
-			provider: config.ReviewProviderClaude,
-			model:    config.ClaudeReviewModelSonnet,
-			effort:   config.ClaudeReviewEffortHigh,
+		Options{
+			Provider: config.ReviewProviderClaude,
+			Model:    config.ClaudeReviewModelSonnet,
+			Effort:   config.ClaudeReviewEffortHigh,
 		},
 	)
 	require.Equal(
@@ -635,7 +568,7 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{provider: config.ReviewProviderClaude},
+		Options{Provider: config.ReviewProviderClaude},
 	)
 	require.Equal(
 		t,
@@ -649,10 +582,10 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{
-			provider: config.ReviewProviderCodex,
-			model:    config.CodexReviewModel6Luna,
-			effort:   config.CodexReviewEffortXHigh,
+		Options{
+			Provider: config.ReviewProviderCodex,
+			Model:    config.CodexReviewModel6Luna,
+			Effort:   config.CodexReviewEffortXHigh,
 		},
 	)
 	require.Equal(
@@ -666,7 +599,7 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{provider: config.ReviewProviderGemini},
+		Options{Provider: config.ReviewProviderGemini},
 	)
 	require.Equal(
 		t,
@@ -677,17 +610,17 @@ func TestBuildAIReviewCommandUsesSelectedModel(t *testing.T) {
 }
 
 func TestBuildAIReviewCommandReadsPromptFromFile(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	const promptFile = "/tmp/prl-prompt.txt"
 
 	cmd := buildAIReviewCommand(
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{
-			provider: config.ReviewProviderCodex,
-			model:    config.CodexReviewModel6Sol,
-			effort:   config.CodexReviewEffortMedium,
+		Options{
+			Provider: config.ReviewProviderCodex,
+			Model:    config.CodexReviewModel6Sol,
+			Effort:   config.CodexReviewEffortMedium,
 		},
 	)
 
@@ -700,7 +633,7 @@ func TestBuildAIReviewCommandReadsPromptFromFile(t *testing.T) {
 }
 
 func TestBuildAIReviewCommandUsesRevisionSpecificReviewDirectory(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	pr.HeadSHA = "abc123"
 
 	cacheHome, err := shell.CacheDir()
@@ -754,7 +687,7 @@ func TestWriteReviewLaunchFileQuarantinesShellCommand(t *testing.T) {
 }
 
 func TestDefaultAIReviewPromptUsesParagraphs(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 
 	prompt := config.ReviewPrompt(pr, nil, config.ReviewProviderClaude)
 	require.Equal(
@@ -845,7 +778,7 @@ func TestGeminiReviewHasEffortOptions(t *testing.T) {
 }
 
 func TestReviewPromptUsesConfigTemplate(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	pr.Title = "Improve AI review prompts"
 
 	cfg := &config.Config{
@@ -916,7 +849,7 @@ func TestReviewConfigUsesConfiguredChoices(t *testing.T) {
 }
 
 func TestBuildAIReviewCommandUsesConfiguredFallbackChoices(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	cfg := &config.Config{
 		TUI: config.TUIConfig{
 			Review: config.TUIReviewConfig{
@@ -934,7 +867,7 @@ func TestBuildAIReviewCommandUsesConfiguredFallbackChoices(t *testing.T) {
 		pr,
 		"/tmp/prl-prompt.txt",
 		cfg,
-		reviewLaunch{provider: config.ReviewProviderCodex},
+		Options{Provider: config.ReviewProviderCodex},
 	)
 
 	require.Equal(
@@ -951,11 +884,11 @@ func TestBuildAIReviewCommandUsesAntigravity(t *testing.T) {
 		t.Run(model, func(t *testing.T) {
 			for _, choice := range config.ReviewEffortChoices(nil, config.ReviewProviderGemini, model) {
 				t.Run(choice.Value, func(t *testing.T) {
-					pr := testReviewPullRequest()
-					cmd := buildAIReviewCommand(pr, "/tmp/prl-prompt.txt", nil, reviewLaunch{
-						provider: config.ReviewProviderGemini,
-						model:    model,
-						effort:   choice.Value,
+					pr := prtest.Review()
+					cmd := buildAIReviewCommand(pr, "/tmp/prl-prompt.txt", nil, Options{
+						Provider: config.ReviewProviderGemini,
+						Model:    model,
+						Effort:   choice.Value,
 					})
 					require.Equal(t, expectedAIReviewBaseCommand(pr)+
 						"agy --sandbox --mode plan --model "+model+"-"+choice.Value+
@@ -1105,28 +1038,28 @@ func TestCodexSolAndLunaEfforts(t *testing.T) {
 				},
 			)
 			cmd := buildAIReviewCommand(
-				testReviewPullRequest(),
+				prtest.Review(),
 				"/tmp/prl-prompt.txt",
 				nil,
-				reviewLaunch{
-					provider: config.ReviewProviderCodex,
-					model:    model,
-					effort:   config.CodexReviewEffortMax,
+				Options{
+					Provider: config.ReviewProviderCodex,
+					Model:    model,
+					Effort:   config.CodexReviewEffortMax,
 				},
 			)
-			require.Equal(t, expectedAIReviewBaseCommand(testReviewPullRequest())+
+			require.Equal(t, expectedAIReviewBaseCommand(prtest.Review())+
 				"codex --sandbox read-only -m "+model+` -c model_reasoning_effort=max "$(/bin/cat /tmp/prl-prompt.txt)"; rm -f /tmp/prl-prompt.txt`, cmd)
 		})
 	}
 }
 
 func TestBuildAIReviewCommandUsesCodex62AstraByDefault(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	cmd := buildAIReviewCommand(
 		pr,
 		"/tmp/prl-prompt.txt",
 		nil,
-		reviewLaunch{provider: config.ReviewProviderCodex},
+		Options{Provider: config.ReviewProviderCodex},
 	)
 
 	require.Equal(
@@ -1138,7 +1071,7 @@ func TestBuildAIReviewCommandUsesCodex62AstraByDefault(t *testing.T) {
 }
 
 func TestBuildAIReviewCommandYoloDropsSandboxAndApprovals(t *testing.T) {
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	const promptFile = "/tmp/prl-prompt.txt"
 	promptExpr := fmt.Sprintf(`"$(/bin/cat %s)"`, shell.Quote(promptFile))
 	cleanup := fmt.Sprintf("; rm -f %s", shell.Quote(promptFile))
@@ -1148,11 +1081,11 @@ func TestBuildAIReviewCommandYoloDropsSandboxAndApprovals(t *testing.T) {
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{
-			provider: config.ReviewProviderCodex,
-			model:    config.CodexReviewModel6Sol,
-			effort:   config.CodexReviewEffortHigh,
-			isYolo:   true,
+		Options{
+			Provider: config.ReviewProviderCodex,
+			Model:    config.CodexReviewModel6Sol,
+			Effort:   config.CodexReviewEffortHigh,
+			IsYolo:   true,
 		},
 	)
 	require.Equal(
@@ -1166,11 +1099,11 @@ func TestBuildAIReviewCommandYoloDropsSandboxAndApprovals(t *testing.T) {
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{
-			provider: config.ReviewProviderClaude,
-			model:    config.ClaudeReviewModelSonnet,
-			effort:   config.ClaudeReviewEffortHigh,
-			isYolo:   true,
+		Options{
+			Provider: config.ReviewProviderClaude,
+			Model:    config.ClaudeReviewModelSonnet,
+			Effort:   config.ClaudeReviewEffortHigh,
+			IsYolo:   true,
 		},
 	)
 	require.Equal(
@@ -1185,11 +1118,11 @@ func TestBuildAIReviewCommandYoloDropsSandboxAndApprovals(t *testing.T) {
 		pr,
 		promptFile,
 		nil,
-		reviewLaunch{
-			provider: config.ReviewProviderGemini,
-			model:    config.GeminiReviewModel31Pro,
-			effort:   config.GeminiReviewEffortHigh,
-			isYolo:   true,
+		Options{
+			Provider: config.ReviewProviderGemini,
+			Model:    config.GeminiReviewModel31Pro,
+			Effort:   config.GeminiReviewEffortHigh,
+			IsYolo:   true,
 		},
 	)
 	require.Equal(
@@ -1239,15 +1172,15 @@ func TestCodexUltraEffortCommands(t *testing.T) {
 					config.CodexReviewEffortUltra,
 				),
 			)
-			pr := testReviewPullRequest()
+			pr := prtest.Review()
 			cmd := buildAIReviewCommand(
 				pr,
 				"/tmp/prl-prompt.txt",
 				nil,
-				reviewLaunch{
-					provider: config.ReviewProviderCodex,
-					model:    model,
-					effort:   config.CodexReviewEffortUltra,
+				Options{
+					Provider: config.ReviewProviderCodex,
+					Model:    model,
+					Effort:   config.CodexReviewEffortUltra,
 				},
 			)
 			require.Equal(t, expectedAIReviewBaseCommand(pr)+

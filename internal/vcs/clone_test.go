@@ -1,4 +1,4 @@
-package main
+package vcs_test
 
 import (
 	"encoding/json"
@@ -8,6 +8,7 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/githubtest"
+	"github.com/gechr/prl/internal/vcs"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,7 +57,7 @@ func TestBuildCloneTargetsUsesRepoNumberGraphQLFallbackForMissingNodeID(t *testi
 	})
 	require.NoError(t, err)
 
-	targets := buildCloneTargets(rest, gql, []github.PullRequest{
+	targets := vcs.BuildCloneTargets(rest, gql, []github.PullRequest{
 		{
 			Number: 1315,
 			Repository: github.Repository{
@@ -67,7 +68,7 @@ func TestBuildCloneTargetsUsesRepoNumberGraphQLFallbackForMissingNodeID(t *testi
 	})
 
 	require.Equal(t, 1, graphQLCalls)
-	require.Equal(t, []cloneTarget{
+	require.Equal(t, []vcs.CloneTarget{
 		{
 			NameWithOwner: "owner/repo",
 			Branch:        "chore/fetch-head-via-graphql",

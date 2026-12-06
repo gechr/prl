@@ -17,6 +17,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/render"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,7 +39,7 @@ func TestNativeDiffClipboardAndResize(t *testing.T) {
 	file := h.Locate(reel.Contains("sample.txt"))
 	fileURL := fmt.Sprintf(
 		"%s/files#diff-%x",
-		testReviewPullRequest().URL,
+		prtest.Review().URL,
 		sha256.Sum256([]byte("sample.txt")),
 	)
 	screen := h.Session().Screen()
@@ -565,7 +566,7 @@ func TestDiffScrollbarCaps(t *testing.T) {
 
 func nativeDiffModel(t *testing.T, width int, cfg config.TUIDiffConfig) tuiModel {
 	t.Helper()
-	pr := testReviewPullRequest()
+	pr := prtest.Review()
 	m := diffTestModel(pr)
 	m.cfg = &config.Config{TUI: config.TUIConfig{Diff: cfg}}
 	var body strings.Builder

@@ -19,6 +19,7 @@ import (
 	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/plugin"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/review"
 	"github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 )
@@ -524,7 +525,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 
 	case tuiKeybindReview:
-		if !hasAIReviewLauncher() {
+		if !review.HasLauncher() {
 			m.showInfo(tuiAIReviewUnsupported)
 			return m, nil, true
 		}
@@ -538,7 +539,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return m, nil, true
 
 	case tuiKeybindReviewNoConfirm:
-		if !hasAIReviewLauncher() {
+		if !review.HasLauncher() {
 			m.showInfo(tuiAIReviewUnsupported)
 			return m, nil, true
 		}
@@ -553,10 +554,10 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		effort := config.ConfiguredReviewEffort(m.cfg, provider, model)
 		prompt := config.ReviewPrompt(prCopy, m.cfg, provider)
 		// No dialog = no yolo opt-in. Provider defaults stand.
-		launch := reviewLaunch{provider: provider, model: model, effort: effort}
+		launch := review.Options{Provider: provider, Model: model, Effort: effort}
 		toast := m.setPendingToast(statusAIReview, prCopy.Ref(), prCopy.URL)
 		actionCmd := m.trackActionWithToast(func() tea.Msg {
-			err := launchAIReview(prCopy, prompt, m.cfg, launch)
+			err := review.Launch(prCopy, prompt, m.cfg, launch)
 			return aiReviewMsg{index: idx, key: github.MakePRKey(prCopy), err: err}
 		}, toast)
 		return m, actionCmd, true
@@ -961,7 +962,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		}
 		return m, exitCmd, true
 	case tuiKeybindReview:
-		if !hasAIReviewLauncher() {
+		if !review.HasLauncher() {
 			var exitCmd tea.Cmd
 			if m.view == tuiViewDetail {
 				exitCmd = m.exitDetailView()

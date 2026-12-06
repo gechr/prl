@@ -1,4 +1,4 @@
-package main
+package vcs
 
 import (
 	"context"
@@ -27,11 +27,11 @@ type cloneTarget struct {
 	Number        int    // PR number when exactly one PR exists for this repo
 }
 
-// cloneRepos clones unique repositories from the given PRs in parallel.
+// Clone clones unique repositories from the given PRs in parallel.
 // It uses the SSH remote format (git@github.com:owner/repo) and the VCS
 // configured via PRL_VCS (default: git).
 // When a repo has exactly one PR, the PR's head branch is checked out via --branch.
-func cloneRepos(clients *github.Clients, prs []github.PullRequest, vcs string) error {
+func Clone(clients *github.Clients, prs []github.PullRequest, vcs string) error {
 	ctx := context.Background()
 	gql, err := clients.GraphQL()
 	if err != nil {
