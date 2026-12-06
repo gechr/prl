@@ -25,7 +25,7 @@ func TestHelpSheetScrollsAndRefits(t *testing.T) {
 	h.Key("end").Wait(tuiDescHelp).Assert(controls)
 	h.Key("pgup").WaitNot(tuiDescHelp)
 	h.Key("home").Wait(tuiDescNavigate)
-	top := h.Locate(reel.Contains("╻"))
+	top := h.Locate(reel.Contains("┃"))
 	bottom := h.Locate(reel.Contains("╵"))
 	top.LeftDrag(bottom).Wait(tuiDescHelp)
 	h.KeyEsc().WaitNot(controls).Assert("❯ 1")
@@ -46,7 +46,7 @@ func TestHelpSheetWrapsEveryShortcut(t *testing.T) {
 	for {
 		page := bloom.Overlay(nil, m.helpLayer())
 		line := ansi.Strip(screen.root.Render(m.width, m.height, page))
-		rows.WriteString(strings.TrimRight(line, " ╷│╵╻┃╹"))
+		rows.WriteString(strings.TrimRight(line, " ╷│╵┃"))
 		offset := m.help.offset
 		m = m.updateHelp(tea.KeyPressMsg{Code: tea.KeyDown})
 		if m.help.offset == offset {

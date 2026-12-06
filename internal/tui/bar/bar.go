@@ -15,7 +15,8 @@ const (
 	Width = 1
 )
 
-// Shorten the two outer strokes while preserving Bloom's native hit targets.
+// Shorten the two outer track strokes while preserving Bloom's native hit targets. The thumb keeps
+// its full length, so it holds its shape as it scrolls to either end.
 type scrollbarCaps struct {
 	horizontal bool
 }
@@ -29,11 +30,11 @@ func (caps scrollbarCaps) Apply(s *canvas.Surface, _ float64) {
 		return
 	}
 	if caps.horizontal {
-		first.Content = scrollbarEnd(first.Content, "╶", "╺")
-		last.Content = scrollbarEnd(last.Content, "╴", "╸")
+		first.Content = scrollbarEnd(first.Content, "╶")
+		last.Content = scrollbarEnd(last.Content, "╴")
 	} else {
-		first.Content = scrollbarEnd(first.Content, "╷", "╻")
-		last.Content = scrollbarEnd(last.Content, "╵", "╹")
+		first.Content = scrollbarEnd(first.Content, "╷")
+		last.Content = scrollbarEnd(last.Content, "╵")
 	}
 }
 
@@ -53,13 +54,9 @@ func Style(track, thumb string) bloom.ScrollbarStyle {
 	}
 }
 
-func scrollbarEnd(stroke, light, heavy string) string {
-	switch stroke {
-	case "─", "│":
-		return light
-	case "━", "┃":
-		return heavy
-	default:
-		return stroke // Bloom leaves the track blank when all the content fits.
+func scrollbarEnd(stroke, end string) string {
+	if stroke == "─" || stroke == "│" {
+		return end
 	}
+	return stroke // the thumb, or blank when all the content fits
 }

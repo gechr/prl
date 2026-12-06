@@ -2298,7 +2298,7 @@ func testViewportScrollbar(t *testing.T, m tuiModel, first, last string) {
 	h.Wait(first).AssertNot(last)
 	require.Equal(t, cansi.ModeSet, h.ModeSetting(cansi.ModeMouseAnyEvent))
 
-	top := h.Locate(reel.Contains("╻"))
+	top := h.Locate(reel.Contains("┃"))
 	bottom := h.Locate(reel.Contains("╵"))
 	bottom.LeftClick().Wait(last).AssertNot(first)
 	bottom.LeftDrag(top).Wait(first).AssertNot(last)

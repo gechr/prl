@@ -111,7 +111,7 @@ func TestNativeDiffEdgeAndGapLabels(t *testing.T) {
 					require.Equal(t, " ", screen.Cells[y][width-2].Content)
 					require.Contains(
 						t,
-						[]string{"│", "┃", "╵", "╹"},
+						[]string{"│", "┃", "╵"},
 						screen.Cells[y][width-1].Content,
 					)
 					require.Nil(t, screen.Cells[y][width-2].Style.Bg.Color)
@@ -551,17 +551,17 @@ func TestDiffScrollbarCaps(t *testing.T) {
 		)
 	m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: parseDiff(cfg, raw, "")})
 	h := newTUIHarness(t, m)
-	h.Wait("╻").Assert("╵").Assert("╺━")
-	top := h.Locate(reel.Contains("╻"))
+	h.Wait("┃").Assert("╵").AssertNot("╻").Assert("━━").AssertNot("╺")
+	top := h.Locate(reel.Contains("┃"))
 	bottom := h.Locate(reel.Contains("╵"))
-	left := h.Locate(reel.Contains("╺"))
+	left := h.Locate(reel.Contains("━"))
 	right := h.Locate(reel.Contains("╴"))
 	require.Equal(t, cellStyle(h, top), cellStyle(h, left))
 	require.Equal(t, cellStyle(h, bottom), cellStyle(h, right))
-	right.LeftClick().Wait("╸").Assert("╶").Assert("end")
+	right.LeftClick().Wait("╶").AssertNot("╸").Assert("end")
 	left.LeftClick().Wait("old")
 
-	bottom.LeftClick().Wait("╹").Assert("╷").AssertNot("old")
+	bottom.LeftClick().Wait("╷").AssertNot("╹").AssertNot("old")
 	top.LeftClick().Wait("old")
 }
 

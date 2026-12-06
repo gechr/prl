@@ -113,7 +113,7 @@ func TestListScrollbarTracksVisiblePRs(t *testing.T) {
 	m.sortColumn, m.sortAsc = constant.ColTitle, true
 	m.height = 14
 	h := newTUIHarness(t, m)
-	top := h.Locate(reel.Contains("╻"))
+	top := h.Locate(reel.Contains("┃"))
 	bottom := h.Locate(reel.Contains("╵"))
 	require.Equal(t, m.width-1, top.X)
 	h.Key("O").Wait("enter apply")
@@ -125,7 +125,7 @@ func TestListScrollbarTracksVisiblePRs(t *testing.T) {
 	bottom.LeftClick().Wait("Change 40")
 	h.Resize(m.width, len(prs)+8).Wait("Change 01").Assert("Change 40").AssertNot("╵")
 	h.Resize(m.width, m.height).Wait("╵")
-	h.Key("/").Paste("Change 40").WaitNot("╵").Assert("Change 40").AssertNot("╹")
+	h.Key("/").Paste("Change 40").WaitNot("╵").Assert("Change 40").AssertNot("┃")
 }
 
 func TestListScrollbarAccountsForStackHeaders(t *testing.T) {
@@ -137,7 +137,7 @@ func TestListScrollbarAccountsForStackHeaders(t *testing.T) {
 	bar := h.Locate(reel.Contains("╵"))
 	bar.LeftClick().Wait("owner/repo#10").WaitNot(header).Key("g").Wait(header)
 	// Folding the stack reduces five display lines to two.
-	h.Locate(reel.Contains(header)).LeftClick().WaitNot("╵").AssertNot("╹")
+	h.Locate(reel.Contains(header)).LeftClick().WaitNot("╵").AssertNot("┃")
 }
 
 func TestReviewResizePreservesLogicalScrollPosition(t *testing.T) {
