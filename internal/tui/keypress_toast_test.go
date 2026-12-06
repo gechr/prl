@@ -41,8 +41,8 @@ func TestBulkKeyPressesShowOneToastEach(t *testing.T) {
 	require.Equal(t, []string{"Closing 3 PRs", "Closed 2/2 PRs"}, toastTexts(m))
 	m, _ = updateModel(t, m, first)
 	require.Equal(t, []string{"Closed 3/3 PRs", "Closed 2/2 PRs"}, toastTexts(m))
-	require.False(t, m.toasts.failed(first.toast))
-	require.False(t, m.toasts.failed(second.toast))
+	require.False(t, m.toasts.Failed(first.toast))
+	require.False(t, m.toasts.Failed(second.toast))
 }
 
 func TestUnconfirmedKeyPressesShowPendingToast(t *testing.T) {
@@ -82,16 +82,16 @@ func TestUnconfirmedKeyPressesShowPendingToast(t *testing.T) {
 			selectPRs(&m, tc.prs...)
 			m, cmd := pressKey(t, m, tc.key)
 			require.Equal(t, []string{tc.want}, toastTexts(m))
-			pending := m.toasts.latest()
-			require.True(t, pending.pending)
+			pending := m.toasts.Latest()
+			require.True(t, pending.Pending)
 
 			done := actionDone(t, cmd)
-			require.Equal(t, pending.id, done.toast)
+			require.Equal(t, pending.ID, done.toast)
 			m, _ = updateModel(t, m, done)
-			require.Equal(t, 1, m.toasts.count)
-			result := m.toasts.latest()
-			require.Equal(t, pending.id, result.id)
-			require.False(t, result.pending)
+			require.Equal(t, 1, m.toasts.Count)
+			result := m.toasts.Latest()
+			require.Equal(t, pending.ID, result.ID)
+			require.False(t, result.Pending)
 		})
 	}
 }
@@ -115,9 +115,9 @@ func keypressToastModel(t *testing.T, prs ...github.PullRequest) tuiModel {
 
 // toastTexts lists the stack in key press order, oldest first.
 func toastTexts(m tuiModel) []string {
-	texts := make([]string, 0, m.toasts.count)
-	for _, toast := range m.toasts.entries[:m.toasts.count] {
-		texts = append(texts, ansi.Strip(toast.text))
+	texts := make([]string, 0, m.toasts.Count)
+	for _, toast := range m.toasts.Entries[:m.toasts.Count] {
+		texts = append(texts, ansi.Strip(toast.Text))
 	}
 	slices.Reverse(texts)
 	return texts

@@ -58,7 +58,7 @@ func TestInlineRetargetPreservesReviewedLines(t *testing.T) {
 				require.Equal(t, old, m.reanchorDrafts[m.diffKey])
 				if !empty {
 					m.showInlineEditor(lines, "")
-					require.Equal(t, "Check this deletion", m.inline.input.Value())
+					require.Equal(t, "Check this deletion", m.inline.Input.Value())
 					require.Equal(t, changed.base.Ref, m.inline.target.base.Ref)
 					require.NotEqual(t, old.fileName(), m.inline.target.fileName())
 					require.NoFileExists(t, filepath.Join(m.draftDir, old.fileName()))
@@ -147,7 +147,7 @@ func TestInlineBasePushPreservesDraftAcrossSessions(t *testing.T) {
 	require.Empty(t, m.reanchorDrafts)
 	m.showInlineEditor(lines, "")
 	require.Equal(t, target, m.inline.target)
-	require.Equal(t, "Recheck this removal", m.inline.input.Value())
+	require.Equal(t, "Recheck this removal", m.inline.Input.Value())
 
 	restarted := inlineDiffModel(t, 100, config.ThemeDark, nil)
 	require.NoError(t, restarted.loadInlineState("reader"))
@@ -155,7 +155,7 @@ func TestInlineBasePushPreservesDraftAcrossSessions(t *testing.T) {
 	require.Equal(t, []inlineTarget{target}, restarted.draftTargets(restarted.diffKey))
 	restarted.resumeInlineDraft(target)
 	require.Equal(t, target, restarted.inline.target)
-	require.Equal(t, "Recheck this removal", restarted.inline.input.Value())
+	require.Equal(t, "Recheck this removal", restarted.inline.Input.Value())
 
 	current.diff = strings.Replace(current.diff, "old version", "unreviewed deletion", 1)
 	current.patch = parseDiff(restarted.diffConfig(), current.diff, "")
@@ -195,7 +195,7 @@ func TestInlineLegacyDraftMoveReconcilesConcurrentEdits(t *testing.T) {
 	require.FileExists(t, filepath.Join(m.draftDir, old.fileName()))
 	require.NoError(t, other.writeInlineDraft(next, "Destination draft", ""))
 	m.showInlineEditor(r, "")
-	require.Equal(t, "Revised text", m.inline.input.Value())
+	require.Equal(t, "Revised text", m.inline.Input.Value())
 	require.NoFileExists(t, filepath.Join(m.draftDir, old.fileName()))
 	require.NoError(t, other.loadInlineState("reader"))
 	require.Equal(
@@ -234,7 +234,7 @@ func TestInlinePostFinishesAfterNavigation(t *testing.T) {
 			case "edited elsewhere":
 				require.Equal(t, "Newer text", m.inlineDrafts[e.target].body)
 			case "failed":
-				require.True(t, m.toasts.latest().isErr)
+				require.True(t, m.toasts.Latest().IsErr)
 				require.Equal(t, "Pending text", m.inlineDrafts[e.target].body)
 			}
 		})
@@ -282,7 +282,7 @@ func TestInlineThreadRetryAndReplyPermissions(t *testing.T) {
 	require.Nil(t, m.inline)
 	m.resumeInlineDraft(target)
 	require.Empty(t, m.reanchorDrafts)
-	require.Equal(t, "Reply draft", m.inline.input.Value())
+	require.Equal(t, "Reply draft", m.inline.Input.Value())
 	require.Nil(t, m.postInlineComment())
 	m.dismissInlineEditor(false)
 	require.Empty(t, m.inlineDrafts)
@@ -323,7 +323,7 @@ func TestResumeEditBeforeThreadsLoad(t *testing.T) {
 	m.resumeInlineDraft(target)
 	require.Empty(t, m.inline.err)
 	require.Nil(t, m.inline.original)
-	m.inline.input.MoveToBegin()
+	m.inline.Input.MoveToBegin()
 	head := m.diffCache[m.diffKey].headSHA
 	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: {}}
 	m.receiveThreads(inlineThreadsMsg{
@@ -334,8 +334,8 @@ func TestResumeEditBeforeThreadsLoad(t *testing.T) {
 	})
 	require.Empty(t, m.inline.err)
 	require.Equal(t, "Current text", m.inline.originalText)
-	require.Equal(t, "Draft text", m.inline.input.Value())
-	require.Zero(t, m.inline.input.Column())
+	require.Equal(t, "Draft text", m.inline.Input.Value())
+	require.Zero(t, m.inline.Input.Column())
 }
 
 func TestDeleteCommentClearsEditDraft(t *testing.T) {

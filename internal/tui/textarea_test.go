@@ -13,6 +13,7 @@ import (
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
+	"github.com/gechr/prl/internal/tui/textfield"
 	"github.com/stretchr/testify/require"
 )
 
@@ -49,7 +50,7 @@ func TestMultilineInputScrollAndSelection(t *testing.T) {
 				}
 				m.applyWindowSize(110, 30)
 				m.showInlineEditor(diff.LineRange{}, "conversation")
-				m.inline.input.SetValue(draft)
+				m.inline.Input.SetValue(draft)
 			}
 			h := newTUIHarness(t, m)
 			last := h.Locate(reel.Contains(lines[len(lines)-1]))
@@ -96,30 +97,30 @@ func TestInactiveDragTickAllowsAnotherDrag(t *testing.T) {
 	m.confirmHasInput = true
 	m = openPlainConfirm(t, m)
 	field := m.screen.dialog.field
-	field.setValue(strings.Repeat("draft\n", 8))
-	field.render(30, 3, lg.NewStyle(), false)
-	field.selectText(on.Event{Y: 1})
-	cmd := field.selectText(on.Event{Y: 4})
+	field.SetValue(strings.Repeat("draft\n", 8))
+	field.Render(30, 3, lg.NewStyle(), false)
+	field.SelectText(on.Event{Y: 1})
+	cmd := field.SelectText(on.Event{Y: 4})
 	require.NotNil(t, cmd)
 	model := m.clearConfirm()
-	updateModel(t, model, textDragTick{field: field})
-	require.False(t, field.selecting)
-	field.selectText(on.Event{Y: 1})
-	require.NotNil(t, field.selectText(on.Event{Y: 4}))
+	updateModel(t, model, textfield.DragTick{Field: field})
+	require.False(t, field.Selecting)
+	field.SelectText(on.Event{Y: 1})
+	require.NotNil(t, field.SelectText(on.Event{Y: 4}))
 }
 
 func TestFieldScrollFollowsCaretOnTextReplacement(t *testing.T) {
-	field := newConfirmTextField("", "short draft")
-	field.input.Focus()
-	field.render(30, 3, lg.NewStyle(), false)
-	field.scrollTo(1)
-	require.False(t, field.manual)
+	field := textfield.NewConfirm("", "short draft")
+	field.Input.Focus()
+	field.Render(30, 3, lg.NewStyle(), false)
+	field.ScrollTo(1)
+	require.False(t, field.Manual)
 
-	field.setValue(strings.Repeat("draft\n", 8))
-	field.render(30, 3, lg.NewStyle(), false)
-	field.scrollTo(0)
-	require.True(t, field.manual)
-	field.setValue(strings.Repeat("replacement\n", 9))
-	field.render(30, 3, lg.NewStyle(), false)
-	require.Equal(t, field.input.Height()-field.visible, field.offset)
+	field.SetValue(strings.Repeat("draft\n", 8))
+	field.Render(30, 3, lg.NewStyle(), false)
+	field.ScrollTo(0)
+	require.True(t, field.Manual)
+	field.SetValue(strings.Repeat("replacement\n", 9))
+	field.Render(30, 3, lg.NewStyle(), false)
+	require.Equal(t, field.Input.Height()-field.Visible, field.Offset)
 }

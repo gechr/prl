@@ -143,7 +143,7 @@ func TestApprovalFailureRestoresRow(t *testing.T) {
 	require.Equal(
 		t,
 		"Approve failed: owner/repo#1: approve failed",
-		ansi.Strip(m.toasts.latest().text),
+		ansi.Strip(m.toasts.Latest().Text),
 	)
 }
 
@@ -174,7 +174,7 @@ func TestApprovalFailureAfterRowLeftListRefreshes(t *testing.T) {
 	require.Equal(
 		t,
 		"Approve failed: owner/repo#1: approve failed",
-		ansi.Strip(m.toasts.latest().text),
+		ansi.Strip(m.toasts.Latest().Text),
 	)
 }
 
@@ -189,7 +189,7 @@ func TestApprovalSuccessAfterRowLeftListSettles(t *testing.T) {
 
 	require.Empty(t, m.pendingApprovals)
 	require.False(t, m.refreshing)
-	require.Equal(t, "Approved owner/repo#1", ansi.Strip(m.toasts.latest().text))
+	require.Equal(t, "Approved owner/repo#1", ansi.Strip(m.toasts.Latest().Text))
 	require.Equal(t, 2, m.items[0].PR.Number)
 	require.Equal(t, 2, m.rows[0].Item.PR.Number)
 }
@@ -463,7 +463,7 @@ func TestApproveMergeFailureKeepsSuccessfulApproval(t *testing.T) {
 	require.Empty(t, m.pendingApprovals)
 	require.True(t, github.IsViewerApproved(m.rows[0].Item.PR))
 	require.False(t, isShown(m, key))
-	require.True(t, m.toasts.latest().isErr)
+	require.True(t, m.toasts.Latest().IsErr)
 }
 
 func TestApproveMergeBatchSettlesApprovalAndMergeFailures(t *testing.T) {
@@ -492,7 +492,7 @@ func TestApproveMergeBatchSettlesApprovalAndMergeFailures(t *testing.T) {
 	require.False(t, github.IsViewerApproved(m.rows[1].Item.PR))
 	require.False(t, isShown(m, k1))
 	require.True(t, isShown(m, k2))
-	require.True(t, m.toasts.latest().isErr)
+	require.True(t, m.toasts.Latest().IsErr)
 }
 
 func TestDiffApproveAdvancesInstantlyToPrefetchedDiff(t *testing.T) {

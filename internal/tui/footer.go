@@ -11,6 +11,7 @@ import (
 	"github.com/gechr/primer/layout"
 	"github.com/gechr/primer/scrollbar"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/pointer"
 )
 
 const (
@@ -81,7 +82,7 @@ func (m tuiModel) footerKeyAt(x, y int) (string, bool) {
 	if m.view == tuiViewList && m.filterInput.Focused() {
 		prefix = filterKeyPrefix
 	}
-	binding, ok := strings.CutPrefix(string(frameHit(m.screen.inputFrame(root), x, y)), prefix)
+	binding, ok := strings.CutPrefix(string(pointer.Hit(m.screen.inputFrame(root), x, y)), prefix)
 	if !ok || !m.footerKeyEnabled(binding) {
 		return "", false
 	}

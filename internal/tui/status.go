@@ -3,12 +3,13 @@ package tui
 import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/gechr/clog"
+	"github.com/gechr/prl/internal/tui/toast"
 )
 
 // actionDoneMsg carries a tracked action's result back to the TUI.
 type actionDoneMsg struct {
 	msg   tea.Msg
-	toast toastID
+	toast toast.ID
 }
 
 // readDoneMsg settles a background read even if its result is stale.
@@ -20,7 +21,7 @@ func (m *tuiModel) trackAction(cmd tea.Cmd) tea.Cmd {
 	return m.trackActionWithToast(cmd, 0)
 }
 
-func (m *tuiModel) trackActionWithToast(cmd tea.Cmd, toast toastID) tea.Cmd {
+func (m *tuiModel) trackActionWithToast(cmd tea.Cmd, toast toast.ID) tea.Cmd {
 	if cmd == nil {
 		return nil
 	}
@@ -39,14 +40,14 @@ func (m *tuiModel) trackRead(cmd tea.Cmd) tea.Cmd {
 
 func (m tuiModel) programStatus() (clog.ProgramState, clog.ProgramStatusKind) {
 	switch {
-	case m.confirmAction == tuiActionInfo && m.toasts.hasError():
+	case m.confirmAction == tuiActionInfo && m.toasts.HasError():
 		return clog.ProgramStateError, ""
 	case m.confirmAction != "":
 		if m.confirmHasInput || (m.confirmCmd == nil && m.confirmCmdFn == nil) {
 			return clog.ProgramStateBlocked, clog.ProgramStatusKindQuestion
 		}
 		return clog.ProgramStateBlocked, clog.ProgramStatusKindPermission
-	case m.toasts.hasError():
+	case m.toasts.HasError():
 		return clog.ProgramStateError, ""
 	case m.refreshing || m.changedRefreshInFlight || m.diffLoading || m.detailLoading ||
 		len(m.pendingApprovals) > 0 || m.actionsInFlight > 0 || m.readsInFlight > 0:

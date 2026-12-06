@@ -37,7 +37,7 @@ func TestTUIAnimationsConfig(t *testing.T) {
 			m.cacheDiffForTest(dest, "")
 			m, _ = pressKey(t, m, tuiKeybindNext)
 			require.Equal(t, dest, m.diffKey)
-			require.Equal(t, tc.animated, m.slide.progress.Animating())
+			require.Equal(t, tc.animated, m.slide.Progress.Animating())
 		})
 	}
 }

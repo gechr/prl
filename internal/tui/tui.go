@@ -42,6 +42,12 @@ import (
 	"github.com/gechr/prl/internal/render"
 	"github.com/gechr/prl/internal/review"
 	"github.com/gechr/prl/internal/timefmt"
+	"github.com/gechr/prl/internal/tui/banner"
+	"github.com/gechr/prl/internal/tui/bar"
+	"github.com/gechr/prl/internal/tui/pointer"
+	"github.com/gechr/prl/internal/tui/slide"
+	"github.com/gechr/prl/internal/tui/textfield"
+	"github.com/gechr/prl/internal/tui/toast"
 	xansi "github.com/gechr/x/ansi"
 	"github.com/gechr/x/human"
 	xslices "github.com/gechr/x/slices"
@@ -379,7 +385,7 @@ type tuiModel struct {
 	cursor               int
 	offset               int
 	screen               *tuiScreen
-	slide                prSlide
+	slide                slide.Slide
 	view                 tuiView
 	nativeDiffText       bool
 	diff                 string
@@ -397,13 +403,13 @@ type tuiModel struct {
 	detailAwaitFrom      fx.Direction
 	detailCache          map[github.PRKey]detailFetchedMsg
 	detailInFlight       github.PRKeys
-	toasts               toastStack
-	completingToast      toastID
-	detailToast          toastID
-	diffToast            toastID
+	toasts               toast.Stack
+	completingToast      toast.ID
+	detailToast          toast.ID
+	diffToast            toast.ID
 	diffOpenCount        int
 	diffOpenErr          error
-	refreshToast         toastID
+	refreshToast         toast.ID
 	toastBorder          *anim.Sequence
 	actions              *action.Runner
 	width                int
@@ -571,27 +577,27 @@ func (m tuiModel) Init() tea.Cmd {
 // set up (or cleared) anywhere opens or closes before the next View.
 func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if e, ok := msg.(anim.FrameMsg); ok {
-		cmd := m.slide.progress.Update(msg)
-		if !m.slide.progress.Animating() {
-			m.slide = prSlide{}
+		cmd := m.slide.Progress.Update(msg)
+		if !m.slide.Progress.Animating() {
+			m.slide = slide.Slide{}
 		}
 		toastCmd := m.updateToastAnimations(e)
 		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e), toastCmd)
 	}
-	if tick, ok := msg.(textDragTick); ok {
-		tick.field.dragTick = false
-		if tick.field == m.activeTextField() {
-			return m, tick.field.continueDrag()
+	if tick, ok := msg.(textfield.DragTick); ok {
+		tick.Field.Ticking = false
+		if tick.Field == m.activeTextField() {
+			return m, tick.Field.ContinueDrag()
 		}
-		tick.field.endSelection()
+		tick.Field.EndSelection()
 		return m, nil
 	}
 	reader := m.activeReviewViewport()
-	var painted *pointerFrame
+	var painted *pointer.Frame
 	if s := m.screen; s != nil && s.painted != nil {
 		painted = s.painted
 		defer func() { s.painted = nil }()
-		if painted.layer != m.pointerLayer() {
+		if painted.Layer != m.pointerLayer() {
 			// The page or modal under the pointer has already closed.
 			return m, nil
 		}
@@ -613,7 +619,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if _, blur := msg.(tea.BlurMsg); blur && reader.projection != nil {
 			reader.projection.ClearComment()
 		}
-		inputCmd = reader.pointer.update(reader.root, painted, msg)
+		inputCmd = reader.pointer.Update(reader.root, painted, msg)
 		if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == key.CtrlC {
 			if copyCmd := reader.root.CopySelection(); copyCmd != nil {
 				return m, tea.Batch(inputCmd, copyCmd)
@@ -625,7 +631,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if _, pressed := msg.(tea.MouseClickMsg); pressed {
 			s.listClick = listRowClick{}
 		}
-		inputCmd = s.pointer.update(s.root, painted, msg)
+		inputCmd = s.pointer.Update(s.root, painted, msg)
 		if s.listOffset >= 0 && m.listMouseActive() {
 			m.setListScrollOffset(s.listOffset)
 		}
@@ -637,7 +643,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return model, cmd
 	}
 	if done, ok := msg.(actionDoneMsg); ok && tm.quitAfterActions {
-		if tm.toasts.failed(done.toast) || done.toast == 0 && tm.toasts.latest().isErr {
+		if tm.toasts.Failed(done.toast) || done.toast == 0 && tm.toasts.Latest().IsErr {
 			tm.quitAfterActions = false
 		} else if tm.actionsInFlight == 0 {
 			return tm, tm.quit()
@@ -657,7 +663,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	tm.syncConfirmDialog()
 	if m.showOptions && !tm.showOptions && tm.screen != nil &&
-		tm.screen.pointer.last.Button == tea.MouseLeft {
+		tm.screen.pointer.Last.Button == tea.MouseLeft {
 		tm.screen.resetRoot(tm.reviewWidthMethod())
 	}
 	if tm.view == tuiViewList && m.view != tuiViewList && tm.screen != nil {
@@ -668,7 +674,7 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		reader.resetInput()
 	}
 	if tm.view != m.view || tm.confirmUsesDialog() {
-		tm.slide = prSlide{}
+		tm.slide = slide.Slide{}
 	}
 	if tm.presetMenu.open {
 		if tm.canKeepPresetMenuOpen() {
@@ -1160,8 +1166,8 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			flashResult(&m, msg.action.String(), status+" PRs", "", false),
 		)
 
-	case toastExpiredMsg:
-		m.dismissToast(toastID(msg))
+	case toast.ExpiredMsg:
+		m.dismissToast(toast.ID(msg))
 		return m, nil
 
 	case inlineEditMsg:
@@ -1865,7 +1871,7 @@ func (m tuiModel) viewList() tea.View {
 	}
 	rowWidth := m.width
 	if len(visible) > viewport {
-		rowWidth = max(0, rowWidth-tuiScrollbarWidth)
+		rowWidth = max(0, rowWidth-bar.Width)
 	}
 	indexWidth := m.listIndexWidth()
 	indexPad := strings.Repeat(" ", indexWidth)
@@ -1984,10 +1990,10 @@ func (m tuiModel) viewList() tea.View {
 	if len(visible) > viewport {
 		body = bloom.Row(
 			bloom.Fill(body),
-			bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(screen.listScrollbar())),
+			bloom.Fixed(bar.Width, bar.Vertical(screen.listScrollbar())),
 		)
 	}
-	if len(visible) == 0 && !m.dismissedEmpty && m.toasts.count == 0 && m.help == nil &&
+	if len(visible) == 0 && !m.dismissedEmpty && m.toasts.Count == 0 && m.help == nil &&
 		!m.showOptions && !m.confirmUsesDialog() {
 		body = bloom.Overlay(body, m.emptyLayer(viewport))
 	}
@@ -2230,8 +2236,8 @@ func (m tuiModel) renderFullScreenView(
 	}
 
 	body := vp.node()
-	if m.slide.progress.Animating() && vp.width > 0 && vp.height > 0 {
-		body = m.slide.layout(vp.width, vp.height, body)
+	if m.slide.Progress.Animating() && vp.width > 0 && vp.height > 0 {
+		body = m.slide.Layout(vp.width, vp.height, body)
 	}
 	separator := bloom.Fixed(
 		1,
@@ -2244,12 +2250,12 @@ func (m tuiModel) renderFullScreenView(
 	body = m.withStatusToast(vp.withScrollbar(body), vp.height)
 	rows = append(rows, bloom.Fixed(vp.height, body))
 	if horizontal {
-		bar := horizontalScrollbar(horizontalTarget)
+		sb := bar.Horizontal(horizontalTarget)
 		rows = append(
 			rows,
 			bloom.Fixed(
 				1,
-				bloom.Row(bloom.Fill(bar), bloom.Fixed(vp.barGap+tuiScrollbarWidth, bloom.Space())),
+				bloom.Row(bloom.Fill(sb), bloom.Fixed(vp.barGap+bar.Width, bloom.Space())),
 			),
 		)
 	}
@@ -2434,7 +2440,7 @@ func (m tuiModel) renderDetailContent() []string {
 			markdown.Lines(
 				string(m.detailKey),
 				m.detail.Body,
-				m.width-tuiScrollbarWidth,
+				m.width-bar.Width,
 				m.reviewWidthMethod(),
 				render.PaletteIsLight,
 			)...)
@@ -3449,9 +3455,9 @@ func Run(
 	if cli.Color == clog.ColorNever || cli.Color == clog.ColorAlways {
 		opts = append(opts, tea.WithColorProfile(lg.Writer.Profile))
 	}
-	if cli.Diff && xterminal.Is(os.Stdout) && supportsDECDiffBanner() {
+	if cli.Diff && xterminal.Is(os.Stdout) && banner.Supported() {
 		model.nativeDiffText = true
-		opts = append(opts, tea.WithOutput(&diffBannerOutput{File: os.Stdout}))
+		opts = append(opts, tea.WithOutput(&banner.Output{File: os.Stdout}))
 	}
 	prog = tea.NewProgram(model, opts...)
 	final, err := prog.Run()

@@ -25,6 +25,8 @@ import (
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/plugin/plugintest"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/bar"
+	"github.com/gechr/prl/internal/tui/slide"
 	"github.com/stretchr/testify/require"
 )
 
@@ -386,7 +388,7 @@ func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 	v := m.diffView
 	v.animations = true
 	now := time.Unix(0, 0)
-	v.scrollMotion = anim.NewValue(0, anim.Duration(prSlideDuration), anim.Ease(anim.InOutQuad),
+	v.scrollMotion = anim.NewValue(0, anim.Duration(slide.Duration), anim.Ease(anim.InOutQuad),
 		anim.Clock(func() time.Time { return now }))
 	hints(false, true)
 	m, _ = pressKey(t, m, "[")
@@ -402,7 +404,7 @@ func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 	hints(false, true)
 	require.NotNil(t, next)
 	frame := next()
-	now = now.Add(prSlideDuration / 2)
+	now = now.Add(slide.Duration / 2)
 	m, _ = updateModel(t, m, frame)
 	require.Positive(t, v.offset())
 	require.Less(t, v.offset(), v.threadRow-1)
@@ -419,7 +421,7 @@ func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 	require.True(t, v.scrollMotion.Animating())
 	require.NotNil(t, next)
 	frame = next()
-	now = now.Add(prSlideDuration)
+	now = now.Add(slide.Duration)
 	m, _ = updateModel(t, m, frame)
 	require.False(t, v.scrollMotion.Animating())
 	geo := v.geometry()
@@ -445,7 +447,7 @@ func TestThreadNavigationStopsAtEachEnd(t *testing.T) {
 	require.Equal(t, "last", v.threadFocus)
 	require.NotNil(t, next)
 	frame = next()
-	now = now.Add(prSlideDuration / 2)
+	now = now.Add(slide.Duration / 2)
 	m, _ = updateModel(t, m, frame)
 	require.Less(t, v.offset(), bottom)
 	require.Greater(t, v.offset(), v.threadRow-1)
@@ -482,9 +484,9 @@ func TestInlinePostKeepsScrollPosition(t *testing.T) {
 		require.Positive(t, top)
 
 		m, _ = updateModel(t, m, inlinePostedMsg{editor: m.inline})
-		require.Equal(t, "Comment posted", m.toasts.latest().text)
+		require.Equal(t, "Comment posted", m.toasts.Latest().Text)
 		m.View()
-		panel, ok := m.diffView.root.Frame().Rect(m.toasts.latest().layerID())
+		panel, ok := m.diffView.root.Frame().Rect(m.toasts.Latest().LayerID())
 		require.True(t, ok)
 		require.Equal(t, m.width-2, panel.Max.X)
 		require.Equal(t, top, m.diffView.offset())
@@ -517,7 +519,7 @@ func TestInlineRefusesChangedHead(t *testing.T) {
 	require.True(t, ok)
 	require.ErrorIs(t, result.err, action.ErrInlineHeadChanged)
 	m.finishInlinePost(result)
-	require.Equal(t, "Keep this draft", m.inline.input.Value())
+	require.Equal(t, "Keep this draft", m.inline.Input.Value())
 	require.Equal(t, action.ErrInlineHeadChanged.Error(), m.inline.err)
 }
 
@@ -772,7 +774,7 @@ func TestInlineThreadPresentation(t *testing.T) {
 			}
 			railColor := palette.ThreadRail.GetForeground()
 			screen := h.Session().Screen().Cells
-			right := tc.width - tuiScrollbarWidth - diffScrollbarGap - 1
+			right := tc.width - bar.Width - diffScrollbarGap - 1
 			require.Equal(t, name.Y+2, body.Y)
 			require.Equal(t, body.Y+2, reply.Y)
 			require.Equal(t, reply.Y+2, next.Y)
@@ -947,7 +949,7 @@ func TestInlineReplyClosesThreadOnShortTerminal(t *testing.T) {
 	field := h.Locate(reel.Contains("Write a reply"))
 	screen := h.Session().Screen().Cells
 	require.Equal(t, "╰", screen[field.Y-1][field.X].Content)
-	require.Equal(t, "╯", screen[field.Y-1][m.width-diffScrollbarGap-tuiScrollbarWidth-1].Content)
+	require.Equal(t, "╯", screen[field.Y-1][m.width-diffScrollbarGap-bar.Width-1].Content)
 }
 
 func TestOpenReplyAfterDeletingThreadRoot(t *testing.T) {
@@ -967,11 +969,11 @@ func TestOpenReplyAfterDeletingThreadRoot(t *testing.T) {
 	}
 	m.threadCache = map[github.PRKey]*threadCacheEntry{m.diffKey: entry}
 	m.showInlineEditor(thread.Range, thread.ID)
-	m.inline.input.SetValue("Draft reply")
+	m.inline.Input.SetValue("Draft reply")
 	deleted := deleteCommentRequest{key: m.diffKey, thread: thread.ID, id: 71}
 	m.finishDeleteComment(deleteCommentResult{deleteCommentRequest: deleted})
 	require.Nil(t, m.postInlineComment())
-	require.Equal(t, "Draft reply", m.inline.input.Value())
+	require.Equal(t, "Draft reply", m.inline.Input.Value())
 
 	thread.RootID, thread.Comments = 72, thread.Comments[1:]
 	m.receiveThreads(inlineThreadsMsg{

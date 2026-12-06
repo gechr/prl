@@ -286,8 +286,8 @@ func (m *tuiModel) bindInlineEdit(e *inlineComposer, prefill bool) {
 	// Compare drafts against the text it loaded, and use the raw body to detect remote changes.
 	e.original = comment
 	if prefill {
-		e.input.SetValue(comment.Body)
-		e.originalText = e.input.Value()
+		e.Input.SetValue(comment.Body)
+		e.originalText = e.Input.Value()
 	} else {
 		input := textarea.New()
 		input.MaxHeight = 0

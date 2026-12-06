@@ -20,6 +20,7 @@ import (
 	"github.com/gechr/prl/internal/plugin"
 	"github.com/gechr/prl/internal/render"
 	"github.com/gechr/prl/internal/review"
+	"github.com/gechr/prl/internal/tui/toast"
 	"github.com/gechr/x/ansi"
 	xslices "github.com/gechr/x/slices"
 )
@@ -271,7 +272,7 @@ func (m tuiModel) approveMergeTargets() ([]targetPR, []targetPR) {
 
 // pendingTargetsToast shows one pending toast for a key press, however many
 // targets it acts on. The action's result completes the same toast.
-func (m *tuiModel) pendingTargetsToast(verb string, targets []targetPR) toastID {
+func (m *tuiModel) pendingTargetsToast(verb string, targets []targetPR) toast.ID {
 	if len(targets) == 1 {
 		return m.setPendingToast(verb, targets[0].pr.Ref(), targets[0].pr.URL)
 	}

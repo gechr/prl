@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/toast"
 )
 
 const (
@@ -204,7 +205,7 @@ func (m tuiModel) confirmAcceptWithSubmission(submission confirmSubmission) (tea
 	if submission.DeleteBranch {
 		verb = "Closing & deleting branch of"
 	}
-	var toast toastID
+	var toast toast.ID
 	if cmd != nil && verb != "" {
 		toast = m.setPendingToast(verb, m.confirmSubject, m.confirmURL)
 	}

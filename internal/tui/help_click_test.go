@@ -65,14 +65,14 @@ func TestFilterToastKeepsFooterActionsClickable(t *testing.T) {
 		m.ensureScreen()
 		before, _ := footerLines(m)
 		viewport := m.listViewport()
-		m.toasts.push(strings.Repeat("x", width), false, false)
+		m.toasts.Push(strings.Repeat("x", width), false, false)
 		lines, top := footerLines(m)
 		require.Equal(t, before, lines)
 		require.Equal(t, viewport, m.listViewport())
 		position := ansi.Strip(m.listScrollPosition(m.listLines(), viewport))
 		last := lines[len(lines)-1]
 		require.Equal(t, position, ansi.Cut(last, width-1-ansi.StringWidth(position), width-1))
-		toast, ok := m.screen.root.Frame().Rect(m.toasts.latest().layerID())
+		toast, ok := m.screen.root.Frame().Rect(m.toasts.Latest().LayerID())
 		require.True(t, ok)
 		require.Less(t, toast.Max.Y, top) // Clear of the filter input and separator.
 		for _, hint := range []key.Hint{{Key: key.Enter, Desc: "apply"}, {Key: key.Esc, Desc: "exit"}} {
@@ -231,10 +231,10 @@ func TestReviewFooterSurvivesListSubscriptionUpdates(t *testing.T) {
 func TestListToastLeavesWrappedHelpClickable(t *testing.T) {
 	m := numberedListTestModel(30)
 	m.width, m.height = 48, 20
-	m.toasts.push("Saved changes", false, false)
+	m.toasts.Push("Saved changes", false, false)
 	h := newTUIHarness(t, m)
-	status := h.Locate(reel.Contains(m.toasts.latest().text))
-	require.Equal(t, m.width-4-len(m.toasts.latest().text), status.X)
+	status := h.Locate(reel.Contains(m.toasts.Latest().Text))
+	require.Equal(t, m.width-4-len(m.toasts.Latest().Text), status.X)
 	require.Less(t, status.Y, m.listSeparatorY())
 	status.LeftClick().KeyDown().Wait("❯ 2 ")
 	h.Locate(reel.Contains(tuiKeybindFilter + " " + tuiHelpFilter)).LeftClick().Wait("enter apply")
@@ -331,12 +331,12 @@ func TestReviewToastShowsErrorsAboveFooter(t *testing.T) {
 			m := actionViewTestModel(view, prtest.PR(1))
 			m.applyWindowSize(80, 20)
 			before := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
-			m.toasts.push("Read failed\r\nretry\nwhen ready\ror cancel", true, false)
+			m.toasts.Push("Read failed\r\nretry\nwhen ready\ror cancel", true, false)
 			const want = "Read failed retry when ready or cancel"
 			after := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 			require.Len(t, after, len(before))
 			frame := m.activeReviewViewport().root.Frame()
-			toast, ok := frame.Rect(m.toasts.latest().layerID())
+			toast, ok := frame.Rect(m.toasts.Latest().LayerID())
 			require.True(t, ok)
 			body, ok := frame.Rect(reviewBodyID)
 			require.True(t, ok)

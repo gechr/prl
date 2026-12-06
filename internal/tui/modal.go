@@ -22,6 +22,9 @@ import (
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/bar"
+	"github.com/gechr/prl/internal/tui/pointer"
+	"github.com/gechr/prl/internal/tui/textfield"
 )
 
 const (
@@ -40,9 +43,9 @@ const (
 type tuiScreen struct {
 	root            *bloom.Root
 	fg, bg          color.Color
-	pointer         scrollPointer
+	pointer         pointer.Scroll
 	search          filterWindow
-	latest, painted *pointerFrame
+	latest, painted *pointer.Frame
 	listClick       listRowClick
 	listOffset      int                // set synchronously by the list scrollbar during Update
 	shortcuts       [2]*shortcutLayout // Review and underlying list both need their viewport geometry.
@@ -65,7 +68,7 @@ func (s *tuiScreen) resetRoot(method ansi.Method) {
 		bloom.WithColors(s.fg, s.bg),
 		bloom.WithFocus(&s.focus),
 	)
-	s.pointer = scrollPointer{}
+	s.pointer = pointer.Scroll{}
 }
 
 func (s *tuiScreen) panelLayer(content bloom.Child) bloom.LayerNode {
@@ -86,7 +89,7 @@ func (s *tuiScreen) focusFormAt(click tea.MouseClickMsg) {
 		d := s.dialog
 		rows, offset := d.formRows, d.offset
 		if f := s.painted; f != nil {
-			rows, offset = f.formRows, f.formOffset
+			rows, offset = f.FormRows, f.FormOffset
 		}
 		row := sort.SearchInts(rows, local.Y+offset+1) - 1
 		d.form.FocusAt(local.X, row)
@@ -97,7 +100,7 @@ type confirmDialog struct {
 	action, prompt string
 	info           bool
 	form           *form.Model
-	field          *scrollableInput
+	field          *textfield.Field
 	options        []filterOptionDef
 	provider       config.ReviewProvider
 	pressed        bloom.ID
@@ -143,16 +146,16 @@ func (d *confirmDialog) wrapForm(width int, method ansi.Method) (string, []bloom
 		d.formRows = append(d.formRows, d.formRows[i]+1+strings.Count(lines[i], constant.Newline))
 	}
 	// Primer draws the frame and handles focus. The shared editor paints its interior.
-	boxTop := len(lines) - confirmTextRows - confirmTextBorders
+	boxTop := len(lines) - textfield.ConfirmRows - textfield.ConfirmBorders
 	fieldWidth := min(width, method.StringWidth(lines[boxTop])) - titlebox.Chrome
 	y := d.formRows[boxTop+1]
 	d.fieldTop = y
 	if fieldWidth > 0 {
-		field := d.field.render(fieldWidth, confirmTextRows, lg.NewStyle(), false)
+		field := d.field.Render(fieldWidth, textfield.ConfirmRows, lg.NewStyle(), false)
 		chevrons = append(
 			chevrons,
 			bloom.Layer(field).
-				Place(image.Rect(titlebox.Inset, y, titlebox.Inset+fieldWidth, y+confirmTextRows)),
+				Place(image.Rect(titlebox.Inset, y, titlebox.Inset+fieldWidth, y+textfield.ConfirmRows)),
 		)
 	}
 	return strings.Join(lines, constant.Newline), chevrons
@@ -174,8 +177,8 @@ func (d *confirmDialog) followFormFocus(height int) {
 	start := d.formRows[top]
 	bottom := d.formRows[min(top+rows, len(d.formRows)-1)]
 	if bottom-start > height {
-		if caret, focused := d.field.caretRow(); focused {
-			start = d.fieldTop + min(confirmTextRows-1, max(0, caret-d.field.offset))
+		if caret, focused := d.field.CaretRow(); focused {
+			start = d.fieldTop + min(textfield.ConfirmRows-1, max(0, caret-d.field.Offset))
 		} else {
 			row, _ := d.form.FocusedRow()
 			start = d.formRows[row]
@@ -282,18 +285,18 @@ func (m tuiModel) confirmLayer() bloom.LayerNode {
 	viewport := bloom.Scroll(content, d.offset).ID(modalBodyID)
 	var columns []bloom.Child
 	if d.maxOffset > 0 {
-		width = max(width, footerWidth-tuiScrollbarWidth)
-		if width+tuiScrollbarWidth > innerW {
+		width = max(width, footerWidth-bar.Width)
+		if width+bar.Width > innerW {
 			// Borrow right padding so the bar does not clip the last column of a form field.
-			box = box.PaddingRight(box.GetPaddingRight() - tuiScrollbarWidth)
+			box = box.PaddingRight(box.GetPaddingRight() - bar.Width)
 		}
-		bar := bloom.Scrollbar(total, height, d.offset).OnScroll(d.scrollTo)
+		sb := bloom.Scrollbar(total, height, d.offset).OnScroll(d.scrollTo)
 		columns = append(
 			columns,
 			bloom.Fixed(width, viewport),
-			bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(bar)),
+			bloom.Fixed(bar.Width, bar.Vertical(sb)),
 		)
-		width += tuiScrollbarWidth
+		width += bar.Width
 	} else {
 		columns = append(columns, bloom.Fixed(width, viewport))
 	}

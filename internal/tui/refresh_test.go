@@ -209,7 +209,7 @@ func TestChangedPRRefreshFailureDoesNotLoop(t *testing.T) {
 	m, _ = updateModel(t, m, changedPRsMsg{err: errors.New("read failed")})
 	require.False(t, m.changedRefreshInFlight)
 	require.Empty(t, m.changedPRs)
-	require.Equal(t, "PR refresh failed: read failed", m.toasts.latest().text)
+	require.Equal(t, "PR refresh failed: read failed", m.toasts.Latest().Text)
 }
 
 func TestBatchRefreshIncludesOnlySuccessfulMutations(t *testing.T) {
@@ -604,10 +604,10 @@ func TestFocusCatchupKeepsToastQuiet(t *testing.T) {
 	m.lastRefreshAt = time.Now()
 	m.items[0].PR.StatusFetchedAt = time.Now().Add(-2*time.Minute - time.Second)
 	m.rows[0].Item = m.items[0]
-	require.Empty(t, m.toasts.latest().text)
+	require.Empty(t, m.toasts.Latest().Text)
 	m.lastRefreshAt = time.Now().Add(-4*time.Minute - time.Second)
 	m.refreshing = true
-	require.Empty(t, m.toasts.latest().text)
+	require.Empty(t, m.toasts.Latest().Text)
 }
 
 func changedPRTestClient(t *testing.T, numbers []int) (*action.Runner, *int) {

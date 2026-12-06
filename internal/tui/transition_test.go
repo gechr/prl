@@ -25,6 +25,7 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/github/search"
+	"github.com/gechr/prl/internal/tui/slide"
 	"github.com/stretchr/testify/require"
 )
 
@@ -35,7 +36,7 @@ func TestStartInDiff(t *testing.T) {
 		m.cfg = &config.Config{}
 		m.cli.Diff, m.cli.Interactive = true, interactive
 		m.filterHidden = github.PRKeys{github.MakePRKey(hidden): true}
-		prior := m.toasts.push("Previous result", false, false)
+		prior := m.toasts.Push("Previous result", false, false)
 		require.True(t, m.startInDiff())
 		m.dismissToast(prior)
 		require.Equal(t, tuiViewDiff, m.view)
@@ -43,7 +44,7 @@ func TestStartInDiff(t *testing.T) {
 		require.Equal(t, []github.PRKey{github.MakePRKey(last)}, m.diffQueue)
 		require.Empty(t, m.selected)
 		want := statusDiffing + " " + first.Ref()
-		require.Equal(t, want, ansi.Strip(m.toasts.latest().text))
+		require.Equal(t, want, ansi.Strip(m.toasts.Latest().Text))
 		screen := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 		label := "│ " + want + " │"
 		x := (m.width - ansi.StringWidth(label)) / 2
@@ -142,8 +143,8 @@ func TestStartInDiffSkipsFailedFetches(t *testing.T) {
 		m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(first), err: failure})
 		require.Equal(t, github.MakePRKey(last), m.diffAwaitKey)
 		want := "Diff failed: " + failure.Error()
-		require.Equal(t, want, ansi.Strip(m.toasts.latest().text))
-		require.True(t, m.toasts.latest().isErr)
+		require.Equal(t, want, ansi.Strip(m.toasts.Latest().Text))
+		require.True(t, m.toasts.Latest().IsErr)
 		pending := statusDiffing + " " + last.Ref()
 		require.Equal(
 			t,
@@ -153,7 +154,7 @@ func TestStartInDiffSkipsFailedFetches(t *testing.T) {
 		m, _ = updateModel(t, m, diffFetchedMsg{key: github.MakePRKey(last), err: failure})
 		if interactive {
 			require.Equal(t, tuiViewList, m.view)
-			require.True(t, m.toasts.latest().isErr)
+			require.True(t, m.toasts.Latest().IsErr)
 		} else {
 			require.True(t, m.quitting)
 			require.ErrorIs(t, m.exitErr, failure)
@@ -182,15 +183,15 @@ func TestPRSlideMovesBothPages(t *testing.T) {
 		{fx.Right, "EFGHabcd"},
 		{fx.Left, "efghABCD"},
 	} {
-		s := prSlide{
-			previous: "ABCDEFGH",
-			from:     tc.from,
-			progress: anim.NewValue(0.5),
+		s := slide.Slide{
+			Previous: "ABCDEFGH",
+			From:     tc.from,
+			Progress: anim.NewValue(0.5),
 		}
 		require.Equal(
 			t,
 			tc.want,
-			ansi.Strip(bloom.Render(8, 1, s.layout(8, 1, bloom.Text("abcdefgh")))),
+			ansi.Strip(bloom.Render(8, 1, s.Layout(8, 1, bloom.Text("abcdefgh")))),
 		)
 	}
 }
@@ -213,10 +214,10 @@ func TestDiffSlideKeepsFrameStationary(t *testing.T) {
 	}
 
 	m, _ = pressKey(t, m, tuiKeybindNext)
-	require.True(t, m.slide.progress.Animating())
-	m.slide.progress.Play(0.5, 1)
+	require.True(t, m.slide.Progress.Animating())
+	m.slide.Progress.Play(0.5, 1)
 	mid := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
-	m.slide = prSlide{}
+	m.slide = slide.Slide{}
 	end := strings.Split(ansi.Strip(m.View().Content), constant.Newline)
 
 	const bodyTop = 2 // diff header and separator
@@ -275,23 +276,23 @@ func TestDismissedDetailNavigationIgnoresLateReply(t *testing.T) {
 	m, _ = updateModel(t, m, late)
 	require.Equal(t, tuiViewList, m.view)
 	require.False(t, m.detailLoading)
-	require.Empty(t, m.toasts.latest().text)
-	require.False(t, m.slide.progress.Animating())
+	require.Empty(t, m.toasts.Latest().Text)
+	require.False(t, m.slide.Progress.Animating())
 }
 
 func TestPRSlideOddWidthHasNoGap(t *testing.T) {
-	s := prSlide{previous: "ABCDEFGHI", progress: anim.NewValue(0.5)}
-	s.from = fx.Right
+	s := slide.Slide{Previous: "ABCDEFGHI", Progress: anim.NewValue(0.5)}
+	s.From = fx.Right
 	require.Equal(
 		t,
 		"FGHIabcde",
-		ansi.Strip(bloom.Render(9, 1, s.layout(9, 1, bloom.Text("abcdefghi")))),
+		ansi.Strip(bloom.Render(9, 1, s.Layout(9, 1, bloom.Text("abcdefghi")))),
 	)
-	s.from = fx.Left
+	s.From = fx.Left
 	require.Equal(
 		t,
 		"efghiABCD",
-		ansi.Strip(bloom.Render(9, 1, s.layout(9, 1, bloom.Text("abcdefghi")))),
+		ansi.Strip(bloom.Render(9, 1, s.Layout(9, 1, bloom.Text("abcdefghi")))),
 	)
 }
 
@@ -301,22 +302,22 @@ func TestPRSlideFrameRouting(t *testing.T) {
 	m.applyWindowSize(80, 12)
 	oldFrame := m.startPRSlide(fx.Right, m.diffView)()
 	m, _ = updateModel(t, m, scrollwheel.Msg[wheelTarget]{Target: wheelTargetDiff, Delta: 1})
-	require.False(t, m.slide.progress.Animating())
+	require.False(t, m.slide.Progress.Animating())
 	require.Positive(t, m.diffView.offset())
 
 	now := time.Unix(0, 0)
-	m.slide.progress = anim.NewValue(
+	m.slide.Progress = anim.NewValue(
 		0,
-		anim.Duration(prSlideDuration),
+		anim.Duration(slide.Duration),
 		anim.Clock(func() time.Time { return now }),
 	)
-	ownFrame := m.slide.progress.To(1)()
-	now = now.Add(prSlideDuration)
+	ownFrame := m.slide.Progress.To(1)()
+	now = now.Add(slide.Duration)
 	m, cmd := updateModel(t, m, oldFrame)
 	require.Nil(t, cmd)
-	require.True(t, m.slide.progress.Animating())
+	require.True(t, m.slide.Progress.Animating())
 	m, _ = updateModel(t, m, ownFrame)
-	require.False(t, m.slide.progress.Animating())
+	require.False(t, m.slide.Progress.Animating())
 }
 
 func TestDetailNeighborsSkipFoldedStack(t *testing.T) {
@@ -361,8 +362,8 @@ func TestMissingAwaitedDiffClearsLoadingStatus(t *testing.T) {
 	m.diffToast = m.setPendingToast("Loading", "", "")
 	m, _ = updateModel(t, m, diffFetchedMsg{key: key, index: -1})
 	require.False(t, m.diffLoading)
-	require.Empty(t, m.toasts.latest().text)
-	require.False(t, m.slide.progress.Animating())
+	require.Empty(t, m.toasts.Latest().Text)
+	require.False(t, m.slide.Progress.Animating())
 }
 
 func TestDetailRefreshAfterEventKeepsCachedNavigation(t *testing.T) {
@@ -630,7 +631,7 @@ func TestFileJumpDurationAndInterruption(t *testing.T) {
 	now := time.Unix(0, 0)
 	v.scrollMotion = anim.NewValue(
 		0,
-		anim.Duration(prSlideDuration),
+		anim.Duration(slide.Duration),
 		anim.Ease(anim.InOutQuad),
 		anim.Clock(func() time.Time { return now }),
 	)
@@ -639,12 +640,12 @@ func TestFileJumpDurationAndInterruption(t *testing.T) {
 		next := v.jumpToRow(distance)
 		require.NotNil(t, next)
 		frame := next()
-		now = now.Add(prSlideDuration / 2)
+		now = now.Add(slide.Duration / 2)
 		m, next = updateModel(t, m, frame)
 		require.NotNil(t, next)
 		require.Equal(t, distance/2, v.offset())
 		frame = next()
-		now = now.Add(prSlideDuration / 2)
+		now = now.Add(slide.Duration / 2)
 		m, _ = updateModel(t, m, frame)
 		require.Equal(t, distance, v.offset())
 		require.False(t, v.scrollMotion.Animating())
@@ -654,7 +655,7 @@ func TestFileJumpDurationAndInterruption(t *testing.T) {
 	frame := next()
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyDown})
 	interrupted := v.offset()
-	now = now.Add(prSlideDuration)
+	now = now.Add(slide.Duration)
 	_, _ = updateModel(t, m, frame)
 	require.False(t, v.scrollMotion.Animating())
 	require.Equal(t, interrupted, v.offset())

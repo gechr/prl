@@ -78,7 +78,7 @@ func TestReviewConfirmationRejectsChanges(t *testing.T) {
 			m, _ = pressKey(t, m, "y")
 			require.Zero(t, m.actionsInFlight)
 			require.Empty(t, m.confirmAction)
-			require.True(t, m.toasts.latest().isErr)
+			require.True(t, m.toasts.Latest().IsErr)
 		}
 	}
 }

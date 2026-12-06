@@ -20,6 +20,7 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/toast"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,7 +29,7 @@ func TestStatusToastSlidesFromRight(t *testing.T) {
 		m := listTUIModel(prtest.PR(1))
 		m.cfg.TUI.Animations.Enabled = true
 		id := m.setPendingToast("Saving draft", "", "")
-		layerID := m.toasts.latest().layerID()
+		layerID := m.toasts.Latest().LayerID()
 		root := bloom.New()
 		tree := func() bloom.Child { return m.withStatusToast(bloom.Space(), m.height) }
 		render := func() string { return ansi.Strip(root.Render(m.width, m.height, tree())) }
@@ -109,7 +110,7 @@ func TestPRCloseToastsStackAndCompleteIndependently(t *testing.T) {
 	second := "│ Closed " + prs[1].Ref() + " │"
 	require.Equal(t, []string{first, second, third}, render(m))
 
-	m, _ = updateModel(t, m, toastExpiredMsg(done[1].toast))
+	m, _ = updateModel(t, m, toast.ExpiredMsg(done[1].toast))
 	require.Equal(t, []string{first, third}, render(m))
 }
 
@@ -118,8 +119,8 @@ func TestStatusToastStackFitsViewport(t *testing.T) {
 	for i := 1; i <= 6; i++ {
 		tuiFlashMessage(&m, fmt.Sprintf("Operation %d complete", i), false)
 	}
-	m, _ = updateModel(t, m, toastExpiredMsg(1))
-	require.Equal(t, maxStatusToasts, m.toasts.count)
+	m, _ = updateModel(t, m, toast.ExpiredMsg(1))
+	require.Equal(t, toast.MaxShown, m.toasts.Count)
 
 	for height, want := range map[int]int{3: 1, 7: 2, 16: 5} {
 		body := m.withStatusToast(bloom.Space(), height)
@@ -131,9 +132,9 @@ func TestStatusToastStackFitsViewport(t *testing.T) {
 		require.Equal(t, labels, got)
 		frame := bloom.Solve(m.width, height, body)
 		for i := 1; i < want; i++ {
-			older, ok := frame.Rect(m.toasts.entries[i].layerID())
+			older, ok := frame.Rect(m.toasts.Entries[i].LayerID())
 			require.True(t, ok)
-			newer, ok := frame.Rect(m.toasts.entries[i-1].layerID())
+			newer, ok := frame.Rect(m.toasts.Entries[i-1].LayerID())
 			require.True(t, ok)
 			require.Equal(t, newer.Min.Y, older.Max.Y)
 		}
@@ -161,10 +162,10 @@ func TestActionToastFinishesAfterPRLeavesList(t *testing.T) {
 
 			m, expiry := updateModel(t, m, done())
 			require.NotNil(t, expiry)
-			require.Equal(t, toast, m.toasts.latest().id)
-			require.Equal(t, tc.want, ansi.Strip(m.toasts.latest().text))
-			require.Equal(t, tc.err != nil, m.toasts.latest().isErr)
-			require.False(t, m.toasts.latest().pending)
+			require.Equal(t, toast, m.toasts.Latest().ID)
+			require.Equal(t, tc.want, ansi.Strip(m.toasts.Latest().Text))
+			require.Equal(t, tc.err != nil, m.toasts.Latest().IsErr)
+			require.False(t, m.toasts.Latest().Pending)
 		})
 	}
 }
@@ -181,18 +182,18 @@ func TestDiffToastGroupsSelectedPRs(t *testing.T) {
 	}
 
 	m, _ = pressKey(t, m, tuiKeybindDiff)
-	require.Equal(t, 1, m.toasts.count)
-	require.Equal(t, "Diffing 4 PRs", ansi.Strip(m.toasts.latest().text))
-	id := m.toasts.latest().id
+	require.Equal(t, 1, m.toasts.Count)
+	require.Equal(t, "Diffing 4 PRs", ansi.Strip(m.toasts.Latest().Text))
+	id := m.toasts.Latest().ID
 	opened, _ := updateModel(t, m, diffFetchedMsg{key: keys[0]})
-	require.Equal(t, 1, opened.toasts.count)
-	require.Equal(t, id, opened.toasts.latest().id)
-	require.False(t, opened.toasts.latest().pending)
-	require.Equal(t, "Reviewing 4 PRs", ansi.Strip(opened.toasts.latest().text))
+	require.Equal(t, 1, opened.toasts.Count)
+	require.Equal(t, id, opened.toasts.Latest().ID)
+	require.False(t, opened.toasts.Latest().Pending)
+	require.Equal(t, "Reviewing 4 PRs", ansi.Strip(opened.toasts.Latest().Text))
 
 	m, _ = updateModel(t, m, diffFetchedMsg{key: keys[0], err: errors.New("diff unavailable")})
-	require.Equal(t, 1, m.toasts.count)
-	require.Equal(t, id, m.toasts.latest().id)
+	require.Equal(t, 1, m.toasts.Count)
+	require.Equal(t, id, m.toasts.Latest().ID)
 	require.Equal(t, keys[1], m.diffAwaitKey)
 	var remaining []render.PRRowModel
 	for _, item := range m.items {
@@ -202,18 +203,18 @@ func TestDiffToastGroupsSelectedPRs(t *testing.T) {
 	}
 	m, _ = updateModel(t, m, refreshResultMsg{items: remaining})
 	m, _ = updateModel(t, m, diffFetchedMsg{key: keys[1], index: -1})
-	require.Equal(t, 1, m.toasts.count)
-	require.Equal(t, id, m.toasts.latest().id)
+	require.Equal(t, 1, m.toasts.Count)
+	require.Equal(t, id, m.toasts.Latest().ID)
 	require.Equal(t, keys[2], m.diffAwaitKey)
 	m, _ = updateModel(t, m, diffFetchedMsg{key: keys[2]})
-	require.Equal(t, 1, m.toasts.count)
-	require.Equal(t, id, m.toasts.latest().id)
-	require.False(t, m.toasts.latest().pending)
+	require.Equal(t, 1, m.toasts.Count)
+	require.Equal(t, id, m.toasts.Latest().ID)
+	require.False(t, m.toasts.Latest().Pending)
 	require.Equal(
 		t,
 		"Diff skipped: "+string(keys[0])+": diff unavailable\n"+
 			string(keys[1])+": pull request is no longer in the results",
-		ansi.Strip(m.toasts.latest().text),
+		ansi.Strip(m.toasts.Latest().Text),
 	)
 }
 
@@ -222,17 +223,17 @@ func TestSingleDiffDismissesLoadingToast(t *testing.T) {
 	key := github.MakePRKey(pr)
 	m := listTUIModel(pr)
 	m.diffInFlight = github.PRKeys{key: true}
-	previous := m.toasts.push("Draft saved", false, false)
+	previous := m.toasts.Push("Draft saved", false, false)
 
 	m, _ = pressKey(t, m, tuiKeybindDiff)
-	require.Equal(t, 2, m.toasts.count)
-	require.Equal(t, "Diffing "+pr.Ref(), ansi.Strip(m.toasts.latest().text))
+	require.Equal(t, 2, m.toasts.Count)
+	require.Equal(t, "Diffing "+pr.Ref(), ansi.Strip(m.toasts.Latest().Text))
 
 	m, _ = updateModel(t, m, diffFetchedMsg{key: key})
 	require.Equal(t, tuiViewDiff, m.view)
 	require.Equal(t, key, m.diffKey)
-	require.Equal(t, 1, m.toasts.count)
-	require.Equal(t, previous, m.toasts.latest().id)
+	require.Equal(t, 1, m.toasts.Count)
+	require.Equal(t, previous, m.toasts.Latest().ID)
 }
 
 func TestStatusToastUsesFormBackground(t *testing.T) {
@@ -241,7 +242,7 @@ func TestStatusToastUsesFormBackground(t *testing.T) {
 			m := nativeDiffModel(t, 90, config.TUIDiffConfig{})
 			bg := lg.Color(background)
 			m, _ = updateModel(t, m, tea.BackgroundColorMsg{Color: bg})
-			m.toasts.push("Saved draft", false, false)
+			m.toasts.Push("Saved draft", false, false)
 			h := newTUIHarness(t, m)
 			label := h.Locate(reel.Contains("│ Saved draft │"))
 			for dy := -1; dy <= 1; dy++ {
@@ -289,7 +290,7 @@ func TestStatusToastEllipsisMarksTruncation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := listTUIModel(prtest.PR(1))
 			m.width = 24
-			m.toasts.push(tc.msg, false, false)
+			m.toasts.Push(tc.msg, false, false)
 			toast := m.withStatusToast(bloom.Space(), tc.height)
 			got := strings.Split(
 				ansi.Strip(bloom.Render(m.width, tc.height, toast)),

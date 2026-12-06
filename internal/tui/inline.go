@@ -21,6 +21,9 @@ import (
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/pointer"
+	"github.com/gechr/prl/internal/tui/textfield"
+	"github.com/gechr/prl/internal/tui/toast"
 )
 
 const (
@@ -56,7 +59,7 @@ func (t inlineTarget) matchesDiff(d diffFetchedMsg) bool {
 // The editor is owned by the selected range or thread, independently of the
 // viewport projection. Reflowing the patch preserves the text and cursor.
 type inlineComposer struct {
-	scrollableInput
+	textfield.Field
 
 	target       inlineTarget
 	palette      diff.Options
@@ -97,7 +100,7 @@ func newInlineComposer(
 	input.SetStyles(styles)
 	input.SetValue(draft)
 	input.Focus()
-	return &inlineComposer{target: target, input: input, palette: palette, frame: frame}
+	return &inlineComposer{target: target, Input: input, palette: palette, frame: frame}
 }
 
 func (e *inlineComposer) button(label string, post bool) bloom.Child {
@@ -164,7 +167,7 @@ func (e *inlineComposer) render(width, height int, replyTo *diff.LineRange) bloo
 	}
 	inputWidth := max(1, w-field.GetHorizontalFrameSize())
 	bodyHeight = max(1, bodyHeight-field.GetVerticalFrameSize())
-	body := e.scrollableInput.render(inputWidth, bodyHeight, e.palette.Base, e.sending)
+	body := e.Render(inputWidth, bodyHeight, e.palette.Base, e.sending)
 	var rows []bloom.Child
 	if e.err != "" && h > inlineContextRows {
 		rows = append(rows, bloom.Fixed(1, bloom.Text(e.err).Truncate().Style(render.StyleDanger)))
@@ -222,7 +225,7 @@ func (e *inlineComposer) titleRow(width int, replyTo *diff.LineRange, accent lg.
 }
 
 func (e *inlineComposer) draftBody() string {
-	body := e.input.Value()
+	body := e.Input.Value()
 	if strings.TrimSpace(body) == "" || (e.original != nil && body == e.originalText) {
 		return ""
 	}
@@ -315,8 +318,8 @@ func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.
 	}
 	frame := m.screen.inputFrame(reader.root)
 	if at := mouse.Mouse(); strings.HasPrefix(
-		string(frameHit(frame, at.X, at.Y)),
-		statusToastPrefix,
+		string(pointer.Hit(frame, at.X, at.Y)),
+		toast.Prefix,
 	) {
 		// The gutter handles raw coordinates. Treat the toast like a point outside the diff.
 		frame = nil
@@ -606,10 +609,10 @@ func (m *tuiModel) updateInlineInput(msg tea.Msg) tea.Cmd {
 		}
 	}
 	var cmd tea.Cmd
-	before := e.input.Value()
-	e.manual = false
-	e.input, cmd = e.input.Update(msg)
-	if before != e.input.Value() {
+	before := e.Input.Value()
+	e.Manual = false
+	e.Input, cmd = e.Input.Update(msg)
+	if before != e.Input.Value() {
 		e.err = ""
 		if err := m.saveInlineInput(e); err != nil {
 			e.err = "Could not save draft: " + err.Error()
@@ -623,7 +626,7 @@ func (m *tuiModel) postInlineComment() tea.Cmd {
 	if e == nil || e.sending {
 		return nil
 	}
-	body := e.input.Value()
+	body := e.Input.Value()
 	if strings.TrimSpace(body) == "" {
 		e.err = "Write a comment before posting"
 		if e.target.commentID != 0 {
@@ -707,7 +710,7 @@ func (m *tuiModel) finishInlinePost(msg inlinePostedMsg) tea.Cmd {
 		e.err = msg.err.Error()
 		var notice tea.Cmd
 		if m.inline != e {
-			m.rememberInlineDraft(e.target, inlineDraft{body: e.input.Value(), saved: e.saved})
+			m.rememberInlineDraft(e.target, inlineDraft{body: e.Input.Value(), saved: e.saved})
 			m.inlineDraftGen++
 			if m.view == tuiViewDiff && m.diffKey == e.target.key {
 				m.syncDiffView()
@@ -723,7 +726,7 @@ func (m *tuiModel) finishInlinePost(msg inlinePostedMsg) tea.Cmd {
 	status := "Comment posted"
 	if e.target.commentID != 0 {
 		status = "Comment updated"
-		m.updateCachedComment(e.target, e.input.Value())
+		m.updateCachedComment(e.target, e.Input.Value())
 	}
 	cleanupErr := m.writeInlineDraft(e.target, e.saved, "")
 	if m.inline == e {

@@ -94,7 +94,7 @@ func TestConfirmButtonReleaseUsesRetainedRoot(t *testing.T) {
 	press := tea.MouseClickMsg{X: no.Min.X, Y: no.Min.Y, Button: tea.MouseLeft}
 	painted.OnMouse(press)
 	m, _ = updateModel(t, m, press)
-	m.toasts.push("Updated", false, false)
+	m.toasts.Push("Updated", false, false)
 	require.NotEqual(t, painted.Content, m.View().Content)
 	release := tea.MouseReleaseMsg(press)
 	painted.OnMouse(release)
@@ -328,7 +328,7 @@ func TestInfoInterruptsFormAndPreservesDraft(t *testing.T) {
 	m, _ = pressKey(t, m, "y")
 	require.Zero(t, m.actionsInFlight)
 	m, _ = pressKey(t, m, tuiKeybindComment)
-	require.Equal(t, "draft comment", m.screen.dialog.field.input.Value())
+	require.Equal(t, "draft comment", m.screen.dialog.field.Input.Value())
 }
 
 func TestInfoConfirmDialogQDismisses(t *testing.T) {
@@ -674,7 +674,7 @@ func TestReviewPromptAcceptsPasteBeforeRepaint(t *testing.T) {
 	m.View()
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
 	m, _ = updateModel(t, m, tea.PasteMsg{Content: "Prompt text"})
-	require.Equal(t, "Prompt text", m.screen.dialog.field.input.Value())
+	require.Equal(t, "Prompt text", m.screen.dialog.field.Input.Value())
 }
 
 func TestShortFormFollowsMultilineCaret(t *testing.T) {

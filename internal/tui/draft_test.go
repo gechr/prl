@@ -47,7 +47,7 @@ func TestInlineDraftSurvivesRestartAndConcurrentEdits(t *testing.T) {
 	resumed := setup()
 	require.NoError(t, resumed.loadInlineState("writer"))
 	resumed.resumeInlineDraft(target)
-	require.Equal(t, "Pending thought", resumed.inline.input.Value())
+	require.Equal(t, "Pending thought", resumed.inline.Input.Value())
 	resumed.updateInlineInput(tea.PasteMsg{Content: " revised"})
 	require.EqualError(
 		t,
@@ -138,7 +138,7 @@ func TestThreadFoldsSurviveRestart(t *testing.T) {
 	require.Equal(
 		t,
 		"Could not save thread folds: another session is updating inline review state",
-		resumed.toasts.latest().text,
+		resumed.toasts.Latest().Text,
 	)
 }
 
@@ -157,7 +157,7 @@ func TestInlineDraftReanchorsOnNewRevision(t *testing.T) {
 	require.Nil(t, m.inline)
 	line.Line++
 	m.showInlineEditor(diff.LineRange{Start: line, End: line}, "")
-	require.Equal(t, "Saved text", m.inline.input.Value())
+	require.Equal(t, "Saved text", m.inline.Input.Value())
 	require.Equal(t, m.diffCache[m.diffKey].headSHA, m.inline.target.head)
 	require.NoFileExists(t, filepath.Join(m.draftDir, previous.fileName()))
 	require.FileExists(t, filepath.Join(m.draftDir, m.inline.target.fileName()))
@@ -180,7 +180,7 @@ func TestInlineDraftConflictCanDismiss(t *testing.T) {
 	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	require.Nil(t, m.inline)
 	m.resumeInlineDraft(target)
-	require.Equal(t, "First edit", m.inline.input.Value())
+	require.Equal(t, "First edit", m.inline.Input.Value())
 	m, _ = updateModel(t, m, inlineButtonMsg{editor: m.inline})
 	require.Nil(t, m.inline)
 	d, err := readInlineDraft(filepath.Join(m.draftDir, target.fileName()))
@@ -224,7 +224,7 @@ func TestInlineReplyStaysVisibleAsThreadsArrive(t *testing.T) {
 		},
 	})
 	assertVisible()
-	require.Equal(t, "Saved reply", m.inline.input.Value())
+	require.Equal(t, "Saved reply", m.inline.Input.Value())
 }
 
 func TestInlineThreadRefreshWhileReadingPastComposer(t *testing.T) {
@@ -250,5 +250,5 @@ func TestInlineThreadRefreshWhileReadingPastComposer(t *testing.T) {
 	after := m.diffView.geometry()
 	require.Greater(t, after.TotalRows, before.TotalRows)
 	require.Equal(t, before.TotalRows-before.Row, after.TotalRows-after.Row)
-	require.Equal(t, "In progress", m.inline.input.Value())
+	require.Equal(t, "In progress", m.inline.Input.Value())
 }

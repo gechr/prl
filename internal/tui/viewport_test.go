@@ -202,6 +202,6 @@ func TestInterruptedScrollbarDragKeepsLastPosition(t *testing.T) {
 func TestReviewCopyErrorSchedulesFlashClear(t *testing.T) {
 	m := diffTestModel(prtest.Review())
 	got, cmd := updateModel(t, m, bloom.CopyMsg{Err: errors.New("clipboard unavailable")})
-	require.True(t, got.toasts.latest().isErr)
+	require.True(t, got.toasts.Latest().IsErr)
 	require.NotNil(t, cmd)
 }

@@ -160,7 +160,7 @@ func TestEventReadRetriesWithPollingOff(t *testing.T) {
 		review.view, review.diffKey = tuiViewDiff, key
 		review, _ = pressKey(t, review, tuiKeybindApproveNoConfirm)
 		require.Zero(t, review.actionsInFlight)
-		require.Equal(t, "Waiting 30s before refreshing this PR.", review.toasts.latest().text)
+		require.Equal(t, "Waiting 30s before refreshing this PR.", review.toasts.Latest().Text)
 		wait := m.refreshFromEvents()
 		require.NotNil(t, wait)
 		require.False(t, m.changedRefreshInFlight)
@@ -328,12 +328,12 @@ func TestTUIKeepsListeningAfterStreamFailure(t *testing.T) {
 			require.Len(t, m.eventStreams.Failed, 1)
 			m, cmd := updateModel(t, m, m.eventStreams.Wait())
 			require.NotNil(t, cmd)
-			require.Equal(t, !polling, m.toasts.latest().isErr)
+			require.Equal(t, !polling, m.toasts.Latest().IsErr)
 			if !polling {
 				require.Equal(
 					t,
 					"Event stream unavailable for a PR (press R for periodic refresh)",
-					m.toasts.latest().text,
+					m.toasts.Latest().Text,
 				)
 			}
 			m.eventStreams.Wake <- struct{}{}

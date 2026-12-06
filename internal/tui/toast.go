@@ -4,133 +4,42 @@ import (
 	"fmt"
 	"image"
 	"slices"
-	"strings"
-	"time"
 
 	"bloomfx.dev/bloom"
 	"bloomfx.dev/bloom/anim"
 	"bloomfx.dev/bloom/fx"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
-	"github.com/gechr/prl/internal/constant"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/render"
-	"github.com/gechr/x/ansi"
+	"github.com/gechr/prl/internal/tui/toast"
 )
 
-const (
-	statusToastPrefix  = "status-toast/"
-	maxStatusToasts    = 5
-	toastBorderPeriod  = time.Second
-	toastSlideDuration = 150 * time.Millisecond
-)
-
-var flashLineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", constant.Newline, " ")
-
-type toastID uint64
-
-type toastExpiredMsg toastID
-
-type statusToast struct {
-	id       toastID
-	text     string
-	isErr    bool
-	pending  bool
-	entrance anim.Value
-}
-
-func (t statusToast) layerID() bloom.ID {
-	return bloom.ID(fmt.Sprintf("%s%d", statusToastPrefix, t.id))
-}
-
-// Keep the entries in the model by value so Bubble Tea model copies are independent.
-type toastStack struct {
-	entries [maxStatusToasts]statusToast // newest first
-	count   int
-	nextID  toastID
-}
-
-func (s *toastStack) latest() statusToast { return s.entries[0] }
-
-func (s *toastStack) push(text string, isErr, pending bool) toastID {
-	s.nextID++
-	s.insert(statusToast{id: s.nextID, text: text, isErr: isErr, pending: pending})
-	return s.nextID
-}
-
-func (s *toastStack) insert(toast statusToast) {
-	s.count = min(s.count+1, len(s.entries))
-	copy(s.entries[1:s.count], s.entries[:s.count-1])
-	s.entries[0] = toast
-}
-
-func (s *toastStack) finish(id toastID, text string, isErr bool) toastID {
-	if id == 0 {
-		return s.push(text, isErr, false)
-	}
-	result := statusToast{id: id, text: text, isErr: isErr}
-	for i, toast := range s.entries[:s.count] {
-		if toast.id == id {
-			result.entrance = toast.entrance
-			s.entries[i] = result
-			return id
-		}
-	}
-	// A long-running operation may have scrolled out of the stack.
-	s.insert(result)
-	return id
-}
-
-func (s *toastStack) failed(id toastID) bool {
-	for _, toast := range s.entries[:s.count] {
-		if toast.id == id {
-			return toast.isErr
-		}
-	}
-	return false
-}
-
-func (s *toastStack) hasError() bool {
-	return slices.ContainsFunc(
-		s.entries[:s.count],
-		func(toast statusToast) bool { return toast.isErr },
-	)
-}
-
-func (s *toastStack) remove(id toastID) {
-	for i, toast := range s.entries[:s.count] {
-		if toast.id == id {
-			s.count = len(slices.Delete(s.entries[:s.count], i, i+1))
-			return
-		}
-	}
-}
-
-func (m *tuiModel) setPendingToast(verb, subject, url string) toastID {
+func (m *tuiModel) setPendingToast(verb, subject, url string) toast.ID {
 	text := m.styles.statusPending.Render(verb)
 	if subject != "" {
-		text += " " + toastSubject(subject, url)
+		text += " " + toast.Subject(subject, url)
 	}
-	id := m.toasts.push(text, false, true)
+	id := m.toasts.Push(text, false, true)
 	if m.toastBorder == nil && m.animateToasts() {
-		m.toastBorder = new(anim.NewLoop(toastBorderPeriod, anim.FPS(tuiRenderFPS)))
+		m.toastBorder = new(anim.NewLoop(toast.BorderPeriod, anim.FPS(tuiRenderFPS)))
 	}
 	return id
 }
 
-func (m *tuiModel) dismissToast(id toastID) {
+func (m *tuiModel) dismissToast(id toast.ID) {
 	if id == 0 {
 		return
 	}
-	m.toasts.remove(id)
+	m.toasts.Remove(id)
 	m.stopToastBorderIfIdle()
 }
 
 func (m *tuiModel) stopToastBorderIfIdle() {
 	if m.toastBorder != nil &&
 		!slices.ContainsFunc(
-			m.toasts.entries[:m.toasts.count],
-			func(t statusToast) bool { return t.pending },
+			m.toasts.Entries[:m.toasts.Count],
+			func(t toast.Toast) bool { return t.Pending },
 		) {
 		m.toastBorder = nil
 	}
@@ -151,36 +60,36 @@ func (m tuiModel) animateToasts() bool {
 }
 
 func (m *tuiModel) updateToastAnimations(msg tea.Msg) tea.Cmd {
-	var cmds [1 + maxStatusToasts]tea.Cmd
+	var cmds [1 + toast.MaxShown]tea.Cmd
 	cmds[0] = m.updateToastBorder(msg)
 	animate := m.animateToasts()
-	for i := range m.toasts.count {
-		entrance := &m.toasts.entries[i].entrance
+	for i := range m.toasts.Count {
+		entrance := &m.toasts.Entries[i].Entrance
 		if animate && entrance.Target() == 0 {
-			*entrance = anim.NewValue(0, anim.Duration(toastSlideDuration), anim.FPS(tuiRenderFPS))
+			*entrance = anim.NewValue(0, anim.Duration(toast.SlideDuration), anim.FPS(tuiRenderFPS))
 			cmds[i+1] = entrance.To(1)
 		} else {
 			cmds[i+1] = entrance.Update(msg)
 		}
 	}
-	return tea.Batch(cmds[:m.toasts.count+1]...)
+	return tea.Batch(cmds[:m.toasts.Count+1]...)
 }
 
 func (m tuiModel) toastResultText(action, ref, url string, isErr bool) string {
 	if isErr {
 		return fmt.Sprintf("%s %s", action, ref)
 	}
-	return m.styles.statusAction.Render(action) + " " + toastSubject(ref, url)
+	return m.styles.statusAction.Render(action) + " " + toast.Subject(ref, url)
 }
 
-func (m *tuiModel) finishToast(id toastID, text string, isErr bool) tea.Cmd {
-	id = m.toasts.finish(id, text, isErr)
+func (m *tuiModel) finishToast(id toast.ID, text string, isErr bool) tea.Cmd {
+	id = m.toasts.Finish(id, text, isErr)
 	m.stopToastBorderIfIdle()
-	return scheduleTick(tuiStatusFlash, toastExpiredMsg(id))
+	return scheduleTick(tuiStatusFlash, toast.ExpiredMsg(id))
 }
 
 func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
-	if m.toasts.count == 0 || height <= 0 || m.width <= 0 {
+	if m.toasts.Count == 0 || height <= 0 || m.width <= 0 {
 		return body
 	}
 
@@ -211,35 +120,35 @@ func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 		layer bloom.LayerNode
 		size  bloom.Size
 	}
-	var panels [maxStatusToasts]toastPanel
+	var panels [toast.MaxShown]toastPanel
 	count, stackHeight := 0, 0
-	for _, toast := range m.toasts.entries[:m.toasts.count] {
+	for _, entry := range m.toasts.Entries[:m.toasts.Count] {
 		remaining := available - stackHeight
 		if remaining <= box.GetVerticalFrameSize() {
 			break
 		}
 		style, frame := m.styles.statusOK, box
-		if toast.isErr {
+		if entry.IsErr {
 			style = m.styles.statusErr
 			frame = frame.BorderForeground(style.GetForeground())
 		}
-		label := bloom.Text(flashLineBreaks.Replace(toast.text)).Style(style)
+		label := bloom.Text(toast.LineBreaks.Replace(entry.Text)).Style(style)
 		size := bloom.Measure(width, 0, bloom.Box(frame, label))
 		if size.H > remaining {
 			label = label.Truncate()
 			size.H = frame.GetVerticalFrameSize() + 1
 		}
-		panel := m.statusToastPanel(frame, label, toast.pending)
-		layer := screen.panelLayer(panel).ID(toast.layerID())
-		if animate && toast.entrance.Float() < 1 {
-			layer = layer.Transition(toast.entrance.Float(), fx.Slide{From: fx.Right})
+		panel := m.statusToastPanel(frame, label, entry.Pending)
+		layer := screen.panelLayer(panel).ID(entry.LayerID())
+		if animate && entry.Entrance.Float() < 1 {
+			layer = layer.Transition(entry.Entrance.Float(), fx.Slide{From: fx.Right})
 		}
 		panels[count] = toastPanel{layer: layer, size: size}
 		count++
 		stackHeight += size.H
 	}
 
-	var layers [maxStatusToasts]bloom.LayerNode
+	var layers [toast.MaxShown]bloom.LayerNode
 	const centerDivisor = 2
 	bottom := height
 	if !anchored {
@@ -267,15 +176,7 @@ func (m tuiModel) statusToastPanel(box lg.Style, content bloom.Child, pending bo
 	return panel
 }
 
-func toastSubject(subject, url string) string {
-	text := render.StyleRef.Render(subject)
-	if url != "" {
-		text = ansi.Force().Hyperlink(url, text)
-	}
-	return text
-}
-
-func flashPending(m *tuiModel, verb string, pr *github.PullRequest) toastID {
+func flashPending(m *tuiModel, verb string, pr *github.PullRequest) toast.ID {
 	return m.setPendingToast(verb, pr.Ref(), "")
 }
 

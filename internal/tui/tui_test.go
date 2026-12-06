@@ -36,6 +36,8 @@ import (
 	"github.com/gechr/prl/internal/github/githubtest"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/bar"
+	"github.com/gechr/prl/internal/tui/pointer"
 	"github.com/gechr/x/ansi"
 	xos "github.com/gechr/x/os"
 	"github.com/gechr/x/shell"
@@ -1873,7 +1875,7 @@ func TestRefreshResultCompletesSilently(t *testing.T) {
 	bm, ok := model.(tuiModel)
 	require.True(t, ok)
 	require.False(t, bm.refreshing)
-	require.Zero(t, bm.toasts.count)
+	require.Zero(t, bm.toasts.Count)
 }
 
 func TestHeadValidationMsgStartsRefreshWhenChanged(t *testing.T) {
@@ -2260,7 +2262,7 @@ func TestDetailCodeBlockFitsBesideScrollbar(t *testing.T) {
 	for _, width := range []int{90, 52} {
 		header := "╭─ go " + strings.Repeat(
 			"─",
-			width-tuiScrollbarWidth-2-ansi.StringWidth("╭─ go ╮"),
+			width-bar.Width-2-ansi.StringWidth("╭─ go ╮"),
 		) + "╮"
 		h.Resize(width, 40).Wait(header).Assert("A arrival.txt  +2,456 -0").
 			Assert("D past.txt  -64").Assert("R name.txt").AssertNot("+0")
@@ -2269,14 +2271,14 @@ func TestDetailCodeBlockFitsBesideScrollbar(t *testing.T) {
 			require.Equal(
 				t,
 				edge,
-				h.Session().Screen().Cells[top.Y+dy][width-tuiScrollbarWidth-1].Content,
+				h.Session().Screen().Cells[top.Y+dy][width-bar.Width-1].Content,
 			)
 		}
 	}
 }
 
 func hitID(root *bloom.Root, x, y int) bloom.ID {
-	return frameHit(root.Frame(), x, y)
+	return pointer.Hit(root.Frame(), x, y)
 }
 
 func waitListSelection(t *testing.T, h *steep.Harness, label string, selected bool) {

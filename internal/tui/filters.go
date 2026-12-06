@@ -18,6 +18,8 @@ import (
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/search"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/bar"
+	"github.com/gechr/prl/internal/tui/pointer"
 	xslices "github.com/gechr/x/slices"
 )
 
@@ -413,7 +415,7 @@ func (m tuiModel) clickFilterOptions(msg tea.MouseClickMsg) (tea.Model, tea.Cmd)
 	if _, painted := frame.Rect(optionsModalID); !painted {
 		return m, nil
 	}
-	id := frameHit(frame, msg.X, msg.Y)
+	id := pointer.Hit(frame, msg.X, msg.Y)
 	if id == "" {
 		return m.applyFilterOptions()
 	}
@@ -746,11 +748,11 @@ func (m tuiModel) filterRows(width int) bloom.Child {
 func (m tuiModel) filterLayer() bloom.LayerNode {
 	p := m.optionsPicker
 	box := p.Styles.Box
-	if m.width <= box.GetHorizontalFrameSize()+tuiScrollbarWidth ||
+	if m.width <= box.GetHorizontalFrameSize()+bar.Width ||
 		m.height < box.GetVerticalFrameSize()+len(p.Rows) {
 		box = box.Padding(0)
 	}
-	if m.width <= box.GetHorizontalFrameSize()+tuiScrollbarWidth ||
+	if m.width <= box.GetHorizontalFrameSize()+bar.Width ||
 		m.height <= box.GetVerticalFrameSize()+1 {
 		box = lg.NewStyle()
 	}
@@ -781,10 +783,10 @@ func (m tuiModel) filterLayer() bloom.LayerNode {
 	visible := height - footH - gap
 	total := bloom.Measure(width, 0, body).H
 	bodyWidth := width
-	bar := total > visible && width > tuiScrollbarWidth
-	if bar {
-		width = min(availableWidth, max(naturalWidth+tuiScrollbarWidth, footerWidth))
-		bodyWidth = width - tuiScrollbarWidth
+	sb := total > visible && width > bar.Width
+	if sb {
+		width = min(availableWidth, max(naturalWidth+bar.Width, footerWidth))
+		bodyWidth = width - bar.Width
 		body = m.filterRows(bodyWidth)
 		total = bloom.Measure(bodyWidth, 0, body).H
 	}
@@ -802,12 +804,12 @@ func (m tuiModel) filterLayer() bloom.LayerNode {
 	p.scrollTo(p.offset)
 	p.measuredAt, p.follow = size, false
 	var viewport bloom.Child = bloom.Scroll(body, p.offset)
-	if bar {
+	if sb {
 		track := bloom.Scrollbar(total, visible, p.offset).
 			OnScroll(p.scrollTo)
 		viewport = bloom.Row(
 			bloom.Fill(viewport),
-			bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(track)),
+			bloom.Fixed(bar.Width, bar.Vertical(track)),
 		)
 	}
 	panel := bloom.Column(

@@ -10,6 +10,7 @@ import (
 	"github.com/gechr/primer/key"
 	"github.com/gechr/prl/internal/render"
 	"github.com/gechr/prl/internal/review"
+	"github.com/gechr/prl/internal/tui/bar"
 )
 
 type helpSheet struct {
@@ -51,7 +52,7 @@ func (m tuiModel) updateHelp(k tea.KeyPressMsg) tuiModel {
 		}
 	}
 	m.help = nil
-	if m.screen != nil && m.screen.pointer.last.Button == tea.MouseLeft {
+	if m.screen != nil && m.screen.pointer.Last.Button == tea.MouseLeft {
 		m.screen.resetRoot(m.reviewWidthMethod())
 	}
 	return m
@@ -77,7 +78,7 @@ func (m tuiModel) helpBody(width, height int) bloom.Child {
 	columns := bloom.Row(bloom.Column(rows[:half]...), bloom.Column(rows[half:]...)).Gap(gutter)
 	fitWidth := width
 	if half > height {
-		fitWidth -= tuiScrollbarWidth
+		fitWidth -= bar.Width
 	}
 	if bloom.Measure(0, 0, columns).W <= fitWidth {
 		return columns
@@ -96,11 +97,11 @@ func (m tuiModel) currentHelp() *helpSheet {
 	h.measuredAt = screen
 	h.box = m.styles.overlayBox.Padding(1, tuiConfirmPadX-1)
 	if m.height < h.box.GetVerticalFrameSize()+2 ||
-		m.width <= h.box.GetHorizontalFrameSize()+tuiScrollbarWidth {
+		m.width <= h.box.GetHorizontalFrameSize()+bar.Width {
 		h.box = h.box.Padding(0)
 	}
 	if m.height < h.box.GetVerticalFrameSize()+2 ||
-		m.width <= h.box.GetHorizontalFrameSize()+tuiScrollbarWidth {
+		m.width <= h.box.GetHorizontalFrameSize()+bar.Width {
 		h.box = lg.NewStyle()
 	}
 	width := max(1, m.width-h.box.GetHorizontalFrameSize())
@@ -113,7 +114,7 @@ func (m tuiModel) currentHelp() *helpSheet {
 	size := bloom.Measure(width, 0, h.body)
 	hint := "Press any key to dismiss"
 	method := m.reviewWidthMethod()
-	h.showBar = size.H > bodyHeight && width > tuiScrollbarWidth
+	h.showBar = size.H > bodyHeight && width > bar.Width
 	if size.H > bodyHeight {
 		hint = "↑/↓ scroll · Esc close"
 		if method.StringWidth(hint) > width {
@@ -121,8 +122,8 @@ func (m tuiModel) currentHelp() *helpSheet {
 		}
 	}
 	if h.showBar {
-		size = bloom.Measure(width-tuiScrollbarWidth, 0, h.body)
-		size.W += tuiScrollbarWidth
+		size = bloom.Measure(width-bar.Width, 0, h.body)
+		size.W += bar.Width
 	}
 	h.total, h.visible = size.H, min(size.H, bodyHeight)
 	h.scrollTo(h.offset)
@@ -143,11 +144,11 @@ func (m tuiModel) helpLayer() bloom.LayerNode {
 	h := m.currentHelp()
 	var viewport bloom.Child = bloom.Scroll(h.body, h.offset)
 	if h.showBar {
-		bar := bloom.Scrollbar(h.total, h.visible, h.offset).
+		sb := bloom.Scrollbar(h.total, h.visible, h.offset).
 			OnScroll(h.scrollTo)
 		viewport = bloom.Row(
 			bloom.Fill(viewport),
-			bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(bar)),
+			bloom.Fixed(bar.Width, bar.Vertical(sb)),
 		)
 	}
 	panel := bloom.Column(bloom.Fixed(h.visible, viewport), bloom.Fixed(h.footerHeight, h.footer))

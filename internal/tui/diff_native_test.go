@@ -19,6 +19,7 @@ import (
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/prtest"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/bar"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -327,11 +328,11 @@ func TestNativeDiffFileHeaderBackground(t *testing.T) {
 			file := h.Locate(reel.Contains("two.txt"))
 			screen := h.Session().Screen()
 			panel := diffOptions(cfg).Panel.GetBackground()
-			length := width - diffScrollbarGap - tuiScrollbarWidth
+			length := width - diffScrollbarGap - bar.Width
 			rule := strings.Split(h.View(), constant.Newline)[file.Y-1]
 			require.Equal(t, strings.Repeat("─", length), strings.TrimSpace(rule))
 			require.NotZero(t, cellStyle(h, file.Offset(0, -1)).Attrs&vt.AttrFaint)
-			for x := range width - diffScrollbarGap - tuiScrollbarWidth {
+			for x := range width - diffScrollbarGap - bar.Width {
 				requireScreenColor(t, screen.Cells[file.Y][x].Style.Bg, panel)
 			}
 		})
@@ -487,7 +488,7 @@ func TestNativeDiffEmptyPaneBackground(t *testing.T) {
 				strings.Fields(rows[h.Locate(reel.Contains("past.txt")).Y]),
 			)
 			background := diffOptions(cfg).Header.GetBackground()
-			contentWidth := width - diffScrollbarGap - tuiScrollbarWidth
+			contentWidth := width - diffScrollbarGap - bar.Width
 			split := contentWidth / 2
 			for _, side := range []struct {
 				line       string

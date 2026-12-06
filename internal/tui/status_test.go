@@ -10,12 +10,13 @@ import (
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/github/action"
 	"github.com/gechr/prl/internal/github/prtest"
+	"github.com/gechr/prl/internal/tui/toast"
 	"github.com/stretchr/testify/require"
 )
 
 func TestTUIProgramStatus(t *testing.T) {
-	var failed toastStack
-	failed.push("Action failed", true, false)
+	var failed toast.Stack
+	failed.Push("Action failed", true, false)
 	for _, tt := range []struct {
 		name  string
 		model tuiModel

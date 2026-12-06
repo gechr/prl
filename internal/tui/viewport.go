@@ -14,6 +14,9 @@ import (
 	"github.com/gechr/prl/internal/diff"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/render"
+	"github.com/gechr/prl/internal/tui/bar"
+	"github.com/gechr/prl/internal/tui/pointer"
+	"github.com/gechr/prl/internal/tui/slide"
 )
 
 const reviewBodyID bloom.ID = "review-body"
@@ -23,36 +26,36 @@ const diffScrollbarGap = 1
 // Each document owns its root so a selection or queued drag tick cannot follow
 // navigation to a different PR. The position is shared by mouse and keyboard.
 type reviewViewport struct {
-	patch          *diff.Document
-	projection     *diff.View
-	root           *bloom.Root
-	measure        *bloom.Root
+	animations     bool
+	barGap         int
 	buffer         *bloom.Buffer
-	measured       bloom.ViewportView
-	pos            bloom.ViewportPos
-	threads        *threadSnapshot
-	composer       *inlineComposer
-	editorHeight   int
 	commentable    bool
+	composer       *inlineComposer
 	draftGen       int
+	editorHeight   int
+	height         int
+	key            github.PRKey
+	measure        *bloom.Root
+	measured       bloom.ViewportView
+	method         ansi.Method
+	patch          *diff.Document
+	pointer        pointer.Scroll
+	pos            bloom.ViewportPos
+	projection     *diff.View
+	rawWidest      int
+	root           *bloom.Root
+	scrollGeometry bloom.ViewportView
+	scrollMotion   anim.Value
+	text           string
 	threadFocus    string
 	threadRow      int
-	key            github.PRKey
-	text           string
-	wrap           bloom.WrapMode
-	method         ansi.Method
+	threads        *threadSnapshot
 	width          int
-	barGap         int
-	rawWidest      int
-	height         int
-	animations     bool
-	scrollMotion   anim.Value
-	scrollGeometry bloom.ViewportView
-	pointer        scrollPointer
+	wrap           bloom.WrapMode
 }
 
 func (v *reviewViewport) resetInput() {
-	v.pointer = scrollPointer{}
+	v.pointer = pointer.Scroll{}
 	v.root = bloom.New(
 		bloom.WithWidthMethod(v.method),
 		bloom.WithTooltips(bloom.Tooltips{}),
@@ -81,11 +84,11 @@ func (v *reviewViewport) sizeBody(height int) (bloom.ID, bool) {
 }
 
 func (v *reviewViewport) withScrollbar(body bloom.Child) bloom.Child {
-	bar := bloom.ScrollbarOf(reviewBodyID)
+	sb := bloom.ScrollbarOf(reviewBodyID)
 	return bloom.Row(
 		bloom.Fill(body),
 		bloom.Fixed(v.barGap, bloom.Space()),
-		bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(bar)),
+		bloom.Fixed(bar.Width, bar.Vertical(sb)),
 	)
 }
 
@@ -268,7 +271,7 @@ func (m tuiModel) reviewViewport(
 	wrap bloom.WrapMode,
 	height, requestedGap int,
 ) *reviewViewport {
-	width, method := max(0, m.width-tuiScrollbarWidth), m.reviewWidthMethod()
+	width, method := max(0, m.width-bar.Width), m.reviewWidthMethod()
 	barGap := min(requestedGap, max(0, width-1))
 	width -= barGap
 	commentable := patch != nil && m.canCommentOnDiff(key)
@@ -350,7 +353,7 @@ func (m tuiModel) reviewViewport(
 			return func() tea.Msg { return deleteCommentRequest{key: key, thread: thread, id: id} }
 		}
 		v.projection.OnFileClick = v.jumpToRow
-		v.scrollMotion = navigationMotion()
+		v.scrollMotion = slide.Motion()
 	}
 	if old != nil && old.key == key {
 		v.pos = old.pos
@@ -387,11 +390,4 @@ func (m tuiModel) activeReviewViewport() *reviewViewport {
 		return nil
 	}
 	return nil
-}
-
-func reviewBarStyle(track, thumb string) bloom.ScrollbarStyle {
-	return bloom.ScrollbarStyle{
-		Thumb: thumb, ThumbStyle: lg.NewStyle().Foreground(render.ColorAccent),
-		Track: track, TrackStyle: lg.NewStyle().Foreground(render.ColorAccent).Faint(true),
-	}
 }
