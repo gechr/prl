@@ -306,10 +306,6 @@ func TestRerenderShowsEstimatedHeaderWithoutRows(t *testing.T) {
 	require.GreaterOrEqual(t, colWidths[titleIdx], columnWidthEstimate[constant.ColTitle])
 }
 
-func hitID(root *bloom.Root, x, y int) bloom.ID {
-	return frameHit(root.Frame(), x, y)
-}
-
 func TestHeaderSortUsesDisplayedColumns(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	m := numberedListTestModel(48)
@@ -609,17 +605,6 @@ func TestListRangeSelection(t *testing.T) {
 			waitListSelection(t, h, tc.unselected, false)
 		})
 	}
-}
-
-func waitListSelection(t *testing.T, h *steep.Harness, label string, selected bool) {
-	t.Helper()
-	row := h.Locate(reel.Matches(regexp.MustCompile("(?m)^.." + regexp.QuoteMeta(label) + " ")))
-	waitCellStyle(
-		t,
-		h,
-		row.Offset(2, 0),
-		func(style reel.CellStyle) bool { return (style.Attrs&vt.AttrBold != 0) == selected },
-	)
 }
 
 func TestListRangeSelectionSurvivesRepeatedAndReversedMovement(t *testing.T) {
@@ -1302,23 +1287,6 @@ func TestDetailScrollbar(t *testing.T) {
 	testViewportScrollbar(t, m, "Overview", last)
 }
 
-func testViewportScrollbar(t *testing.T, m tuiModel, first, last string) {
-	t.Helper()
-	h := newTUIHarness(t, m)
-	h.Wait(first).AssertNot(last)
-	require.Equal(t, cansi.ModeSet, h.ModeSetting(cansi.ModeMouseAnyEvent))
-
-	top := h.Locate(reel.Contains("╻"))
-	bottom := h.Locate(reel.Contains("╵"))
-	bottom.LeftClick().Wait(last).AssertNot(first)
-	bottom.LeftDrag(top).Wait(first).AssertNot(last)
-
-	// After release, a drag in the text must leave the viewport at the top.
-	// Down then advances exactly one row, as shown by the footer's range.
-	top.Offset(-1, 0).LeftDrag(bottom.Offset(-1, 0))
-	h.KeyDown().Wait(" 2-").AssertNot(first)
-}
-
 func TestScrollbarTrackClickJumpsConfirmViewport(t *testing.T) {
 	m := listTUIModel(prtest.PR(1))
 	m.confirmAction = tuiActionInfo
@@ -1363,16 +1331,6 @@ func TestFillViewToTerminalExpandsTabs(t *testing.T) {
 	require.Len(t, lines, 2)
 	require.Equal(t, "left    right", lines[0])
 	require.Equal(t, 12, lg.Width(lines[1]))
-}
-
-func assertRenderedFullScreen(t *testing.T, content string, width, height int) {
-	t.Helper()
-
-	lines := strings.Split(ansi.Strip(content), constant.Newline)
-	require.Len(t, lines, height)
-	for _, line := range lines {
-		require.LessOrEqual(t, lg.Width(line), width)
-	}
 }
 
 func TestClosingLastVisibleRowKeepsCursorOnScreen(t *testing.T) {
@@ -2055,20 +2013,6 @@ func TestApplyTUIFilterDefaultsIgnoresLegacyDraftTrue(t *testing.T) {
 	require.Nil(t, cli.Draft)
 }
 
-func testFilterRow(number int, mutate func(*PRRowModel)) TableRow {
-	item := PRRowModel{
-		PR: github.PullRequest{
-			Number:     number,
-			State:      constant.ValueOpen,
-			Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
-		},
-	}
-	if mutate != nil {
-		mutate(&item)
-	}
-	return TableRow{Item: item}
-}
-
 func TestApplyFilterOptionsHidesNonMatchingRowsImmediately(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
@@ -2228,17 +2172,6 @@ func TestApplyFilterOptionsResetClearsOverridesAndRestoresDefaults(t *testing.T)
 	require.Nil(t, loaded.TUI.Filters.Archived)
 }
 
-func testReviewPullRequest() github.PullRequest {
-	return github.PullRequest{
-		Number: 42,
-		Repository: github.Repository{
-			Name:          "repo",
-			NameWithOwner: "owner/repo",
-		},
-		URL: "https://github.com/owner/repo/pull/42",
-	}
-}
-
 func TestActiveFilterTagsRendersCIExpression(t *testing.T) {
 	cli := testCLI()
 	cli.CI = "pending,-failure"
@@ -2318,5 +2251,72 @@ func TestDetailCodeBlockFitsBesideScrollbar(t *testing.T) {
 				h.Session().Screen().Cells[top.Y+dy][width-tuiScrollbarWidth-1].Content,
 			)
 		}
+	}
+}
+
+func hitID(root *bloom.Root, x, y int) bloom.ID {
+	return frameHit(root.Frame(), x, y)
+}
+
+func waitListSelection(t *testing.T, h *steep.Harness, label string, selected bool) {
+	t.Helper()
+	row := h.Locate(reel.Matches(regexp.MustCompile("(?m)^.." + regexp.QuoteMeta(label) + " ")))
+	waitCellStyle(
+		t,
+		h,
+		row.Offset(2, 0),
+		func(style reel.CellStyle) bool { return (style.Attrs&vt.AttrBold != 0) == selected },
+	)
+}
+
+func testViewportScrollbar(t *testing.T, m tuiModel, first, last string) {
+	t.Helper()
+	h := newTUIHarness(t, m)
+	h.Wait(first).AssertNot(last)
+	require.Equal(t, cansi.ModeSet, h.ModeSetting(cansi.ModeMouseAnyEvent))
+
+	top := h.Locate(reel.Contains("╻"))
+	bottom := h.Locate(reel.Contains("╵"))
+	bottom.LeftClick().Wait(last).AssertNot(first)
+	bottom.LeftDrag(top).Wait(first).AssertNot(last)
+
+	// After release, a drag in the text must leave the viewport at the top.
+	// Down then advances exactly one row, as shown by the footer's range.
+	top.Offset(-1, 0).LeftDrag(bottom.Offset(-1, 0))
+	h.KeyDown().Wait(" 2-").AssertNot(first)
+}
+
+func assertRenderedFullScreen(t *testing.T, content string, width, height int) {
+	t.Helper()
+
+	lines := strings.Split(ansi.Strip(content), constant.Newline)
+	require.Len(t, lines, height)
+	for _, line := range lines {
+		require.LessOrEqual(t, lg.Width(line), width)
+	}
+}
+
+func testFilterRow(number int, mutate func(*PRRowModel)) TableRow {
+	item := PRRowModel{
+		PR: github.PullRequest{
+			Number:     number,
+			State:      constant.ValueOpen,
+			Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+		},
+	}
+	if mutate != nil {
+		mutate(&item)
+	}
+	return TableRow{Item: item}
+}
+
+func testReviewPullRequest() github.PullRequest {
+	return github.PullRequest{
+		Number: 42,
+		Repository: github.Repository{
+			Name:          "repo",
+			NameWithOwner: "owner/repo",
+		},
+		URL: "https://github.com/owner/repo/pull/42",
 	}
 }

@@ -16,12 +16,6 @@ import (
 
 const tab = "\t"
 
-// completionValue returns the value part of a "value\tdescription" completion line.
-func completionValue(line string) string {
-	val, _, _ := strings.Cut(line, tab)
-	return val
-}
-
 // handleComplete handles --complete=<kind> --shell=<shell> and prints completions to stdout.
 func (p *prl) handleComplete(shell, kind string, cfg *config.Config) error {
 	if shell != "fish" {
@@ -51,6 +45,30 @@ func (p *prl) handleComplete(shell, kind string, cfg *config.Config) error {
 		fmt.Println(r)
 	}
 	return nil
+}
+
+// completeColumns returns column name completions.
+func (p *prl) completeColumns() []string {
+	defs := p.allColumnDefs(tableLayout{})
+
+	var results []string
+	for key, col := range defs {
+		name := col.Name
+		if name == "" {
+			name = key
+		}
+		results = append(results, name)
+	}
+
+	results = xslices.Unique(results)
+	xslices.SortNatural(results)
+	return results
+}
+
+// completionValue returns the value part of a "value\tdescription" completion line.
+func completionValue(line string) string {
+	val, _, _ := strings.Cut(line, tab)
+	return val
 }
 
 // completeAuthors returns author completions as "username\tDisplay Name" lines.
@@ -145,23 +163,5 @@ func tryPluginComplete(cfg *config.Config, kind string) []string {
 		return nil
 	}
 
-	return results
-}
-
-// completeColumns returns column name completions.
-func (p *prl) completeColumns() []string {
-	defs := p.allColumnDefs(tableLayout{})
-
-	var results []string
-	for key, col := range defs {
-		name := col.Name
-		if name == "" {
-			name = key
-		}
-		results = append(results, name)
-	}
-
-	results = xslices.Unique(results)
-	xslices.SortNatural(results)
 	return results
 }

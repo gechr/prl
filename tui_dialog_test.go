@@ -28,35 +28,6 @@ import (
 
 type confirmDoneMsg struct{}
 
-func plainConfirmModel() tuiModel {
-	m := approvalTestModel("", testReviewPullRequest())
-	m.confirmAction = tuiActionApprove
-	m.confirmPrompt = "Approve owner/repo#42?"
-	m.confirmSubject = "owner/repo#42"
-	m.confirmCmd = func() tea.Msg { return confirmDoneMsg{} }
-	m.height = 24
-	return m
-}
-
-// openPlainConfirm opens the pending confirmation as Update would.
-func openPlainConfirm(t *testing.T, m tuiModel) tuiModel {
-	t.Helper()
-	m.syncConfirmDialog()
-	require.NotNil(t, m.screen.dialog)
-	return m
-}
-
-func holdPlainConfirm(m *tuiModel) func() {
-	pending, release := holdTUIRequest()
-	cmd := m.confirmCmd
-	m.confirmCmd = func() tea.Msg {
-		msg := cmd()
-		<-pending
-		return msg
-	}
-	return release
-}
-
 func TestPlainConfirmDialogYAccepts(t *testing.T) {
 	m := plainConfirmModel()
 	started := make(chan int, 1)
@@ -830,4 +801,33 @@ func TestBatchClosePromptListsKeptBranches(t *testing.T) {
 	require.Equal(t,
 		"Branches kept:\n\nowner/repo#1: PR closed, branch kept (owner/repo#5 still uses it)",
 		ansi.Strip(renderBatchFailurePrompt(msg)))
+}
+
+func plainConfirmModel() tuiModel {
+	m := approvalTestModel("", testReviewPullRequest())
+	m.confirmAction = tuiActionApprove
+	m.confirmPrompt = "Approve owner/repo#42?"
+	m.confirmSubject = "owner/repo#42"
+	m.confirmCmd = func() tea.Msg { return confirmDoneMsg{} }
+	m.height = 24
+	return m
+}
+
+// openPlainConfirm opens the pending confirmation as Update would.
+func openPlainConfirm(t *testing.T, m tuiModel) tuiModel {
+	t.Helper()
+	m.syncConfirmDialog()
+	require.NotNil(t, m.screen.dialog)
+	return m
+}
+
+func holdPlainConfirm(m *tuiModel) func() {
+	pending, release := holdTUIRequest()
+	cmd := m.confirmCmd
+	m.confirmCmd = func() tea.Msg {
+		msg := cmd()
+		<-pending
+		return msg
+	}
+	return release
 }

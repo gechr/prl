@@ -168,22 +168,6 @@ func TestApplyReviewDecisions(t *testing.T) {
 	require.True(t, prs[1].ReviewDecisionLoaded)
 }
 
-func viewerReviewNode(id, login, state string) listViewerReviewNode {
-	node := listViewerReviewNode{ID: id}
-	node.LatestOpinionatedReviews.Nodes = append(node.LatestOpinionatedReviews.Nodes, struct {
-		Author *struct {
-			Login string `json:"login"`
-		} `json:"author"`
-		State string `json:"state"`
-	}{
-		Author: &struct {
-			Login string `json:"login"`
-		}{Login: login},
-		State: state,
-	})
-	return node
-}
-
 func TestApplyListViewerReviewNodes(t *testing.T) {
 	prs := []github.PullRequest{
 		{NodeID: "pr-1"},
@@ -1399,6 +1383,22 @@ func TestCheckSuitesCIStatePassesWhenAllVisibleSuitesPass(t *testing.T) {
 	got, ok := checkSuitesCIState(suites, nil)
 	require.True(t, ok)
 	require.Equal(t, valueCISuccess, got)
+}
+
+func viewerReviewNode(id, login, state string) listViewerReviewNode {
+	node := listViewerReviewNode{ID: id}
+	node.LatestOpinionatedReviews.Nodes = append(node.LatestOpinionatedReviews.Nodes, struct {
+		Author *struct {
+			Login string `json:"login"`
+		} `json:"author"`
+		State string `json:"state"`
+	}{
+		Author: &struct {
+			Login string `json:"login"`
+		}{Login: login},
+		State: state,
+	})
+	return node
 }
 
 func testCheckSuite(conclusion *string, runs int) *listCheckSuite {

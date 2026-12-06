@@ -21,26 +21,6 @@ type reviewedRevision struct {
 	verifyDiff  bool
 }
 
-func (m tuiModel) reviewedRevision() *reviewedRevision {
-	if m.view == tuiViewDiff {
-		cached := m.diffCache[m.diffKey]
-		if cached.headSHA == "" {
-			return &reviewedRevision{
-				head:        cached.requestedHeadSHA,
-				base:        diffBase{Ref: cached.baseRef},
-				patchDigest: cached.patchDigest,
-				verifyDiff:  true,
-			}
-		}
-		return &reviewedRevision{
-			head:        cached.headSHA,
-			base:        cached.base,
-			patchDigest: cached.patchDigest,
-		}
-	}
-	return &reviewedRevision{head: m.detail.headSHA, base: diffBase{Ref: m.detail.baseRef}}
-}
-
 func (r *reviewedRevision) resolve(
 	a *ActionRunner,
 	pr github.PullRequest,
@@ -73,20 +53,6 @@ func (r *reviewedRevision) approve(a *ActionRunner, pr github.PullRequest) appro
 		return approvalResult{key: github.MakePRKey(pr), err: err}
 	}
 	return submitApproval(a, pr, comparison)
-}
-
-func submitApproval(
-	a *ActionRunner,
-	pr github.PullRequest,
-	comparison *diffComparison,
-) approvalResult {
-	outcome, err := a.approvePRAt(pr, comparison)
-	return approvalResult{
-		key:     github.MakePRKey(pr),
-		head:    comparison.Head.SHA,
-		outcome: outcome,
-		err:     err,
-	}
 }
 
 func (r *reviewedRevision) merge(a *ActionRunner, pr github.PullRequest) (string, error) {
@@ -124,107 +90,24 @@ type prStatusMsg struct {
 	err       error
 }
 
-// approveCmd approves a single PR in the background.
-func approveCmd(actions *ActionRunner, t targetPR, revision *reviewedRevision) tea.Cmd {
-	return func() tea.Msg {
-		approval := revision.approve(actions, t.pr)
-		return actionMsg{
-			index:     t.index,
-			key:       github.MakePRKey(t.pr),
-			ref:       t.pr.Ref(),
-			url:       t.pr.URL,
-			action:    tuiActionApproved,
-			outcome:   approval.outcome,
-			approvals: []approvalResult{approval},
-			navigated: true,
-			err:       approval.err,
-		}
-	}
-}
-
-// approveTargetsCmd approves one PR or a batch in the background.
-func approveTargetsCmd(
-	actions *ActionRunner,
-	targets []targetPR,
-	revision *reviewedRevision,
-) tea.Cmd {
-	if len(targets) == 1 {
-		return approveCmd(actions, targets[0], revision)
-	}
-	batch := make([]targetPR, len(targets))
-	copy(batch, targets)
-	return func() tea.Msg {
-		var mu sync.Mutex
-		approvals := make([]approvalResult, 0, len(batch))
-		msg := runBatchAction(actions, batch, tuiActionApproved,
-			func(a *ActionRunner, pr github.PullRequest) error {
-				approval := revision.approve(a, pr)
-				mu.Lock()
-				approvals = append(approvals, approval)
-				mu.Unlock()
-				return approval.err
-			})
-		msg.approvals = approvals
-		return msg
-	}
-}
-
-// approveAndMerge keeps the approval outcome separate from the merge outcome.
-func approveAndMerge(
-	actions *ActionRunner,
-	pr github.PullRequest,
-	revision *reviewedRevision,
-) (string, approvalResult, error) {
-	comparison, err := revision.resolve(actions, pr)
-	if err != nil {
-		return "", approvalResult{key: github.MakePRKey(pr), err: err}, err
-	}
-	approval := submitApproval(actions, pr, comparison)
-	if approval.err != nil {
-		return "", approval, approval.err
-	}
-	owner, repo := github.OwnerRepo(pr)
-	result, err := actions.mergeOrAutomergeAt(owner, repo, pr, comparison)
-	return result, approval, err
-}
-
-func approveMergeTargetsCmd(
-	actions *ActionRunner,
-	targets []targetPR,
-	revision *reviewedRevision,
-) tea.Cmd {
-	if len(targets) == 1 {
-		t := targets[0]
-		return func() tea.Msg {
-			result, approval, err := approveAndMerge(actions, t.pr, revision)
-			action := parseMergeResult(result)
-			if approval.err != nil {
-				action = tuiActionApproved
-			}
-			return actionMsg{
-				index:     t.index,
-				key:       github.MakePRKey(t.pr),
-				ref:       t.pr.Ref(),
-				url:       t.pr.URL,
-				action:    action,
-				outcome:   approval.outcome,
-				approvals: []approvalResult{approval},
-				err:       err,
+func (m tuiModel) reviewedRevision() *reviewedRevision {
+	if m.view == tuiViewDiff {
+		cached := m.diffCache[m.diffKey]
+		if cached.headSHA == "" {
+			return &reviewedRevision{
+				head:        cached.requestedHeadSHA,
+				base:        diffBase{Ref: cached.baseRef},
+				patchDigest: cached.patchDigest,
+				verifyDiff:  true,
 			}
 		}
+		return &reviewedRevision{
+			head:        cached.headSHA,
+			base:        cached.base,
+			patchDigest: cached.patchDigest,
+		}
 	}
-	batch := append([]targetPR(nil), targets...)
-	return func() tea.Msg {
-		return runMergeBatch(actions, batch, true)
-	}
-}
-
-func targetKeys(targets []targetPR) []github.PRKey {
-	keys := make([]github.PRKey, len(targets))
-	for i, t := range targets {
-		keys[i] = github.MakePRKey(t.pr)
-	}
-	return keys
+	return &reviewedRevision{head: m.detail.headSHA, base: diffBase{Ref: m.detail.baseRef}}
 }
 
 func (m *tuiModel) itemForKey(key github.PRKey) *PRRowModel {
@@ -482,15 +365,6 @@ func (m tuiModel) approvalBlockReason(key github.PRKey, pr github.PullRequest) s
 	return ""
 }
 
-// flashApprovalBlocked reports targets that were skipped because they are
-// already approved or awaiting approval.
-func flashApprovalBlocked(m *tuiModel, reason string, skipped []targetPR) tea.Cmd {
-	if len(skipped) == 1 {
-		return flashResult(m, reason, skipped[0].pr.Ref(), skipped[0].pr.URL, false)
-	}
-	return flashResult(m, reason, fmt.Sprintf("%d PRs", len(skipped)), "", false)
-}
-
 // approvalSkipReason picks the flash text for a set of skipped targets.
 func (m tuiModel) approvalSkipReason(skipped []targetPR) string {
 	for _, t := range skipped {
@@ -507,4 +381,130 @@ func (m tuiModel) isApprovable(pr github.PullRequest) bool {
 	state := strings.ToLower(pr.State)
 	return !m.isCurrentUserPR(pr) && !pr.IsDraft && state != constant.ValueMerged &&
 		state != constant.ValueClosed
+}
+
+func submitApproval(
+	a *ActionRunner,
+	pr github.PullRequest,
+	comparison *diffComparison,
+) approvalResult {
+	outcome, err := a.approvePRAt(pr, comparison)
+	return approvalResult{
+		key:     github.MakePRKey(pr),
+		head:    comparison.Head.SHA,
+		outcome: outcome,
+		err:     err,
+	}
+}
+
+// approveCmd approves a single PR in the background.
+func approveCmd(actions *ActionRunner, t targetPR, revision *reviewedRevision) tea.Cmd {
+	return func() tea.Msg {
+		approval := revision.approve(actions, t.pr)
+		return actionMsg{
+			index:     t.index,
+			key:       github.MakePRKey(t.pr),
+			ref:       t.pr.Ref(),
+			url:       t.pr.URL,
+			action:    tuiActionApproved,
+			outcome:   approval.outcome,
+			approvals: []approvalResult{approval},
+			navigated: true,
+			err:       approval.err,
+		}
+	}
+}
+
+// approveTargetsCmd approves one PR or a batch in the background.
+func approveTargetsCmd(
+	actions *ActionRunner,
+	targets []targetPR,
+	revision *reviewedRevision,
+) tea.Cmd {
+	if len(targets) == 1 {
+		return approveCmd(actions, targets[0], revision)
+	}
+	batch := make([]targetPR, len(targets))
+	copy(batch, targets)
+	return func() tea.Msg {
+		var mu sync.Mutex
+		approvals := make([]approvalResult, 0, len(batch))
+		msg := runBatchAction(actions, batch, tuiActionApproved,
+			func(a *ActionRunner, pr github.PullRequest) error {
+				approval := revision.approve(a, pr)
+				mu.Lock()
+				approvals = append(approvals, approval)
+				mu.Unlock()
+				return approval.err
+			})
+		msg.approvals = approvals
+		return msg
+	}
+}
+
+// approveAndMerge keeps the approval outcome separate from the merge outcome.
+func approveAndMerge(
+	actions *ActionRunner,
+	pr github.PullRequest,
+	revision *reviewedRevision,
+) (string, approvalResult, error) {
+	comparison, err := revision.resolve(actions, pr)
+	if err != nil {
+		return "", approvalResult{key: github.MakePRKey(pr), err: err}, err
+	}
+	approval := submitApproval(actions, pr, comparison)
+	if approval.err != nil {
+		return "", approval, approval.err
+	}
+	owner, repo := github.OwnerRepo(pr)
+	result, err := actions.mergeOrAutomergeAt(owner, repo, pr, comparison)
+	return result, approval, err
+}
+
+func approveMergeTargetsCmd(
+	actions *ActionRunner,
+	targets []targetPR,
+	revision *reviewedRevision,
+) tea.Cmd {
+	if len(targets) == 1 {
+		t := targets[0]
+		return func() tea.Msg {
+			result, approval, err := approveAndMerge(actions, t.pr, revision)
+			action := parseMergeResult(result)
+			if approval.err != nil {
+				action = tuiActionApproved
+			}
+			return actionMsg{
+				index:     t.index,
+				key:       github.MakePRKey(t.pr),
+				ref:       t.pr.Ref(),
+				url:       t.pr.URL,
+				action:    action,
+				outcome:   approval.outcome,
+				approvals: []approvalResult{approval},
+				err:       err,
+			}
+		}
+	}
+	batch := append([]targetPR(nil), targets...)
+	return func() tea.Msg {
+		return runMergeBatch(actions, batch, true)
+	}
+}
+
+func targetKeys(targets []targetPR) []github.PRKey {
+	keys := make([]github.PRKey, len(targets))
+	for i, t := range targets {
+		keys[i] = github.MakePRKey(t.pr)
+	}
+	return keys
+}
+
+// flashApprovalBlocked reports targets that were skipped because they are
+// already approved or awaiting approval.
+func flashApprovalBlocked(m *tuiModel, reason string, skipped []targetPR) tea.Cmd {
+	if len(skipped) == 1 {
+		return flashResult(m, reason, skipped[0].pr.Ref(), skipped[0].pr.URL, false)
+	}
+	return flashResult(m, reason, fmt.Sprintf("%d PRs", len(skipped)), "", false)
 }

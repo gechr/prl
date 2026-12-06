@@ -135,34 +135,6 @@ func (m *tuiModel) loadInlineState(login string) error {
 	return firstErr
 }
 
-func readInlineDraft(path string) (storedInlineDraft, error) {
-	var d storedInlineDraft
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return d, err
-	}
-	err = json.Unmarshal(b, &d)
-	return d, err
-}
-
-func lockInlineState(dir string) (*flock.Flock, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	lock := flock.New(filepath.Join(dir, "write.lock"))
-	const wait, retry = 75 * time.Millisecond, 5 * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
-	defer cancel()
-	locked, err := lock.TryLockContext(ctx, retry)
-	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return nil, err
-	}
-	if !locked {
-		return nil, errors.New("another session is updating inline review state")
-	}
-	return lock, nil
-}
-
 // Compare the previous body under the lock so another running browser cannot
 // overwrite newer edits or remove them when an older submission finishes.
 func (m tuiModel) writeInlineDraft(t inlineTarget, previous, body string) error {
@@ -189,28 +161,6 @@ func (m tuiModel) writeInlineDraft(t inlineTarget, previous, body string) error 
 		return os.Remove(path)
 	}
 	return storeInlineDraft(path, t, body)
-}
-
-func storeInlineDraft(path string, t inlineTarget, body string) error {
-	data, err := json.Marshal(
-		storedInlineDraft{
-			PR:          t.key,
-			Head:        t.head,
-			Base:        t.base,
-			PatchDigest: t.patchDigest,
-			Lines:       t.lines,
-			Thread:      t.thread,
-			RootID:      t.rootID,
-			CommentID:   t.commentID,
-			Body:        body,
-		},
-	)
-	if err != nil {
-		return err
-	}
-	// Each edit is visible to other sessions immediately. As with session resume
-	// state, avoid a power-loss sync on the input loop for every keystroke.
-	return xos.AtomicWrite(path, data, inlineStateFileMode, xos.WithNoSync())
 }
 
 // Validate both versions under the same lock as writers and startup readers.
@@ -259,4 +209,54 @@ func (m *tuiModel) saveInlineInput(e *inlineComposer) error {
 	}
 	e.saved = body
 	return nil
+}
+
+func readInlineDraft(path string) (storedInlineDraft, error) {
+	var d storedInlineDraft
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return d, err
+	}
+	err = json.Unmarshal(b, &d)
+	return d, err
+}
+
+func lockInlineState(dir string) (*flock.Flock, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	lock := flock.New(filepath.Join(dir, "write.lock"))
+	const wait, retry = 75 * time.Millisecond, 5 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	locked, err := lock.TryLockContext(ctx, retry)
+	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return nil, err
+	}
+	if !locked {
+		return nil, errors.New("another session is updating inline review state")
+	}
+	return lock, nil
+}
+
+func storeInlineDraft(path string, t inlineTarget, body string) error {
+	data, err := json.Marshal(
+		storedInlineDraft{
+			PR:          t.key,
+			Head:        t.head,
+			Base:        t.base,
+			PatchDigest: t.patchDigest,
+			Lines:       t.lines,
+			Thread:      t.thread,
+			RootID:      t.rootID,
+			CommentID:   t.commentID,
+			Body:        body,
+		},
+	)
+	if err != nil {
+		return err
+	}
+	// Each edit is visible to other sessions immediately. As with session resume
+	// state, avoid a power-loss sync on the input loop for every keystroke.
+	return xos.AtomicWrite(path, data, inlineStateFileMode, xos.WithNoSync())
 }

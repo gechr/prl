@@ -233,17 +233,6 @@ func TestSingleDiffDismissesLoadingToast(t *testing.T) {
 	require.Equal(t, previous, m.toasts.latest().id)
 }
 
-func toastLabels(screen string) []string {
-	var labels []string
-	for line := range strings.SplitSeq(ansi.Strip(screen), constant.Newline) {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "│ ") {
-			labels = append(labels, line)
-		}
-	}
-	return labels
-}
-
 func TestStatusToastUsesFormBackground(t *testing.T) {
 	for name, background := range map[string]string{"dark": "#17212b", "light": "#f1f4f7"} {
 		t.Run(name, func(t *testing.T) {
@@ -307,4 +296,15 @@ func TestStatusToastEllipsisMarksTruncation(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func toastLabels(screen string) []string {
+	var labels []string
+	for line := range strings.SplitSeq(ansi.Strip(screen), constant.Newline) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "│ ") {
+			labels = append(labels, line)
+		}
+	}
+	return labels
 }

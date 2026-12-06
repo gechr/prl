@@ -37,6 +37,54 @@ import (
 	"github.com/gechr/x/terminal"
 )
 
+var spinnerStyles = map[string]spinnerStyle{
+	config.SpinnerDots: {
+		glyphs:   []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
+		interval: 80 * time.Millisecond, //nolint:mnd // spinner tick rate
+	},
+	config.SpinnerStars: {
+		glyphs:   []string{"·", "✢", "✳", "✶", "✻", "✽"},
+		interval: 150 * time.Millisecond, //nolint:mnd // spinner tick rate
+	},
+}
+
+var noResults = "\n  " + styleDraft.Bold(true).Render("[no results]")
+
+// command is the kong root: the flags plus the entry point.
+type command struct {
+	cli.CLI
+}
+
+// Run implements the kong entry point: conductor dispatches here after
+// completion preflight, parsing, standard-flag application and the passive
+// update check.
+func (r *command) Run(rt *conductor.Runtime) error {
+	c := &r.CLI
+	p := newPRL(c.Theme)
+	if c.Version {
+		return run(c, rt, p)
+	}
+	app.ReportStatus(clog.ProgramStateWorking, "")
+	err := run(c, rt, p)
+	state := app.CompletedState(err)
+	app.ReportStatus(state, "")
+	if state == clog.ProgramStateIdle {
+		return app.ErrCanceled
+	}
+	return err
+}
+
+type spinner struct {
+	frames   []string
+	interval time.Duration
+}
+
+// spinnerStyle defines the raw glyphs and tick rate for a spinner style.
+type spinnerStyle struct {
+	glyphs   []string
+	interval time.Duration
+}
+
 func main() {
 	application := conductor.New(conductor.App{
 		Name:        app.Name,
@@ -110,30 +158,6 @@ func exitCode(err error) int {
 func configureClog() {
 	clog.ApplyPreset(clog.TersePreset())
 	clog.SetOmitEmpty(true)
-}
-
-// command is the kong root: the flags plus the entry point.
-type command struct {
-	cli.CLI
-}
-
-// Run implements the kong entry point: conductor dispatches here after
-// completion preflight, parsing, standard-flag application and the passive
-// update check.
-func (r *command) Run(rt *conductor.Runtime) error {
-	c := &r.CLI
-	p := newPRL(c.Theme)
-	if c.Version {
-		return run(c, rt, p)
-	}
-	app.ReportStatus(clog.ProgramStateWorking, "")
-	err := run(c, rt, p)
-	state := app.CompletedState(err)
-	app.ReportStatus(state, "")
-	if state == clog.ProgramStateIdle {
-		return app.ErrCanceled
-	}
-	return err
 }
 
 func run(c *cli.CLI, rt *conductor.Runtime, prl *prl) error {
@@ -320,28 +344,6 @@ func defaultSpinnerColors() []string {
 	return config.DefaultSpinnerColorsDark
 }
 
-type spinner struct {
-	frames   []string
-	interval time.Duration
-}
-
-// spinnerStyle defines the raw glyphs and tick rate for a spinner style.
-type spinnerStyle struct {
-	glyphs   []string
-	interval time.Duration
-}
-
-var spinnerStyles = map[string]spinnerStyle{
-	config.SpinnerDots: {
-		glyphs:   []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
-		interval: 80 * time.Millisecond, //nolint:mnd // spinner tick rate
-	},
-	config.SpinnerStars: {
-		glyphs:   []string{"·", "✢", "✳", "✶", "✻", "✽"},
-		interval: 150 * time.Millisecond, //nolint:mnd // spinner tick rate
-	},
-}
-
 func buildSpinner(cfg config.SpinnerConfig) spinner {
 	style, ok := spinnerStyles[cfg.Style]
 	if !ok {
@@ -363,8 +365,6 @@ func buildSpinner(cfg config.SpinnerConfig) spinner {
 
 	return spinner{frames: frames, interval: style.interval}
 }
-
-var noResults = "\n  " + styleDraft.Bold(true).Render("[no results]")
 
 // watchInterval returns a refresh duration scaled by result count:
 // fewer results refresh faster, more results refresh slower to conserve API calls.

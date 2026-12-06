@@ -19,13 +19,6 @@ const reviewBodyID bloom.ID = "review-body"
 
 const diffScrollbarGap = 1
 
-func reviewBarStyle(track, thumb string) bloom.ScrollbarStyle {
-	return bloom.ScrollbarStyle{
-		Thumb: thumb, ThumbStyle: lg.NewStyle().Foreground(colorAccent),
-		Track: track, TrackStyle: lg.NewStyle().Foreground(colorAccent).Faint(true),
-	}
-}
-
 // Each document owns its root so a selection or queued drag tick cannot follow
 // navigation to a different PR. The position is shared by mouse and keyboard.
 type reviewViewport struct {
@@ -55,6 +48,166 @@ type reviewViewport struct {
 	scrollMotion   anim.Value
 	scrollGeometry bloom.ViewportView
 	pointer        scrollPointer
+}
+
+func (v *reviewViewport) resetInput() {
+	v.pointer = scrollPointer{}
+	v.root = bloom.New(
+		bloom.WithWidthMethod(v.method),
+		bloom.WithTooltips(bloom.Tooltips{}),
+		bloom.WithClipboard(desktop.Copy),
+		bloom.WithCopyFlash(v.animations),
+		// Diff headers jump on release. There is no double-click action to disambiguate.
+		bloom.WithClickDelay(v.projection == nil),
+		bloom.WithSelectionStyle(lg.NewStyle().Background(colorSelectionBG)),
+	)
+}
+
+// Reserve a horizontal track only while a clipped diff has hidden columns.
+func (v *reviewViewport) sizeBody(height int) (bloom.ID, bool) {
+	v.height = max(0, height)
+	if height < 2 || v.barGap == 0 || v.wrap != bloom.WrapNone {
+		return "", false
+	}
+	id, overflow := reviewBodyID, v.rawWidest > v.width
+	if v.projection != nil {
+		id, overflow = v.projection.HorizontalTarget(reviewBodyID)
+	}
+	if overflow {
+		v.height--
+	}
+	return id, overflow
+}
+
+func (v *reviewViewport) withScrollbar(body bloom.Child) bloom.Child {
+	bar := bloom.ScrollbarOf(reviewBodyID)
+	return bloom.Row(
+		bloom.Fill(body),
+		bloom.Fixed(v.barGap, bloom.Space()),
+		bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(bar)),
+	)
+}
+
+func (v *reviewViewport) node() bloom.Child {
+	if v.projection != nil {
+		return v.projection.Node(
+			reviewBodyID,
+			v.pos,
+			v.height,
+			v.scrollTo,
+		)
+	}
+	return bloom.Viewport(v.buffer).Wrap(v.wrap).ID(reviewBodyID).At(v.pos).Selectable().
+		OnScroll(v.scrollTo)
+}
+
+func (v *reviewViewport) scrollTo(pos bloom.ViewportPos) tea.Cmd {
+	before := v.pos
+	v.setPosition(pos)
+	if v.pos != before {
+		v.threadFocus = ""
+	}
+	return nil
+}
+
+func (v *reviewViewport) setPosition(pos bloom.ViewportPos) {
+	// The projection shares one horizontal offset across its panes.
+	if v.projection != nil {
+		pos.X = 0
+	}
+	v.pos = pos
+}
+
+// Before the first frame, and between a scroll and the following View, the
+// geometry is needed for paging and session snapshots at the new position.
+func (v *reviewViewport) geometry() bloom.ViewportView {
+	if v == nil || v.width <= 0 || v.height <= 0 {
+		return bloom.ViewportView{}
+	}
+	if geo, ok := v.root.Frame().Viewport(reviewBodyID); ok && v.matches(geo) {
+		return geo
+	}
+	if !v.matches(v.measured) {
+		v.measure.Render(v.width, v.height, v.node())
+		v.measured, _ = v.measure.Frame().Viewport(reviewBodyID)
+		v.setPosition(v.measured.Pos)
+	}
+	return v.measured
+}
+
+func (v *reviewViewport) matches(geo bloom.ViewportView) bool {
+	width := v.width
+	if v.projection != nil {
+		width = v.projection.TextWidth()
+	}
+	pos := geo.Pos
+	if v.projection != nil {
+		pos.X = 0
+	}
+	return pos == v.pos && geo.Width == width && geo.Rows == v.height
+}
+
+func (v *reviewViewport) offset() int { return v.geometry().Row }
+
+func (v *reviewViewport) setOffset(row int) {
+	if v != nil {
+		v.scrollTo(v.geometry().AtRow(row))
+	}
+}
+
+// Keep the first row free for the pinned file header.
+func (v *reviewViewport) reveal(first, last int) {
+	geo := v.geometry()
+	if first <= geo.Row {
+		v.setOffset(max(0, first-1))
+	} else if last >= geo.Row+geo.Rows {
+		v.setOffset(last - geo.Rows + 1)
+	}
+}
+
+func (v *reviewViewport) nextThread(step int) (string, int, bool) {
+	if v.threadFocus != "" {
+		return v.projection.NextThread(v.threadRow, step)
+	}
+	return v.projection.NextThread(v.offset(), step)
+}
+
+func (v *reviewViewport) jumpToRow(row int) tea.Cmd {
+	v.threadFocus = ""
+	geo := v.geometry()
+	target := max(0, min(row, geo.TotalRows-geo.Rows))
+	if !v.animations || !anim.Animates() {
+		return v.scrollTo(geo.AtRow(target))
+	}
+	v.scrollGeometry = geo
+	return v.scrollMotion.Play(float64(geo.Row), float64(target))
+}
+
+func (v *reviewViewport) updateScrollMotion(msg anim.FrameMsg) tea.Cmd {
+	if v == nil || !v.scrollMotion.Animating() {
+		return nil
+	}
+	cmd := v.scrollMotion.Update(msg)
+	v.setPosition(v.scrollGeometry.AtRow(v.scrollMotion.Int()))
+	return cmd
+}
+
+func (v *reviewViewport) pageRows() int {
+	rows := v.geometry().Rows
+	if v != nil && v.projection != nil {
+		return max(1, rows-1) // The pinned file header occupies the first row.
+	}
+	return rows
+}
+
+func (v *reviewViewport) scroll(delta int) {
+	if v != nil {
+		v.scrollTo(v.geometry().Down(delta))
+	}
+}
+
+func (v *reviewViewport) snapshot() string {
+	return v.measure.Render(v.width, v.height, v.node())
 }
 
 func (m tuiModel) reviewWidthMethod() ansi.Method {
@@ -220,166 +373,6 @@ func (m tuiModel) reviewViewport(
 	return v
 }
 
-func (v *reviewViewport) resetInput() {
-	v.pointer = scrollPointer{}
-	v.root = bloom.New(
-		bloom.WithWidthMethod(v.method),
-		bloom.WithTooltips(bloom.Tooltips{}),
-		bloom.WithClipboard(desktop.Copy),
-		bloom.WithCopyFlash(v.animations),
-		// Diff headers jump on release. There is no double-click action to disambiguate.
-		bloom.WithClickDelay(v.projection == nil),
-		bloom.WithSelectionStyle(lg.NewStyle().Background(colorSelectionBG)),
-	)
-}
-
-// Reserve a horizontal track only while a clipped diff has hidden columns.
-func (v *reviewViewport) sizeBody(height int) (bloom.ID, bool) {
-	v.height = max(0, height)
-	if height < 2 || v.barGap == 0 || v.wrap != bloom.WrapNone {
-		return "", false
-	}
-	id, overflow := reviewBodyID, v.rawWidest > v.width
-	if v.projection != nil {
-		id, overflow = v.projection.HorizontalTarget(reviewBodyID)
-	}
-	if overflow {
-		v.height--
-	}
-	return id, overflow
-}
-
-func (v *reviewViewport) withScrollbar(body bloom.Child) bloom.Child {
-	bar := bloom.ScrollbarOf(reviewBodyID)
-	return bloom.Row(
-		bloom.Fill(body),
-		bloom.Fixed(v.barGap, bloom.Space()),
-		bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(bar)),
-	)
-}
-
-func (v *reviewViewport) node() bloom.Child {
-	if v.projection != nil {
-		return v.projection.Node(
-			reviewBodyID,
-			v.pos,
-			v.height,
-			v.scrollTo,
-		)
-	}
-	return bloom.Viewport(v.buffer).Wrap(v.wrap).ID(reviewBodyID).At(v.pos).Selectable().
-		OnScroll(v.scrollTo)
-}
-
-func (v *reviewViewport) scrollTo(pos bloom.ViewportPos) tea.Cmd {
-	before := v.pos
-	v.setPosition(pos)
-	if v.pos != before {
-		v.threadFocus = ""
-	}
-	return nil
-}
-
-func (v *reviewViewport) setPosition(pos bloom.ViewportPos) {
-	// The projection shares one horizontal offset across its panes.
-	if v.projection != nil {
-		pos.X = 0
-	}
-	v.pos = pos
-}
-
-// Before the first frame, and between a scroll and the following View, the
-// geometry is needed for paging and session snapshots at the new position.
-func (v *reviewViewport) geometry() bloom.ViewportView {
-	if v == nil || v.width <= 0 || v.height <= 0 {
-		return bloom.ViewportView{}
-	}
-	if geo, ok := v.root.Frame().Viewport(reviewBodyID); ok && v.matches(geo) {
-		return geo
-	}
-	if !v.matches(v.measured) {
-		v.measure.Render(v.width, v.height, v.node())
-		v.measured, _ = v.measure.Frame().Viewport(reviewBodyID)
-		v.setPosition(v.measured.Pos)
-	}
-	return v.measured
-}
-
-func (v *reviewViewport) matches(geo bloom.ViewportView) bool {
-	width := v.width
-	if v.projection != nil {
-		width = v.projection.TextWidth()
-	}
-	pos := geo.Pos
-	if v.projection != nil {
-		pos.X = 0
-	}
-	return pos == v.pos && geo.Width == width && geo.Rows == v.height
-}
-
-func (v *reviewViewport) offset() int { return v.geometry().Row }
-
-func (v *reviewViewport) setOffset(row int) {
-	if v != nil {
-		v.scrollTo(v.geometry().AtRow(row))
-	}
-}
-
-// Keep the first row free for the pinned file header.
-func (v *reviewViewport) reveal(first, last int) {
-	geo := v.geometry()
-	if first <= geo.Row {
-		v.setOffset(max(0, first-1))
-	} else if last >= geo.Row+geo.Rows {
-		v.setOffset(last - geo.Rows + 1)
-	}
-}
-
-func (v *reviewViewport) nextThread(step int) (string, int, bool) {
-	if v.threadFocus != "" {
-		return v.projection.NextThread(v.threadRow, step)
-	}
-	return v.projection.NextThread(v.offset(), step)
-}
-
-func (v *reviewViewport) jumpToRow(row int) tea.Cmd {
-	v.threadFocus = ""
-	geo := v.geometry()
-	target := max(0, min(row, geo.TotalRows-geo.Rows))
-	if !v.animations || !anim.Animates() {
-		return v.scrollTo(geo.AtRow(target))
-	}
-	v.scrollGeometry = geo
-	return v.scrollMotion.Play(float64(geo.Row), float64(target))
-}
-
-func (v *reviewViewport) updateScrollMotion(msg anim.FrameMsg) tea.Cmd {
-	if v == nil || !v.scrollMotion.Animating() {
-		return nil
-	}
-	cmd := v.scrollMotion.Update(msg)
-	v.setPosition(v.scrollGeometry.AtRow(v.scrollMotion.Int()))
-	return cmd
-}
-
-func (v *reviewViewport) pageRows() int {
-	rows := v.geometry().Rows
-	if v != nil && v.projection != nil {
-		return max(1, rows-1) // The pinned file header occupies the first row.
-	}
-	return rows
-}
-
-func (v *reviewViewport) scroll(delta int) {
-	if v != nil {
-		v.scrollTo(v.geometry().Down(delta))
-	}
-}
-
-func (v *reviewViewport) snapshot() string {
-	return v.measure.Render(v.width, v.height, v.node())
-}
-
 func (m tuiModel) activeReviewViewport() *reviewViewport {
 	if m.confirmUsesDialog() {
 		return nil
@@ -393,4 +386,11 @@ func (m tuiModel) activeReviewViewport() *reviewViewport {
 		return nil
 	}
 	return nil
+}
+
+func reviewBarStyle(track, thumb string) bloom.ScrollbarStyle {
+	return bloom.ScrollbarStyle{
+		Thumb: thumb, ThumbStyle: lg.NewStyle().Foreground(colorAccent),
+		Track: track, TrackStyle: lg.NewStyle().Foreground(colorAccent).Faint(true),
+	}
 }

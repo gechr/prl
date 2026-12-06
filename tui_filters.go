@@ -19,59 +19,11 @@ import (
 	xslices "github.com/gechr/x/slices"
 )
 
-type filterPicker struct {
-	picker.Model
-
-	offset, limit int
-	follow        bool
-	measuredAt    image.Point
-}
-
-func (p *filterPicker) scrollTo(offset int) tea.Cmd {
-	p.offset = min(p.limit, max(0, offset))
-	return nil
-}
-
-func (m tuiModel) newFilterPicker() *filterPicker {
-	rows := make([]picker.Row, len(filterOptionDefs))
-	for i, def := range filterOptionDefs {
-		rows[i] = picker.Row{Label: def.label, Choices: choiceLabels(m.filterChoices(filterRow(i)))}
-	}
-
-	defaults := make([]int, len(filterOptionDefs))
-	for i := range filterOptionDefs {
-		defaults[i] = m.defaultFilterChoice(filterRow(i))
-	}
-
-	p := picker.New(
-		rows,
-		m.currentFilterValues(),
-		defaults,
-		make([]bool, len(filterOptionDefs)),
-		make([]bool, len(filterOptionDefs)),
-		picker.Styles{
-			Box:       m.styles.overlayBox.Padding(tuiOptionsPadY, tuiOptionsPadX),
-			Cursor:    m.styles.cursor.Render("❯ "),
-			CursorPad: "  ",
-			Default:   m.styles.defaultChoice,
-			HelpKey:   m.styles.helpKey,
-			HelpText:  m.styles.helpText,
-			Inactive:  lg.NewStyle().Faint(true),
-			Label:     m.styles.helpKey,
-			Selected:  styleTitle.Bold(true),
-		},
-	)
-	return &filterPicker{Model: p, follow: true}
-}
-
 // filterChoiceTrue/False are canonical string values for bool filter choices.
 const (
 	filterChoiceTrue  = "true"
 	filterChoiceFalse = "false"
 )
-
-// filterRow identifies a row in the filter options overlay.
-type filterRow int
 
 // Filter row indices (correspond to filterOptionDefs entries).
 const (
@@ -84,14 +36,11 @@ const (
 	filterRowReview
 )
 
-// filterChoice is one selectable value in a filter overlay row.
-type filterChoice = config.Choice
-
-// filterOptionDef defines a filter option row in the overlay.
-type filterOptionDef struct {
-	label   string
-	choices []filterChoice
-}
+const (
+	activeFilterRowID bloom.ID = "active-filter-row"
+	activeChoiceID    bloom.ID = "active-filter-choice"
+	optionKeyPrefix            = "option-key/"
+)
 
 // filterOptionDefs defines the filter options available in the overlay.
 // Bots value represents NoBot (true=hide). Archived value represents Archived flag (true=show).
@@ -152,6 +101,73 @@ var filterOptionDefs = [...]filterOptionDef{
 		{Label: constant.ReviewFilterNone, Value: constant.ReviewFilterNone},
 		{Label: constant.ValueAll, Value: ""},
 	}},
+}
+
+type filterPicker struct {
+	picker.Model
+
+	offset, limit int
+	follow        bool
+	measuredAt    image.Point
+}
+
+func (p *filterPicker) scrollTo(offset int) tea.Cmd {
+	p.offset = min(p.limit, max(0, offset))
+	return nil
+}
+
+// filterRow identifies a row in the filter options overlay.
+type filterRow int
+
+// filterChoice is one selectable value in a filter overlay row.
+type filterChoice = config.Choice
+
+// filterOptionDef defines a filter option row in the overlay.
+type filterOptionDef struct {
+	label   string
+	choices []filterChoice
+}
+
+// displayFilter holds the filters applied whenever rows are shown - the CI
+// filter, active preset and time range - parsed once per pass over the rows.
+type displayFilter struct {
+	ci        github.CIFilter
+	preset    config.PresetFilter
+	selfScope bool
+	cutoff    time.Time
+	timeField string
+}
+
+func (m tuiModel) newFilterPicker() *filterPicker {
+	rows := make([]picker.Row, len(filterOptionDefs))
+	for i, def := range filterOptionDefs {
+		rows[i] = picker.Row{Label: def.label, Choices: choiceLabels(m.filterChoices(filterRow(i)))}
+	}
+
+	defaults := make([]int, len(filterOptionDefs))
+	for i := range filterOptionDefs {
+		defaults[i] = m.defaultFilterChoice(filterRow(i))
+	}
+
+	p := picker.New(
+		rows,
+		m.currentFilterValues(),
+		defaults,
+		make([]bool, len(filterOptionDefs)),
+		make([]bool, len(filterOptionDefs)),
+		picker.Styles{
+			Box:       m.styles.overlayBox.Padding(tuiOptionsPadY, tuiOptionsPadX),
+			Cursor:    m.styles.cursor.Render("❯ "),
+			CursorPad: "  ",
+			Default:   m.styles.defaultChoice,
+			HelpKey:   m.styles.helpKey,
+			HelpText:  m.styles.helpText,
+			Inactive:  lg.NewStyle().Faint(true),
+			Label:     m.styles.helpKey,
+			Selected:  styleTitle.Bold(true),
+		},
+	)
+	return &filterPicker{Model: p, follow: true}
 }
 
 // currentFilterValues maps the current CLI filter state to choice indices
@@ -220,23 +236,6 @@ func (m tuiModel) filterChoices(row filterRow) []filterChoice {
 		return choices
 	}
 	return append(slices.Clone(choices), filterChoice{Label: current, Value: current})
-}
-
-func choiceLabels(choices []filterChoice) []string {
-	labels := make([]string, len(choices))
-	for i, c := range choices {
-		labels[i] = c.Label
-	}
-	return labels
-}
-
-func filterChoiceIndex(row filterRow, value string) int {
-	for i, c := range filterOptionDefs[row].choices {
-		if c.Value == value {
-			return i
-		}
-	}
-	return 0
 }
 
 func (m tuiModel) defaultStateValue() string {
@@ -512,16 +511,6 @@ func (m tuiModel) selectPreset(name string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// displayFilter holds the filters applied whenever rows are shown - the CI
-// filter, active preset and time range - parsed once per pass over the rows.
-type displayFilter struct {
-	ci        github.CIFilter
-	preset    config.PresetFilter
-	selfScope bool
-	cutoff    time.Time
-	timeField string
-}
-
 func (m tuiModel) displayFilter() displayFilter {
 	if m.cli == nil {
 		return displayFilter{}
@@ -702,12 +691,6 @@ func (m tuiModel) matchesLocalReviewFilter(pr github.PullRequest) bool {
 	return github.MatchesReviewDecision(pr, m.cli.Review)
 }
 
-const (
-	activeFilterRowID bloom.ID = "active-filter-row"
-	activeChoiceID    bloom.ID = "active-filter-choice"
-	optionKeyPrefix            = "option-key/"
-)
-
 func (m tuiModel) filterRows(width int) bloom.Child {
 	p := m.optionsPicker
 	s := p.Styles
@@ -833,6 +816,56 @@ func (m tuiModel) filterLayer() bloom.LayerNode {
 		width+box.GetHorizontalFrameSize(), visible+gap+footH+box.GetVerticalFrameSize())
 }
 
+// activeFilterTags returns the option tags shown beside the preset controls for filters that differ
+// from the most permissive baseline (state:open, draft:any, bots:show,
+// archived:hide, ci:any, review:any).
+func (m tuiModel) activeFilterTags() []string {
+	if m.cli == nil {
+		return nil
+	}
+	var tags []string
+	if s := m.cli.PRState(); s != github.StateOpen {
+		tags = append(tags, "state:"+s.String())
+	}
+	if m.cli.Draft != nil {
+		if *m.cli.Draft {
+			tags = append(tags, "drafts:show")
+		} else {
+			tags = append(tags, "drafts:hide")
+		}
+	}
+	if m.cli.NoBot {
+		tags = append(tags, "bots:hide")
+	}
+	if m.cli.Archived {
+		tags = append(tags, "archived")
+	}
+	if ci := m.cli.CIFilter(); ci.Active() {
+		tags = append(tags, "ci:"+ci.Join(ciTagName))
+	}
+	if m.cli.Review != "" {
+		tags = append(tags, "review:"+strings.ReplaceAll(m.cli.Review, "_", "-"))
+	}
+	return tags
+}
+
+func choiceLabels(choices []filterChoice) []string {
+	labels := make([]string, len(choices))
+	for i, c := range choices {
+		labels[i] = c.Label
+	}
+	return labels
+}
+
+func filterChoiceIndex(row filterRow, value string) int {
+	for i, c := range filterOptionDefs[row].choices {
+		if c.Value == value {
+			return i
+		}
+	}
+	return 0
+}
+
 func initialTUISearchQuery(cli *cli.CLI, cfg *config.Config) (*SearchParams, error) {
 	applyTUIFilterDefaults(cli, cfg)
 	params, err := buildSearchQuery(cli, cfg)
@@ -895,39 +928,6 @@ func applyTUIFilterDefaults(cli *cli.CLI, cfg *config.Config) bool {
 		cli.TimePreset = f.Time
 	}
 	return changed
-}
-
-// activeFilterTags returns the option tags shown beside the preset controls for filters that differ
-// from the most permissive baseline (state:open, draft:any, bots:show,
-// archived:hide, ci:any, review:any).
-func (m tuiModel) activeFilterTags() []string {
-	if m.cli == nil {
-		return nil
-	}
-	var tags []string
-	if s := m.cli.PRState(); s != github.StateOpen {
-		tags = append(tags, "state:"+s.String())
-	}
-	if m.cli.Draft != nil {
-		if *m.cli.Draft {
-			tags = append(tags, "drafts:show")
-		} else {
-			tags = append(tags, "drafts:hide")
-		}
-	}
-	if m.cli.NoBot {
-		tags = append(tags, "bots:hide")
-	}
-	if m.cli.Archived {
-		tags = append(tags, "archived")
-	}
-	if ci := m.cli.CIFilter(); ci.Active() {
-		tags = append(tags, "ci:"+ci.Join(ciTagName))
-	}
-	if m.cli.Review != "" {
-		tags = append(tags, "review:"+strings.ReplaceAll(m.cli.Review, "_", "-"))
-	}
-	return tags
 }
 
 // ciTagName abbreviates "failure" to "fail" in the filter tag.

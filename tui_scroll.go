@@ -8,8 +8,6 @@ import (
 	lg "charm.land/lipgloss/v2"
 )
 
-type wheelTarget uint8
-
 const (
 	wheelTargetNone wheelTarget = iota
 	wheelTargetList
@@ -21,13 +19,24 @@ const (
 	wheelTargetOptions
 )
 
-func resolveWheelTarget(model tea.Model) (wheelTarget, bool) {
-	tui, ok := model.(tuiModel)
-	if !ok {
-		return wheelTargetNone, false
-	}
-	return tui.wheelScrollTarget()
+// confirmActionVerb maps confirm action names to in-progress verbs.
+var confirmActionVerb = map[string]string{
+	tuiActionApprove:       "Approving",
+	tuiActionUnapprove:     "Unapproving",
+	tuiActionApproveMerge:  "Approving & merging",
+	tuiActionClose:         "Closing",
+	tuiActionComment:       "Commenting",
+	tuiActionCopilotReview: "Requesting Copilot review for",
+	tuiActionForceMerge:    "Force-merging",
+	tuiActionDeleteComment: "Deleting comment",
+	tuiActionMerge:         "Merging",
+	tuiActionReview:        statusAIReview,
+	tuiActionSendSlack:     "Slacking",
+	tuiActionUnassign:      "Unassigning",
+	tuiActionUpdateBranch:  "Updating branch",
 }
+
+type wheelTarget uint8
 
 // wheelScrollTarget returns the scroll target for the current view state.
 // Used as the resolver callback for [scrollwheel.Coalescer].
@@ -171,52 +180,6 @@ func (m tuiModel) confirmInputWidth() int {
 	return w
 }
 
-// pillWrap adds powerline half-circle caps around solid-background content.
-// Caps are fg-coloured on the surrounding default background -- no content
-// background or padding is applied to them.
-func pillWrap(rendered string, capColor color.Color, dim bool) string {
-	if activeIcons.PillLeft == "" {
-		return rendered
-	}
-	capStyle := lg.NewStyle().Foreground(capColor).Faint(dim)
-	return capStyle.Render(activeIcons.PillLeft) + rendered +
-		capStyle.Render(activeIcons.PillRight)
-}
-
-// pillButtonStyle adapts a Primer button style so its label is rendered first,
-// then wrapped with separately styled caps. Keeping the wrapper as the outer
-// transform prevents the button background and padding from reaching the caps.
-// Blurred buttons reserve the cap width with spaces so focus changes don't shift them.
-func pillButtonStyle(body lg.Style, capColor color.Color, dim bool) lg.Style {
-	if activeIcons.PillLeft == "" {
-		return body
-	}
-	return lg.NewStyle().Transform(func(label string) string {
-		if dim {
-			return strings.Repeat(" ", lg.Width(activeIcons.PillLeft)) + body.Render(label) +
-				strings.Repeat(" ", lg.Width(activeIcons.PillRight))
-		}
-		return pillWrap(body.Render(label), capColor, dim)
-	})
-}
-
-// confirmActionVerb maps confirm action names to in-progress verbs.
-var confirmActionVerb = map[string]string{
-	tuiActionApprove:       "Approving",
-	tuiActionUnapprove:     "Unapproving",
-	tuiActionApproveMerge:  "Approving & merging",
-	tuiActionClose:         "Closing",
-	tuiActionComment:       "Commenting",
-	tuiActionCopilotReview: "Requesting Copilot review for",
-	tuiActionForceMerge:    "Force-merging",
-	tuiActionDeleteComment: "Deleting comment",
-	tuiActionMerge:         "Merging",
-	tuiActionReview:        statusAIReview,
-	tuiActionSendSlack:     "Slacking",
-	tuiActionUnassign:      "Unassigning",
-	tuiActionUpdateBranch:  "Updating branch",
-}
-
 func (m tuiModel) confirmAccept() (tea.Model, tea.Cmd) {
 	return m.confirmAcceptWithSubmission(confirmSubmission{})
 }
@@ -256,4 +219,41 @@ func (m tuiModel) confirmAcceptWithSubmission(submission confirmSubmission) (tea
 func (m tuiModel) confirmDismiss() (tea.Model, tea.Cmd) {
 	m = m.clearConfirm()
 	return m, nil
+}
+
+func resolveWheelTarget(model tea.Model) (wheelTarget, bool) {
+	tui, ok := model.(tuiModel)
+	if !ok {
+		return wheelTargetNone, false
+	}
+	return tui.wheelScrollTarget()
+}
+
+// pillWrap adds powerline half-circle caps around solid-background content.
+// Caps are fg-coloured on the surrounding default background -- no content
+// background or padding is applied to them.
+func pillWrap(rendered string, capColor color.Color, dim bool) string {
+	if activeIcons.PillLeft == "" {
+		return rendered
+	}
+	capStyle := lg.NewStyle().Foreground(capColor).Faint(dim)
+	return capStyle.Render(activeIcons.PillLeft) + rendered +
+		capStyle.Render(activeIcons.PillRight)
+}
+
+// pillButtonStyle adapts a Primer button style so its label is rendered first,
+// then wrapped with separately styled caps. Keeping the wrapper as the outer
+// transform prevents the button background and padding from reaching the caps.
+// Blurred buttons reserve the cap width with spaces so focus changes don't shift them.
+func pillButtonStyle(body lg.Style, capColor color.Color, dim bool) lg.Style {
+	if activeIcons.PillLeft == "" {
+		return body
+	}
+	return lg.NewStyle().Transform(func(label string) string {
+		if dim {
+			return strings.Repeat(" ", lg.Width(activeIcons.PillLeft)) + body.Render(label) +
+				strings.Repeat(" ", lg.Width(activeIcons.PillRight))
+		}
+		return pillWrap(body.Render(label), capColor, dim)
+	})
 }

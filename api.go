@@ -25,6 +25,32 @@ import (
 	"github.com/gechr/prl/internal/github/event"
 )
 
+const (
+	approvePosted           approveOutcome = iota // submitted an approving review
+	approveAlreadyViewer                          // the viewer had already approved
+	approveSkippedAggregate                       // viewer state unknown; others' approvals suffice
+)
+
+const (
+	checksSuccess checkState = iota
+	checksPending
+	checksFailed
+	checksNone
+)
+
+// Check sort priorities: failures first, in-progress, successes, skipped last.
+const (
+	checkOrderFailure    = iota // 0
+	checkOrderInProgress        // 1
+	checkOrderSuccess           // 2
+	checkOrderSkipped           // 3
+)
+
+const (
+	forceMergeInterval   = 5 * time.Second // polling interval for check status
+	forceMergeMaxRetries = 3               // silent retry attempts for the merge mutation
+)
+
 var errReviewChanged = errors.New("the pull request changed, review its current revision")
 
 // HintError wraps an error with a command suggestion for the user.
@@ -35,6 +61,7 @@ type HintError struct {
 }
 
 func (e *HintError) Error() string { return e.Err.Error() }
+
 func (e *HintError) Unwrap() error { return e.Err }
 
 // BranchKeptError reports a PR that closed but whose head branch was not deleted.
@@ -52,6 +79,7 @@ func (e *BranchKeptError) Detail() string {
 }
 
 func (e *BranchKeptError) Error() string { return "PR closed, " + e.Detail() }
+
 func (e *BranchKeptError) Unwrap() error { return e.Err }
 
 // ActionRunner executes PR actions using GitHub REST and GraphQL APIs.
@@ -436,29 +464,12 @@ func (a *ActionRunner) runParallel(
 	return nil
 }
 
-// jsonBody marshals v to a JSON io.Reader for REST API calls.
-func jsonBody(v any) *bytes.Buffer {
-	// json.Marshal only fails for unmarshalable types (channels, funcs, etc.);
-	// all callers pass simple map[string]string literals, so the error is safe to ignore.
-	b, _ := json.Marshal(v)
-	return bytes.NewBuffer(b)
-}
-
 // REST actions
 
 func (a *ActionRunner) comment(owner, repo string, number int, body string) error {
 	path := fmt.Sprintf("repos/%s/%s/issues/%d/comments", owner, repo, number)
 	return a.rest.Post(path, jsonBody(map[string]string{constant.KeyBody: body}), nil)
 }
-
-// approveOutcome reports what approvePR did.
-type approveOutcome int
-
-const (
-	approvePosted           approveOutcome = iota // submitted an approving review
-	approveAlreadyViewer                          // the viewer had already approved
-	approveSkippedAggregate                       // viewer state unknown; others' approvals suffice
-)
 
 // approvePR submits an approving review unless the viewer already approved.
 // When the viewer's own state can't be established, it falls back to skipping
@@ -514,21 +525,6 @@ func (a *ActionRunner) aggregateApproved(pr github.PullRequest) bool {
 	return pr.ReviewDecisionLoaded && pr.ReviewDecision == constant.ReviewApproved
 }
 
-// fetchPRStatus also checks lifecycle state when a cached review is reopened.
-func fetchPRStatus(gql *api.GraphQLClient, pr github.PullRequest) (github.PullRequest, error) {
-	if gql == nil || pr.NodeID == "" {
-		return pr, fmt.Errorf("GraphQL client unavailable")
-	}
-	snapshot := []github.PullRequest{pr}
-	err := refreshEventFields(
-		gql,
-		snapshot,
-		event.Changes{github.MakePRKey(pr): event.ScopeStatusAndReviews},
-		listMetadataRequest{automerge: true, mergeStatus: true, viewerApproval: true},
-	)
-	return snapshot[0], err
-}
-
 func (a *ActionRunner) reopenPR(owner, repo string, number int) error {
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d", owner, repo, number)
 	return a.rest.Patch(
@@ -536,14 +532,6 @@ func (a *ActionRunner) reopenPR(owner, repo string, number int) error {
 		jsonBody(map[string]string{constant.ColState: constant.ValueOpen}),
 		nil,
 	)
-}
-
-// prHead identifies a PR's head branch. Repo is nil once a fork is deleted.
-type prHead struct {
-	Ref  string `json:"ref"`
-	Repo *struct {
-		FullName string `json:"full_name"`
-	} `json:"repo"`
 }
 
 // closePR closes a PR, posting comment first when given, and optionally
@@ -731,13 +719,6 @@ func (a *ActionRunner) mergeOrAutomergeAt(
 	return "", errors.Join(errs...)
 }
 
-func isNoMergeQueueError(err error) bool {
-	if err == nil {
-		return false
-	}
-	return strings.Contains(strings.ToLower(err.Error()), "no merge queue found")
-}
-
 func (a *ActionRunner) mergePR(owner, repo string, number int, head string) error {
 	path := fmt.Sprintf("repos/%s/%s/pulls/%d/merge", owner, repo, number)
 	body := map[string]string{"merge_method": "squash"}
@@ -765,82 +746,6 @@ func (a *ActionRunner) fetchPRBody(owner, repo string, number int) (string, erro
 		return "", err
 	}
 	return pr.Body, nil
-}
-
-// PRDetail holds the full detail for a PR detail view.
-type PRDetail struct {
-	headSHA        string
-	baseRef        string
-	Body           string              `json:"body"`
-	MergeableState string              `json:"mergeableState"` // clean, dirty, unstable, behind, blocked, unknown
-	MergeStatus    *github.MergeStatus `json:"mergeStatus"`
-	Reviews        []PRReview          `json:"reviews"`
-	Checks         []PRCheck           `json:"checks"`
-	Files          []PRFile            `json:"files"`
-}
-
-// PRCheck holds a single CI check run.
-type PRCheck struct {
-	Name       string        `json:"name"`
-	Status     string        `json:"status"`     // queued, in_progress, completed, waiting, requested, pending
-	Conclusion string        `json:"conclusion"` // success, failure, neutral, cancelled, skipped, timed_out, action_required, stale
-	Duration   time.Duration `json:"duration"`
-}
-
-// PRReview holds a single review.
-type PRReview struct {
-	User  string `json:"user"`
-	State string `json:"state"` // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED, PENDING
-}
-
-// PRFile holds a changed file in a PR.
-type PRFile struct {
-	Filename  string `json:"filename"`
-	Status    string `json:"status"` // added, modified, removed, renamed
-	Additions int    `json:"additions"`
-	Deletions int    `json:"deletions"`
-}
-
-type detailPageInfo struct {
-	HasNextPage bool    `json:"hasNextPage"`
-	EndCursor   *string `json:"endCursor"`
-}
-
-type prDetailFirstPage struct {
-	BaseRef        string
-	HeadSHA        string
-	Body           string
-	MergeableState string
-	MergeStatus    github.MergeStatus
-	Reviews        []PRReview
-	ReviewsPage    detailPageInfo
-	Files          []PRFile
-	FilesPage      detailPageInfo
-	Checks         []PRCheck
-	ChecksPage     detailPageInfo
-}
-
-func normalizePRFileStatus(changeType string) string {
-	switch strings.ToLower(changeType) {
-	case valueDeleted:
-		return valueRemoved
-	default:
-		return strings.ToLower(changeType)
-	}
-}
-
-func appendLatestReviews(detail *PRDetail, seen map[string]int, reviews []PRReview) {
-	for _, review := range reviews {
-		if review.User == "" {
-			continue
-		}
-		if idx, ok := seen[review.User]; ok {
-			detail.Reviews[idx] = review
-			continue
-		}
-		seen[review.User] = len(detail.Reviews)
-		detail.Reviews = append(detail.Reviews, review)
-	}
 }
 
 func (a *ActionRunner) fetchPRDetail(
@@ -1379,16 +1284,6 @@ func (a *ActionRunner) updateBranch(
 	return a.rest.Put(path+"/update-branch", body, nil)
 }
 
-// isBranchUpToDateErr reports whether err is GitHub's 422 response indicating
-// the PR branch has no new commits on the base branch (i.e. already up-to-date).
-func isBranchUpToDateErr(err error) bool {
-	var httpErr *api.HTTPError
-	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusUnprocessableEntity {
-		return false
-	}
-	return strings.Contains(httpErr.Message, "no new commits")
-}
-
 // GraphQL actions
 
 // doNodeMutation runs a GraphQL mutation that takes a single node ID variable.
@@ -1540,305 +1435,6 @@ func (a *ActionRunner) forceMerge(
 	return nil
 }
 
-// checkState represents the aggregate CI check state for a PR.
-type checkState int
-
-const (
-	checksSuccess checkState = iota
-	checksPending
-	checksFailed
-	checksNone
-)
-
-type checkStateSnapshot struct {
-	state   checkState
-	prState string
-	err     error
-}
-
-type checkStateQueryNode struct {
-	ID               string `json:"id"`
-	State            string `json:"state"`
-	MergeStateStatus string `json:"mergeStateStatus"`
-	Commits          struct {
-		Nodes []struct {
-			Commit struct {
-				StatusCheckRollup *struct {
-					State    string `json:"state"`
-					Contexts struct {
-						Nodes []struct {
-							Status string `json:"status"` // CheckRun: QUEUED, IN_PROGRESS, COMPLETED
-							State  string `json:"state"`  // StatusContext: ERROR, EXPECTED, FAILURE, PENDING, SUCCESS
-						} `json:"nodes"`
-					} `json:"contexts"`
-				} `json:"statusCheckRollup"`
-			} `json:"commit"`
-		} `json:"nodes"`
-	} `json:"commits"`
-}
-
-type checkStateBatcher struct {
-	runner         *ActionRunner
-	mu             sync.Mutex
-	initialWaiters map[string]chan checkStateSnapshot
-	waiters        map[string][]chan checkStateSnapshot
-	wake           chan struct{}
-}
-
-func newCheckStateBatcher(a *ActionRunner, prs []github.PullRequest) *checkStateBatcher {
-	b := &checkStateBatcher{
-		runner:         a,
-		initialWaiters: make(map[string]chan checkStateSnapshot, len(prs)),
-		waiters:        make(map[string][]chan checkStateSnapshot, len(prs)),
-		wake:           make(chan struct{}, 1),
-	}
-	// The first batch can finish before a merge task starts waiting.
-	for _, pr := range prs {
-		if pr.NodeID == "" || b.initialWaiters[pr.NodeID] != nil {
-			continue
-		}
-		ch := make(chan checkStateSnapshot, 1)
-		b.initialWaiters[pr.NodeID] = ch
-		b.waiters[pr.NodeID] = []chan checkStateSnapshot{ch}
-	}
-	return b
-}
-
-func (b *checkStateBatcher) notify() {
-	select {
-	case b.wake <- struct{}{}:
-	default:
-	}
-}
-
-func (b *checkStateBatcher) register(nodeID string) chan checkStateSnapshot {
-	b.mu.Lock()
-	ch := b.initialWaiters[nodeID]
-	if ch != nil {
-		delete(b.initialWaiters, nodeID)
-	} else {
-		ch = make(chan checkStateSnapshot, 1)
-		b.waiters[nodeID] = append(b.waiters[nodeID], ch)
-	}
-	b.mu.Unlock()
-
-	b.notify()
-	return ch
-}
-
-func (b *checkStateBatcher) unregister(nodeID string, ch chan checkStateSnapshot) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	waiters := b.waiters[nodeID]
-	for i, waiter := range waiters {
-		if waiter != ch {
-			continue
-		}
-		waiters = append(waiters[:i], waiters[i+1:]...)
-		break
-	}
-	if len(waiters) == 0 {
-		delete(b.waiters, nodeID)
-		return
-	}
-	b.waiters[nodeID] = waiters
-}
-
-func (b *checkStateBatcher) pendingIDs() []string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	ids := make([]string, 0, len(b.waiters))
-	for id := range b.waiters {
-		ids = append(ids, id)
-	}
-	return ids
-}
-
-func deliverCheckState(ch chan checkStateSnapshot, snapshot checkStateSnapshot) {
-	select {
-	case ch <- snapshot:
-	default:
-		select {
-		case <-ch:
-		default:
-		}
-		ch <- snapshot
-	}
-}
-
-func (b *checkStateBatcher) broadcast(nodeID string, snapshot checkStateSnapshot) {
-	b.mu.Lock()
-	waiters := append([]chan checkStateSnapshot(nil), b.waiters[nodeID]...)
-	b.mu.Unlock()
-
-	for _, ch := range waiters {
-		deliverCheckState(ch, snapshot)
-	}
-}
-
-func (b *checkStateBatcher) run(ctx context.Context) {
-	for {
-		ids := b.pendingIDs()
-		if len(ids) == 0 {
-			select {
-			case <-ctx.Done():
-				return
-			case <-b.wake:
-				continue
-			}
-		}
-
-		results, err := b.runner.queryCheckStates(ids)
-		if err != nil {
-			for _, id := range ids {
-				b.broadcast(id, checkStateSnapshot{state: checksNone, err: err})
-			}
-		} else {
-			for _, id := range ids {
-				b.broadcast(id, results[id])
-			}
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(forceMergeInterval):
-		}
-	}
-}
-
-func (b *checkStateBatcher) wait(
-	ctx context.Context,
-	pr github.PullRequest,
-	update *clog.Update,
-) error {
-	ch := b.register(pr.NodeID)
-	defer b.unregister(pr.NodeID, ch)
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case snapshot := <-ch:
-			if snapshot.err != nil {
-				return fmt.Errorf("querying check status for %s: %w", pr.URL, snapshot.err)
-			}
-			if snapshot.prState == "MERGED" {
-				if update != nil {
-					update.Msg("PR already merged").SetSymbol(activeIcons.Check).Send()
-				}
-				return fmt.Errorf("PR already merged: %s", pr.URL)
-			}
-			if snapshot.prState == "CLOSED" {
-				if update != nil {
-					update.Msg("PR was closed").
-						SetSymbol(activeIcons.Cross).
-						SetLevel(clog.LevelWarn).
-						Send()
-				}
-				return fmt.Errorf("PR was closed: %s", pr.URL)
-			}
-
-			switch snapshot.state {
-			case checksSuccess:
-				if update != nil {
-					update.Msg("All checks passed").Send()
-				}
-				return nil
-			case checksFailed:
-				if update != nil {
-					update.Msg("Checks failed").
-						SetSymbol(activeIcons.Cross).
-						SetLevel(clog.LevelError).
-						Send()
-				}
-				return fmt.Errorf("checks failed for %s", pr.URL)
-			case checksPending:
-				if update != nil {
-					update.Msg("Waiting for checks").Send()
-				}
-			case checksNone:
-				if update != nil {
-					update.Msg("No checks configured").Send()
-				}
-				return nil
-			}
-		}
-	}
-}
-
-// Check sort priorities: failures first, in-progress, successes, skipped last.
-const (
-	checkOrderFailure    = iota // 0
-	checkOrderInProgress        // 1
-	checkOrderSuccess           // 2
-	checkOrderSkipped           // 3
-)
-
-func sortChecks(checks []PRCheck) {
-	slices.SortStableFunc(checks, func(a, b PRCheck) int {
-		if d := checkSortOrder(a) - checkSortOrder(b); d != 0 {
-			return d
-		}
-		if a.Duration != b.Duration {
-			return int(a.Duration - b.Duration)
-		}
-		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-	})
-}
-
-func mapStatusContextState(state string) (string, string) {
-	switch strings.ToUpper(state) {
-	case valueCISuccess:
-		return ciStatusCompleted, github.CIStatusSuccess
-	case valueCIFailure, valueCIError:
-		return ciStatusCompleted, github.CIStatusFailure
-	case valueCIPending, valueCIExpected:
-		return github.CIStatusPending, ""
-	default:
-		return github.CIStatusPending, ""
-	}
-}
-
-type detailCheckNode struct {
-	TypeName    string     `json:"__typename"`
-	Name        string     `json:"name"`
-	Status      string     `json:"status"`
-	Conclusion  string     `json:"conclusion"`
-	StartedAt   *time.Time `json:"startedAt"`
-	CompletedAt *time.Time `json:"completedAt"`
-	Context     string     `json:"context"`
-	State       string     `json:"state"`
-}
-
-func appendCheckNodes(checks []PRCheck, nodes []detailCheckNode) []PRCheck {
-	for _, node := range nodes {
-		switch node.TypeName {
-		case "CheckRun":
-			var dur time.Duration
-			if node.StartedAt != nil && node.CompletedAt != nil {
-				dur = node.CompletedAt.Sub(*node.StartedAt)
-			}
-			checks = append(checks, PRCheck{
-				Name:       node.Name,
-				Status:     strings.ToLower(node.Status),
-				Conclusion: strings.ToLower(node.Conclusion),
-				Duration:   dur,
-			})
-		case "StatusContext":
-			status, conclusion := mapStatusContextState(node.State)
-			checks = append(checks, PRCheck{
-				Name:       node.Context,
-				Status:     status,
-				Conclusion: conclusion,
-			})
-		}
-	}
-	return checks
-}
-
 func (a *ActionRunner) fetchChecksGraphQL(nodeID string) ([]PRCheck, error) {
 	if a.gql == nil {
 		return nil, fmt.Errorf("GraphQL client is not configured")
@@ -1931,30 +1527,6 @@ func (a *ActionRunner) fetchChecksGraphQL(nodeID string) ([]PRCheck, error) {
 	return checks, nil
 }
 
-// checkSortOrder returns a sort key for PRCheck: failures first, then
-// in-progress, then successes, then skipped/neutral last.
-func checkSortOrder(c PRCheck) int {
-	if c.Status != ciStatusCompleted {
-		return checkOrderInProgress
-	}
-	switch c.Conclusion {
-	case github.CIStatusFailure, github.CIConclusionTimedOut, github.CIConclusionCancelled,
-		github.CIConclusionActionRequired, github.CIConclusionStale:
-		return checkOrderFailure
-	case github.CIStatusSuccess:
-		return checkOrderSuccess
-	case github.CIConclusionSkipped, github.CIConclusionNeutral:
-		return checkOrderSkipped
-	default:
-		return checkOrderSuccess
-	}
-}
-
-const (
-	forceMergeInterval   = 5 * time.Second // polling interval for check status
-	forceMergeMaxRetries = 3               // silent retry attempts for the merge mutation
-)
-
 // waitForChecks polls the PR's statusCheckRollup until checks pass, fail, or the PR is no longer open.
 func (a *ActionRunner) waitForChecks(
 	ctx context.Context,
@@ -2023,65 +1595,6 @@ func (a *ActionRunner) waitForChecks(
 			}
 			return nil
 		}
-	}
-}
-
-func resolveCheckStateSnapshot(node checkStateQueryNode) checkStateSnapshot {
-	prState := node.State
-
-	var rollupState string
-	var contexts []struct {
-		Status string `json:"status"`
-		State  string `json:"state"`
-	}
-	if len(node.Commits.Nodes) > 0 {
-		if r := node.Commits.Nodes[0].Commit.StatusCheckRollup; r != nil {
-			rollupState = r.State
-			contexts = r.Contexts.Nodes
-		}
-	}
-
-	anyInProgress := false
-	for _, c := range contexts {
-		if c.Status == valueCIInProgress || c.Status == valueCIQueued ||
-			c.State == valueCIPending || c.State == valueCIExpected {
-			anyInProgress = true
-			break
-		}
-	}
-
-	// UNKNOWN means GitHub hasn't determined merge-readiness yet - checks are
-	// being rescheduled after a recent push. Treat it as pending regardless of
-	// what statusCheckRollup reports.
-	if node.MergeStateStatus == valueCIUnknown {
-		return checkStateSnapshot{state: checksPending, prState: prState}
-	}
-
-	// Empty rollup with a non-CLEAN merge state means checks are still being
-	// registered (e.g. immediately after a push). Treat as pending, not as
-	// "no checks configured".
-	if rollupState == "" {
-		if node.MergeStateStatus == "CLEAN" {
-			return checkStateSnapshot{state: checksNone, prState: prState}
-		}
-		return checkStateSnapshot{state: checksPending, prState: prState}
-	}
-
-	// Even if the aggregate rollup shows SUCCESS, individual runs may still be
-	// IN_PROGRESS or QUEUED (e.g. newly scheduled after a push). Wait for them.
-	if anyInProgress {
-		return checkStateSnapshot{state: checksPending, prState: prState}
-	}
-
-	switch rollupState {
-	case valueCISuccess:
-		return checkStateSnapshot{state: checksSuccess, prState: prState}
-	case valueCIFailure, valueCIError:
-		return checkStateSnapshot{state: checksFailed, prState: prState}
-	case valueCIPending, valueCIExpected:
-		return checkStateSnapshot{state: checksPending, prState: prState}
-	default:
-		return checkStateSnapshot{state: checksNone, prState: prState}
 	}
 }
 
@@ -2190,4 +1703,493 @@ func (a *ActionRunner) forceMergePR(nodeID, head string) error {
 		map[string]any{"input": input},
 		&result,
 	)
+}
+
+// approveOutcome reports what approvePR did.
+type approveOutcome int
+
+// prHead identifies a PR's head branch. Repo is nil once a fork is deleted.
+type prHead struct {
+	Ref  string `json:"ref"`
+	Repo *struct {
+		FullName string `json:"full_name"`
+	} `json:"repo"`
+}
+
+// PRDetail holds the full detail for a PR detail view.
+type PRDetail struct {
+	headSHA        string
+	baseRef        string
+	Body           string              `json:"body"`
+	MergeableState string              `json:"mergeableState"` // clean, dirty, unstable, behind, blocked, unknown
+	MergeStatus    *github.MergeStatus `json:"mergeStatus"`
+	Reviews        []PRReview          `json:"reviews"`
+	Checks         []PRCheck           `json:"checks"`
+	Files          []PRFile            `json:"files"`
+}
+
+// PRCheck holds a single CI check run.
+type PRCheck struct {
+	Name       string        `json:"name"`
+	Status     string        `json:"status"`     // queued, in_progress, completed, waiting, requested, pending
+	Conclusion string        `json:"conclusion"` // success, failure, neutral, cancelled, skipped, timed_out, action_required, stale
+	Duration   time.Duration `json:"duration"`
+}
+
+// PRReview holds a single review.
+type PRReview struct {
+	User  string `json:"user"`
+	State string `json:"state"` // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED, PENDING
+}
+
+// PRFile holds a changed file in a PR.
+type PRFile struct {
+	Filename  string `json:"filename"`
+	Status    string `json:"status"` // added, modified, removed, renamed
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
+type detailPageInfo struct {
+	HasNextPage bool    `json:"hasNextPage"`
+	EndCursor   *string `json:"endCursor"`
+}
+
+type prDetailFirstPage struct {
+	BaseRef        string
+	HeadSHA        string
+	Body           string
+	MergeableState string
+	MergeStatus    github.MergeStatus
+	Reviews        []PRReview
+	ReviewsPage    detailPageInfo
+	Files          []PRFile
+	FilesPage      detailPageInfo
+	Checks         []PRCheck
+	ChecksPage     detailPageInfo
+}
+
+// checkState represents the aggregate CI check state for a PR.
+type checkState int
+
+type checkStateSnapshot struct {
+	state   checkState
+	prState string
+	err     error
+}
+
+type checkStateQueryNode struct {
+	ID               string `json:"id"`
+	State            string `json:"state"`
+	MergeStateStatus string `json:"mergeStateStatus"`
+	Commits          struct {
+		Nodes []struct {
+			Commit struct {
+				StatusCheckRollup *struct {
+					State    string `json:"state"`
+					Contexts struct {
+						Nodes []struct {
+							Status string `json:"status"` // CheckRun: QUEUED, IN_PROGRESS, COMPLETED
+							State  string `json:"state"`  // StatusContext: ERROR, EXPECTED, FAILURE, PENDING, SUCCESS
+						} `json:"nodes"`
+					} `json:"contexts"`
+				} `json:"statusCheckRollup"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"commits"`
+}
+
+type checkStateBatcher struct {
+	runner         *ActionRunner
+	mu             sync.Mutex
+	initialWaiters map[string]chan checkStateSnapshot
+	waiters        map[string][]chan checkStateSnapshot
+	wake           chan struct{}
+}
+
+func newCheckStateBatcher(a *ActionRunner, prs []github.PullRequest) *checkStateBatcher {
+	b := &checkStateBatcher{
+		runner:         a,
+		initialWaiters: make(map[string]chan checkStateSnapshot, len(prs)),
+		waiters:        make(map[string][]chan checkStateSnapshot, len(prs)),
+		wake:           make(chan struct{}, 1),
+	}
+	// The first batch can finish before a merge task starts waiting.
+	for _, pr := range prs {
+		if pr.NodeID == "" || b.initialWaiters[pr.NodeID] != nil {
+			continue
+		}
+		ch := make(chan checkStateSnapshot, 1)
+		b.initialWaiters[pr.NodeID] = ch
+		b.waiters[pr.NodeID] = []chan checkStateSnapshot{ch}
+	}
+	return b
+}
+
+func (b *checkStateBatcher) notify() {
+	select {
+	case b.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (b *checkStateBatcher) register(nodeID string) chan checkStateSnapshot {
+	b.mu.Lock()
+	ch := b.initialWaiters[nodeID]
+	if ch != nil {
+		delete(b.initialWaiters, nodeID)
+	} else {
+		ch = make(chan checkStateSnapshot, 1)
+		b.waiters[nodeID] = append(b.waiters[nodeID], ch)
+	}
+	b.mu.Unlock()
+
+	b.notify()
+	return ch
+}
+
+func (b *checkStateBatcher) unregister(nodeID string, ch chan checkStateSnapshot) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	waiters := b.waiters[nodeID]
+	for i, waiter := range waiters {
+		if waiter != ch {
+			continue
+		}
+		waiters = append(waiters[:i], waiters[i+1:]...)
+		break
+	}
+	if len(waiters) == 0 {
+		delete(b.waiters, nodeID)
+		return
+	}
+	b.waiters[nodeID] = waiters
+}
+
+func (b *checkStateBatcher) pendingIDs() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	ids := make([]string, 0, len(b.waiters))
+	for id := range b.waiters {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+func (b *checkStateBatcher) broadcast(nodeID string, snapshot checkStateSnapshot) {
+	b.mu.Lock()
+	waiters := append([]chan checkStateSnapshot(nil), b.waiters[nodeID]...)
+	b.mu.Unlock()
+
+	for _, ch := range waiters {
+		deliverCheckState(ch, snapshot)
+	}
+}
+
+func (b *checkStateBatcher) run(ctx context.Context) {
+	for {
+		ids := b.pendingIDs()
+		if len(ids) == 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-b.wake:
+				continue
+			}
+		}
+
+		results, err := b.runner.queryCheckStates(ids)
+		if err != nil {
+			for _, id := range ids {
+				b.broadcast(id, checkStateSnapshot{state: checksNone, err: err})
+			}
+		} else {
+			for _, id := range ids {
+				b.broadcast(id, results[id])
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(forceMergeInterval):
+		}
+	}
+}
+
+func (b *checkStateBatcher) wait(
+	ctx context.Context,
+	pr github.PullRequest,
+	update *clog.Update,
+) error {
+	ch := b.register(pr.NodeID)
+	defer b.unregister(pr.NodeID, ch)
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case snapshot := <-ch:
+			if snapshot.err != nil {
+				return fmt.Errorf("querying check status for %s: %w", pr.URL, snapshot.err)
+			}
+			if snapshot.prState == "MERGED" {
+				if update != nil {
+					update.Msg("PR already merged").SetSymbol(activeIcons.Check).Send()
+				}
+				return fmt.Errorf("PR already merged: %s", pr.URL)
+			}
+			if snapshot.prState == "CLOSED" {
+				if update != nil {
+					update.Msg("PR was closed").
+						SetSymbol(activeIcons.Cross).
+						SetLevel(clog.LevelWarn).
+						Send()
+				}
+				return fmt.Errorf("PR was closed: %s", pr.URL)
+			}
+
+			switch snapshot.state {
+			case checksSuccess:
+				if update != nil {
+					update.Msg("All checks passed").Send()
+				}
+				return nil
+			case checksFailed:
+				if update != nil {
+					update.Msg("Checks failed").
+						SetSymbol(activeIcons.Cross).
+						SetLevel(clog.LevelError).
+						Send()
+				}
+				return fmt.Errorf("checks failed for %s", pr.URL)
+			case checksPending:
+				if update != nil {
+					update.Msg("Waiting for checks").Send()
+				}
+			case checksNone:
+				if update != nil {
+					update.Msg("No checks configured").Send()
+				}
+				return nil
+			}
+		}
+	}
+}
+
+type detailCheckNode struct {
+	TypeName    string     `json:"__typename"`
+	Name        string     `json:"name"`
+	Status      string     `json:"status"`
+	Conclusion  string     `json:"conclusion"`
+	StartedAt   *time.Time `json:"startedAt"`
+	CompletedAt *time.Time `json:"completedAt"`
+	Context     string     `json:"context"`
+	State       string     `json:"state"`
+}
+
+// jsonBody marshals v to a JSON io.Reader for REST API calls.
+func jsonBody(v any) *bytes.Buffer {
+	// json.Marshal only fails for unmarshalable types (channels, funcs, etc.);
+	// all callers pass simple map[string]string literals, so the error is safe to ignore.
+	b, _ := json.Marshal(v)
+	return bytes.NewBuffer(b)
+}
+
+// fetchPRStatus also checks lifecycle state when a cached review is reopened.
+func fetchPRStatus(gql *api.GraphQLClient, pr github.PullRequest) (github.PullRequest, error) {
+	if gql == nil || pr.NodeID == "" {
+		return pr, fmt.Errorf("GraphQL client unavailable")
+	}
+	snapshot := []github.PullRequest{pr}
+	err := refreshEventFields(
+		gql,
+		snapshot,
+		event.Changes{github.MakePRKey(pr): event.ScopeStatusAndReviews},
+		listMetadataRequest{automerge: true, mergeStatus: true, viewerApproval: true},
+	)
+	return snapshot[0], err
+}
+
+func isNoMergeQueueError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "no merge queue found")
+}
+
+func normalizePRFileStatus(changeType string) string {
+	switch strings.ToLower(changeType) {
+	case valueDeleted:
+		return valueRemoved
+	default:
+		return strings.ToLower(changeType)
+	}
+}
+
+func appendLatestReviews(detail *PRDetail, seen map[string]int, reviews []PRReview) {
+	for _, review := range reviews {
+		if review.User == "" {
+			continue
+		}
+		if idx, ok := seen[review.User]; ok {
+			detail.Reviews[idx] = review
+			continue
+		}
+		seen[review.User] = len(detail.Reviews)
+		detail.Reviews = append(detail.Reviews, review)
+	}
+}
+
+// isBranchUpToDateErr reports whether err is GitHub's 422 response indicating
+// the PR branch has no new commits on the base branch (i.e. already up-to-date).
+func isBranchUpToDateErr(err error) bool {
+	var httpErr *api.HTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusUnprocessableEntity {
+		return false
+	}
+	return strings.Contains(httpErr.Message, "no new commits")
+}
+
+func deliverCheckState(ch chan checkStateSnapshot, snapshot checkStateSnapshot) {
+	select {
+	case ch <- snapshot:
+	default:
+		select {
+		case <-ch:
+		default:
+		}
+		ch <- snapshot
+	}
+}
+
+func sortChecks(checks []PRCheck) {
+	slices.SortStableFunc(checks, func(a, b PRCheck) int {
+		if d := checkSortOrder(a) - checkSortOrder(b); d != 0 {
+			return d
+		}
+		if a.Duration != b.Duration {
+			return int(a.Duration - b.Duration)
+		}
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+}
+
+func mapStatusContextState(state string) (string, string) {
+	switch strings.ToUpper(state) {
+	case valueCISuccess:
+		return ciStatusCompleted, github.CIStatusSuccess
+	case valueCIFailure, valueCIError:
+		return ciStatusCompleted, github.CIStatusFailure
+	case valueCIPending, valueCIExpected:
+		return github.CIStatusPending, ""
+	default:
+		return github.CIStatusPending, ""
+	}
+}
+
+func appendCheckNodes(checks []PRCheck, nodes []detailCheckNode) []PRCheck {
+	for _, node := range nodes {
+		switch node.TypeName {
+		case "CheckRun":
+			var dur time.Duration
+			if node.StartedAt != nil && node.CompletedAt != nil {
+				dur = node.CompletedAt.Sub(*node.StartedAt)
+			}
+			checks = append(checks, PRCheck{
+				Name:       node.Name,
+				Status:     strings.ToLower(node.Status),
+				Conclusion: strings.ToLower(node.Conclusion),
+				Duration:   dur,
+			})
+		case "StatusContext":
+			status, conclusion := mapStatusContextState(node.State)
+			checks = append(checks, PRCheck{
+				Name:       node.Context,
+				Status:     status,
+				Conclusion: conclusion,
+			})
+		}
+	}
+	return checks
+}
+
+// checkSortOrder returns a sort key for PRCheck: failures first, then
+// in-progress, then successes, then skipped/neutral last.
+func checkSortOrder(c PRCheck) int {
+	if c.Status != ciStatusCompleted {
+		return checkOrderInProgress
+	}
+	switch c.Conclusion {
+	case github.CIStatusFailure, github.CIConclusionTimedOut, github.CIConclusionCancelled,
+		github.CIConclusionActionRequired, github.CIConclusionStale:
+		return checkOrderFailure
+	case github.CIStatusSuccess:
+		return checkOrderSuccess
+	case github.CIConclusionSkipped, github.CIConclusionNeutral:
+		return checkOrderSkipped
+	default:
+		return checkOrderSuccess
+	}
+}
+
+func resolveCheckStateSnapshot(node checkStateQueryNode) checkStateSnapshot {
+	prState := node.State
+
+	var rollupState string
+	var contexts []struct {
+		Status string `json:"status"`
+		State  string `json:"state"`
+	}
+	if len(node.Commits.Nodes) > 0 {
+		if r := node.Commits.Nodes[0].Commit.StatusCheckRollup; r != nil {
+			rollupState = r.State
+			contexts = r.Contexts.Nodes
+		}
+	}
+
+	anyInProgress := false
+	for _, c := range contexts {
+		if c.Status == valueCIInProgress || c.Status == valueCIQueued ||
+			c.State == valueCIPending || c.State == valueCIExpected {
+			anyInProgress = true
+			break
+		}
+	}
+
+	// UNKNOWN means GitHub hasn't determined merge-readiness yet - checks are
+	// being rescheduled after a recent push. Treat it as pending regardless of
+	// what statusCheckRollup reports.
+	if node.MergeStateStatus == valueCIUnknown {
+		return checkStateSnapshot{state: checksPending, prState: prState}
+	}
+
+	// Empty rollup with a non-CLEAN merge state means checks are still being
+	// registered (e.g. immediately after a push). Treat as pending, not as
+	// "no checks configured".
+	if rollupState == "" {
+		if node.MergeStateStatus == "CLEAN" {
+			return checkStateSnapshot{state: checksNone, prState: prState}
+		}
+		return checkStateSnapshot{state: checksPending, prState: prState}
+	}
+
+	// Even if the aggregate rollup shows SUCCESS, individual runs may still be
+	// IN_PROGRESS or QUEUED (e.g. newly scheduled after a push). Wait for them.
+	if anyInProgress {
+		return checkStateSnapshot{state: checksPending, prState: prState}
+	}
+
+	switch rollupState {
+	case valueCISuccess:
+		return checkStateSnapshot{state: checksSuccess, prState: prState}
+	case valueCIFailure, valueCIError:
+		return checkStateSnapshot{state: checksFailed, prState: prState}
+	case valueCIPending, valueCIExpected:
+		return checkStateSnapshot{state: checksPending, prState: prState}
+	default:
+		return checkStateSnapshot{state: checksNone, prState: prState}
+	}
 }

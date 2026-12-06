@@ -17,15 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func refreshTestPR(number int) github.PullRequest {
-	pr := prtest.PR(number)
-	pr.NodeID = fmt.Sprintf("PR_%d", number)
-	pr.HeadSHA = fmt.Sprintf("head-%d", number)
-	pr.MergeStatus = github.MergeStatusReady
-	pr.StatusFetchedAt = time.Now().Add(-45 * time.Second)
-	return pr
-}
-
 func TestPeriodicMetadataPolicy(t *testing.T) {
 	pr := refreshTestPR(1)
 	pr.ViewerIsAuthor = true
@@ -347,4 +338,13 @@ func TestGraphQLQueriesPreserveConditionalResponses(t *testing.T) {
 			require.Equal(t, string(body), githubtest.ReadBody(t, req.Body))
 		})
 	}
+}
+
+func refreshTestPR(number int) github.PullRequest {
+	pr := prtest.PR(number)
+	pr.NodeID = fmt.Sprintf("PR_%d", number)
+	pr.HeadSHA = fmt.Sprintf("head-%d", number)
+	pr.MergeStatus = github.MergeStatusReady
+	pr.StatusFetchedAt = time.Now().Add(-45 * time.Second)
+	return pr
 }

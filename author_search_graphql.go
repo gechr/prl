@@ -20,25 +20,6 @@ const compactAuthorPage = `query AuthorCandidates($q:String!,$after:String){
 	}
 }`
 
-// Divide whole seconds into disjoint ranges in API sort order.
-func (w searchWindow) partitions(count int, order string) []searchWindow {
-	start, end := w.first.Unix(), w.last.Unix()+1
-	if start >= end {
-		return nil
-	}
-	n := min(int64(count), end-start)
-	windows := make([]searchWindow, n)
-	for i := range n {
-		first := start + i*(end-start)/n
-		last := start + (i+1)*(end-start)/n - 1
-		windows[i] = searchWindow{time.Unix(first, 0).UTC(), time.Unix(last, 0).UTC()}
-	}
-	if order == valueDesc {
-		slices.Reverse(windows)
-	}
-	return windows
-}
-
 type authorCandidateScan struct {
 	gql                        *api.GraphQLClient
 	query, author, sort, order string
@@ -108,6 +89,25 @@ func (s authorCandidateScan) ids(ctx context.Context, w searchWindow, limit int)
 		}
 		after = &next
 	}
+}
+
+// Divide whole seconds into disjoint ranges in API sort order.
+func (w searchWindow) partitions(count int, order string) []searchWindow {
+	start, end := w.first.Unix(), w.last.Unix()+1
+	if start >= end {
+		return nil
+	}
+	n := min(int64(count), end-start)
+	windows := make([]searchWindow, n)
+	for i := range n {
+		first := start + i*(end-start)/n
+		last := start + (i+1)*(end-start)/n - 1
+		windows[i] = searchWindow{time.Unix(first, 0).UTC(), time.Unix(last, 0).UTC()}
+	}
+	if order == valueDesc {
+		slices.Reverse(windows)
+	}
+	return windows
 }
 
 func compactAuthorSearch(

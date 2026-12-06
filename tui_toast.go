@@ -24,6 +24,8 @@ const (
 	toastSlideDuration = 150 * time.Millisecond
 )
 
+var flashLineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", constant.Newline, " ")
+
 type toastID uint64
 
 type toastExpiredMsg toastID
@@ -103,14 +105,6 @@ func (s *toastStack) remove(id toastID) {
 	}
 }
 
-func toastSubject(subject, url string) string {
-	text := styleRef.Render(subject)
-	if url != "" {
-		text = ansi.Force().Hyperlink(url, text)
-	}
-	return text
-}
-
 func (m *tuiModel) setPendingToast(verb, subject, url string) toastID {
 	text := m.styles.statusPending.Render(verb)
 	if subject != "" {
@@ -171,14 +165,6 @@ func (m *tuiModel) updateToastAnimations(msg tea.Msg) tea.Cmd {
 	return tea.Batch(cmds[:m.toasts.count+1]...)
 }
 
-func flashPending(m *tuiModel, verb string, pr *github.PullRequest) toastID {
-	return m.setPendingToast(verb, pr.Ref(), "")
-}
-
-func flashResult(m *tuiModel, action, ref, url string, isErr bool) tea.Cmd {
-	return tuiFlashMessage(m, m.toastResultText(action, ref, url, isErr), isErr)
-}
-
 func (m tuiModel) toastResultText(action, ref, url string, isErr bool) string {
 	if isErr {
 		return fmt.Sprintf("%s %s", action, ref)
@@ -186,19 +172,11 @@ func (m tuiModel) toastResultText(action, ref, url string, isErr bool) string {
 	return m.styles.statusAction.Render(action) + " " + toastSubject(ref, url)
 }
 
-func tuiFlashMessage(m *tuiModel, text string, isErr bool) tea.Cmd {
-	id := m.completingToast
-	m.completingToast = 0
-	return m.finishToast(id, text, isErr)
-}
-
 func (m *tuiModel) finishToast(id toastID, text string, isErr bool) tea.Cmd {
 	id = m.toasts.finish(id, text, isErr)
 	m.stopToastBorderIfIdle()
 	return scheduleTick(tuiStatusFlash, toastExpiredMsg(id))
 }
-
-var flashLineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", constant.Newline, " ")
 
 func (m tuiModel) withStatusToast(body bloom.Child, height int) bloom.Child {
 	if m.toasts.count == 0 || height <= 0 || m.width <= 0 {
@@ -286,4 +264,26 @@ func (m tuiModel) statusToastPanel(box lg.Style, content bloom.Child, pending bo
 		panel = panel.BorderFx(m.toastBorder.Float(), chase)
 	}
 	return panel
+}
+
+func toastSubject(subject, url string) string {
+	text := styleRef.Render(subject)
+	if url != "" {
+		text = ansi.Force().Hyperlink(url, text)
+	}
+	return text
+}
+
+func flashPending(m *tuiModel, verb string, pr *github.PullRequest) toastID {
+	return m.setPendingToast(verb, pr.Ref(), "")
+}
+
+func flashResult(m *tuiModel, action, ref, url string, isErr bool) tea.Cmd {
+	return tuiFlashMessage(m, m.toastResultText(action, ref, url, isErr), isErr)
+}
+
+func tuiFlashMessage(m *tuiModel, text string, isErr bool) tea.Cmd {
+	id := m.completingToast
+	m.completingToast = 0
+	return m.finishToast(id, text, isErr)
 }

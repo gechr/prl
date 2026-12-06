@@ -24,31 +24,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func inlineDiffModel(
-	t *testing.T,
-	width int,
-	theme string,
-	transport githubtest.RoundTripFunc,
-) tuiModel {
-	t.Helper()
-	m := nativeDiffModel(t, width, config.TUIDiffConfig{Theme: theme})
-	m.applyWindowSize(width, 24)
-	m.actions = testActionRunner(t, transport)
-	m.diffCache = map[github.PRKey]diffFetchedMsg{
-		m.diffKey: {
-			key:         m.diffKey,
-			diff:        m.diff,
-			patch:       m.patch,
-			headSHA:     "revision-one",
-			base:        diffBase{Ref: "main", SHA: "base-one"},
-			patchDigest: hashString(m.diff),
-			fetchedAt:   time.Now(),
-		},
-	}
-	m.syncDiffView()
-	return m
-}
-
 func TestInlineGutterAndComposerGeometry(t *testing.T) {
 	const width = 171
 	for _, theme := range []string{config.ThemeDark, config.ThemeLight} {
@@ -1221,4 +1196,29 @@ func TestResolveInlineThread(t *testing.T) {
 		Wait("permission changed").
 		Assert("Resolve").
 		AssertNot("Unresolve")
+}
+
+func inlineDiffModel(
+	t *testing.T,
+	width int,
+	theme string,
+	transport githubtest.RoundTripFunc,
+) tuiModel {
+	t.Helper()
+	m := nativeDiffModel(t, width, config.TUIDiffConfig{Theme: theme})
+	m.applyWindowSize(width, 24)
+	m.actions = testActionRunner(t, transport)
+	m.diffCache = map[github.PRKey]diffFetchedMsg{
+		m.diffKey: {
+			key:         m.diffKey,
+			diff:        m.diff,
+			patch:       m.patch,
+			headSHA:     "revision-one",
+			base:        diffBase{Ref: "main", SHA: "base-one"},
+			patchDigest: hashString(m.diff),
+			fetchedAt:   time.Now(),
+		},
+	}
+	m.syncDiffView()
+	return m
 }

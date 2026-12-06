@@ -29,51 +29,14 @@ import (
 
 var errApproveTest = errors.New("approve failed")
 
-func approvalTestModel(review string, prs ...github.PullRequest) tuiModel {
-	cli := testCLI()
-	cli.Review = review
-	items := make([]PRRowModel, len(prs))
-	rows := make([]TableRow, len(prs))
-	for i, pr := range prs {
-		items[i] = PRRowModel{PR: pr, MergeStatus: pr.MergeStatus}
-		rows[i] = TableRow{Item: items[i]}
+func (m *tuiModel) cacheDiffForTest(key github.PRKey, headSHA string) {
+	if m.diffCache == nil {
+		m.diffCache = make(map[github.PRKey]diffFetchedMsg)
 	}
-	return tuiModel{
-		cli:           cli,
-		items:         items,
-		confirmed:     newConfirmedPRList(items),
-		rows:          rows,
-		selected:      make(github.PRKeys),
-		styles:        newTuiStyles(),
-		login:         "viewer",
-		metadataCache: newListMetadataCache(),
-		width:         80,
-		height:        20,
-		p:             testPRL,
+	m.diffCache[key] = diffFetchedMsg{
+		index: -1, key: key, headSHA: headSHA, base: reviewTestBase(),
+		patchDigest: hashString(""), fetchedAt: time.Now(),
 	}
-}
-
-func updateModel(t *testing.T, m tuiModel, msg tea.Msg) (tuiModel, tea.Cmd) {
-	t.Helper()
-	model, cmd := m.Update(msg)
-	tm, ok := model.(tuiModel)
-	require.True(t, ok)
-	return tm, cmd
-}
-
-func pressKey(t *testing.T, m tuiModel, keyText string) (tuiModel, tea.Cmd) {
-	t.Helper()
-	return updateModel(t, m, tea.KeyPressMsg{Code: rune(keyText[0]), Text: keyText})
-}
-
-// isShown reports whether key's row is in the visible list.
-func isShown(m tuiModel, key github.PRKey) bool {
-	idx := m.resolveIndex(key, -1)
-	return idx >= 0 && !m.isRowHidden(idx)
-}
-
-func approvedMsg(key github.PRKey, err error) actionMsg {
-	return actionMsg{key: key, index: -1, ref: string(key), action: tuiActionApproved, err: err}
 }
 
 func TestApprovalHelpMatchesViewerState(t *testing.T) {
@@ -526,29 +489,6 @@ func TestApproveMergeBatchSettlesApprovalAndMergeFailures(t *testing.T) {
 	require.False(t, isShown(m, k1))
 	require.True(t, isShown(m, k2))
 	require.True(t, m.toasts.latest().isErr)
-}
-
-// diffTestModel shows the first PR's diff with the rest queued.
-func diffTestModel(prs ...github.PullRequest) tuiModel {
-	m := approvalTestModel("", prs...)
-	m.view = tuiViewDiff
-	m.diffKey = github.MakePRKey(prs[0])
-	for _, pr := range prs[1:] {
-		m.diffQueue = append(m.diffQueue, github.MakePRKey(pr))
-	}
-	m.diffQueueTotal = len(prs)
-	m.diffQueuePos = 1
-	return m
-}
-
-func (m *tuiModel) cacheDiffForTest(key github.PRKey, headSHA string) {
-	if m.diffCache == nil {
-		m.diffCache = make(map[github.PRKey]diffFetchedMsg)
-	}
-	m.diffCache[key] = diffFetchedMsg{
-		index: -1, key: key, headSHA: headSHA, base: reviewTestBase(),
-		patchDigest: hashString(""), fetchedAt: time.Now(),
-	}
 }
 
 func TestDiffApproveAdvancesInstantlyToPrefetchedDiff(t *testing.T) {
@@ -1257,4 +1197,64 @@ func TestFailedApprovalProjectsLatestConfirmedRead(t *testing.T) {
 	m.settleApprovals([]approvalResult{{key: key, err: errApproveTest}})
 	require.True(t, m.confirmed.get(key).ViewerApproved)
 	require.True(t, m.prForKey(key).ViewerApproved)
+}
+
+func approvalTestModel(review string, prs ...github.PullRequest) tuiModel {
+	cli := testCLI()
+	cli.Review = review
+	items := make([]PRRowModel, len(prs))
+	rows := make([]TableRow, len(prs))
+	for i, pr := range prs {
+		items[i] = PRRowModel{PR: pr, MergeStatus: pr.MergeStatus}
+		rows[i] = TableRow{Item: items[i]}
+	}
+	return tuiModel{
+		cli:           cli,
+		items:         items,
+		confirmed:     newConfirmedPRList(items),
+		rows:          rows,
+		selected:      make(github.PRKeys),
+		styles:        newTuiStyles(),
+		login:         "viewer",
+		metadataCache: newListMetadataCache(),
+		width:         80,
+		height:        20,
+		p:             testPRL,
+	}
+}
+
+func updateModel(t *testing.T, m tuiModel, msg tea.Msg) (tuiModel, tea.Cmd) {
+	t.Helper()
+	model, cmd := m.Update(msg)
+	tm, ok := model.(tuiModel)
+	require.True(t, ok)
+	return tm, cmd
+}
+
+func pressKey(t *testing.T, m tuiModel, keyText string) (tuiModel, tea.Cmd) {
+	t.Helper()
+	return updateModel(t, m, tea.KeyPressMsg{Code: rune(keyText[0]), Text: keyText})
+}
+
+// isShown reports whether key's row is in the visible list.
+func isShown(m tuiModel, key github.PRKey) bool {
+	idx := m.resolveIndex(key, -1)
+	return idx >= 0 && !m.isRowHidden(idx)
+}
+
+func approvedMsg(key github.PRKey, err error) actionMsg {
+	return actionMsg{key: key, index: -1, ref: string(key), action: tuiActionApproved, err: err}
+}
+
+// diffTestModel shows the first PR's diff with the rest queued.
+func diffTestModel(prs ...github.PullRequest) tuiModel {
+	m := approvalTestModel("", prs...)
+	m.view = tuiViewDiff
+	m.diffKey = github.MakePRKey(prs[0])
+	for _, pr := range prs[1:] {
+		m.diffQueue = append(m.diffQueue, github.MakePRKey(pr))
+	}
+	m.diffQueueTotal = len(prs)
+	m.diffQueuePos = 1
+	return m
 }

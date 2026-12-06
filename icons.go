@@ -6,53 +6,6 @@ import (
 	"github.com/gechr/prl/internal/config"
 )
 
-func resolveIconMode(m config.IconMode) config.IconMode {
-	switch m {
-	case config.IconAuto:
-		if os.Getenv("NERD_FONTS") != "" {
-			return config.IconNerd
-		}
-		return config.IconUnicode
-	case config.IconUnicode, config.IconNerd:
-		return m
-	default:
-		return config.IconUnicode
-	}
-}
-
-type iconSet struct {
-	Approved          string
-	Rejected          string
-	Dismissed         string
-	Commented         string
-	Copilot           string
-	CIInProgress      string
-	CISkipped         string
-	CITimedOut        string
-	CIActionRequired  string
-	CINeutral         string
-	CIStale           string
-	CIUnknown         string
-	Check             string
-	Cross             string
-	Warning           string
-	PillLeft          string
-	PillRight         string
-	StackExpanded     string
-	StackCollapsed    string
-	SortAscending     string
-	SortDescending    string
-	StatusMerged      string
-	StatusDraft       string
-	StatusClosed      string
-	StatusReady       string
-	StatusCIPending   string
-	StatusCIFailed    string
-	StatusNeedsReview string
-	StatusConflict    string
-	StatusUnknown     string
-}
-
 var iconsUnicode = iconSet{
 	Approved:          "✅",
 	Rejected:          "❌",
@@ -120,6 +73,53 @@ var iconsNerd = iconSet{
 }
 
 var activeIcons = iconsUnicode
+
+type iconSet struct {
+	Approved          string
+	Rejected          string
+	Dismissed         string
+	Commented         string
+	Copilot           string
+	CIInProgress      string
+	CISkipped         string
+	CITimedOut        string
+	CIActionRequired  string
+	CINeutral         string
+	CIStale           string
+	CIUnknown         string
+	Check             string
+	Cross             string
+	Warning           string
+	PillLeft          string
+	PillRight         string
+	StackExpanded     string
+	StackCollapsed    string
+	SortAscending     string
+	SortDescending    string
+	StatusMerged      string
+	StatusDraft       string
+	StatusClosed      string
+	StatusReady       string
+	StatusCIPending   string
+	StatusCIFailed    string
+	StatusNeedsReview string
+	StatusConflict    string
+	StatusUnknown     string
+}
+
+func resolveIconMode(m config.IconMode) config.IconMode {
+	switch m {
+	case config.IconAuto:
+		if os.Getenv("NERD_FONTS") != "" {
+			return config.IconNerd
+		}
+		return config.IconUnicode
+	case config.IconUnicode, config.IconNerd:
+		return m
+	default:
+		return config.IconUnicode
+	}
+}
 
 func useIcons(icons iconSet) {
 	activeIcons = icons

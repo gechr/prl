@@ -19,6 +19,16 @@ type pointerFrame struct {
 	formOffset int
 }
 
+func (f *pointerFrame) update(root *bloom.Root, msg tea.Msg) tea.Cmd {
+	if mouse, ok := msg.(tea.MouseMsg); ok && f != nil {
+		// Bloom remembers events routed by OnMouse and skips their mouse
+		// handlers in Update, while still running its other update work.
+		cmd := f.onMouse(mouse)
+		return tea.Batch(cmd, f.root.Update(msg))
+	}
+	return root.Update(msg)
+}
+
 func (m tuiModel) pointerLayer() any {
 	switch {
 	case m.help != nil:
@@ -75,16 +85,6 @@ func (s *tuiScreen) inputFrame(root *bloom.Root) *bloom.Frame {
 
 func (s *tuiScreen) hitID(x, y int) bloom.ID {
 	return frameHit(s.inputFrame(s.root), x, y)
-}
-
-func (f *pointerFrame) update(root *bloom.Root, msg tea.Msg) tea.Cmd {
-	if mouse, ok := msg.(tea.MouseMsg); ok && f != nil {
-		// Bloom remembers events routed by OnMouse and skips their mouse
-		// handlers in Update, while still running its other update work.
-		cmd := f.onMouse(mouse)
-		return tea.Batch(cmd, f.root.Update(msg))
-	}
-	return root.Update(msg)
 }
 
 func frameHit(frame *bloom.Frame, x, y int) bloom.ID {

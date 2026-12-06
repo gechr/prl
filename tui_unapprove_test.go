@@ -16,33 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func dismissalTestRunner(t *testing.T, dismiss func(path, reason string) int) *ActionRunner {
-	t.Helper()
-	return testActionRunner(t, func(req *http.Request) (*http.Response, error) {
-		path := req.URL.Path
-		switch {
-		case req.Method == http.MethodGet && path == "/user":
-			return githubtest.JSONResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
-		case req.Method == http.MethodGet && strings.HasSuffix(path, "/reviews"):
-			return githubtest.JSONResponse(
-				req,
-				http.StatusOK,
-				`[{"id":11,"state":"APPROVED","user":{"login":"viewer"}}]`,
-			), nil
-		case req.Method == http.MethodPut && strings.HasSuffix(path, "/reviews/11/dismissals"):
-			var body struct {
-				Message string `json:"message"`
-			}
-			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-				return nil, err
-			}
-			return githubtest.JSONResponse(req, dismiss(path, body.Message), `{}`), nil
-		default:
-			return githubtest.JSONResponse(req, http.StatusNotFound, `{}`), nil
-		}
-	})
-}
-
 func TestUnapproveFormSubmitsReasonAndSettles(t *testing.T) {
 	for _, view := range []tuiView{tuiViewList, tuiViewDetail, tuiViewDiff} {
 		for _, fail := range []bool{false, true} {
@@ -172,4 +145,31 @@ func TestUnapproveWithoutConfirmationUsesDefaultReason(t *testing.T) {
 	})
 	h := newTUIHarness(t, m)
 	h.Key("alt+a").Wait("Unapproved " + pr.Ref()).AssertNot("unapprove")
+}
+
+func dismissalTestRunner(t *testing.T, dismiss func(path, reason string) int) *ActionRunner {
+	t.Helper()
+	return testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+		path := req.URL.Path
+		switch {
+		case req.Method == http.MethodGet && path == "/user":
+			return githubtest.JSONResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
+		case req.Method == http.MethodGet && strings.HasSuffix(path, "/reviews"):
+			return githubtest.JSONResponse(
+				req,
+				http.StatusOK,
+				`[{"id":11,"state":"APPROVED","user":{"login":"viewer"}}]`,
+			), nil
+		case req.Method == http.MethodPut && strings.HasSuffix(path, "/reviews/11/dismissals"):
+			var body struct {
+				Message string `json:"message"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+				return nil, err
+			}
+			return githubtest.JSONResponse(req, dismiss(path, body.Message), `{}`), nil
+		default:
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{}`), nil
+		}
+	})
 }

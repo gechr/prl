@@ -18,6 +18,31 @@ const (
 	shortcutBarID   bloom.ID = "shortcut-bar"
 )
 
+type shortcutLayout struct {
+	width, height int
+	method        ansi.Method
+	hints         []key.Hint
+	labels        []string
+	frame         *bloom.Frame
+}
+
+func (l *shortcutLayout) buttons(m tuiModel, enabled bool) []bloom.Child {
+	buttons := make([]bloom.Child, 0, len(l.hints))
+	for i, hint := range l.hints {
+		button := footerButton(
+			l.labels[i],
+			bloom.ID(footerKeyPrefix+hint.Key),
+			enabled && m.footerKeyEnabled(hint.Key),
+		)
+		var item bloom.Child = button
+		if i == 0 {
+			item = bloom.Row(bloom.Fixed(1, bloom.Space()), button)
+		}
+		buttons = append(buttons, item)
+	}
+	return buttons
+}
+
 func (m tuiModel) footerRoot() *bloom.Root {
 	if reader := m.activeReviewViewport(); reader != nil {
 		return reader.root
@@ -67,56 +92,11 @@ func (m tuiModel) footerKeyAt(x, y int) (string, bool) {
 	return binding, true
 }
 
-func footerButton(text string, id bloom.ID, enabled bool) bloom.TextNode {
-	// Register hover even while hidden so the first motion after a keypress
-	// can paint the control using the preceding frame's hit targets.
-	style := lg.NewStyle().Inline(true)
-	if enabled {
-		style = footerHover(hoverBG)
-	}
-	return bloom.Text(text).NoWrap().ID(id).HoverStyle(style)
-}
-
-func footerHover(bg string) lg.Style {
-	return lg.NewStyle().Inline(true).Transform(func(text string) string {
-		return layout.PreserveBackground(text, bg)
-	})
-}
-
 func (m tuiModel) shortcutRenderer() key.Renderer {
 	return key.Renderer{
 		Styles: key.Styles{Key: m.styles.helpKey, Text: m.styles.helpText},
 		Inline: true, Prefix: new(""),
 	}
-}
-
-type shortcutLayout struct {
-	width, height int
-	method        ansi.Method
-	hints         []key.Hint
-	labels        []string
-	frame         *bloom.Frame
-}
-
-func (l *shortcutLayout) buttons(m tuiModel, enabled bool) []bloom.Child {
-	buttons := make([]bloom.Child, 0, len(l.hints))
-	for i, hint := range l.hints {
-		button := footerButton(
-			l.labels[i],
-			bloom.ID(footerKeyPrefix+hint.Key),
-			enabled && m.footerKeyEnabled(hint.Key),
-		)
-		var item bloom.Child = button
-		if i == 0 {
-			item = bloom.Row(bloom.Fixed(1, bloom.Space()), button)
-		}
-		buttons = append(buttons, item)
-	}
-	return buttons
-}
-
-func shortcutFlow(buttons []bloom.Child) bloom.WrapNode {
-	return bloom.Wrap(buttons...).Gap(len(helpGap), 0)
 }
 
 // Use one natural-height frame for reserving viewport rows and fitting status.
@@ -254,4 +234,24 @@ func (m tuiModel) filterFooter(lines []tuiListLine) (bloom.Child, int, int) {
 	}
 	last := bloom.Layer(bloom.Text(status).NoWrap()).Anchor(bloom.End, bloom.End).Offset(-1, 0)
 	return bloom.Overlay(hints, last), viewport, junction
+}
+
+func footerButton(text string, id bloom.ID, enabled bool) bloom.TextNode {
+	// Register hover even while hidden so the first motion after a keypress
+	// can paint the control using the preceding frame's hit targets.
+	style := lg.NewStyle().Inline(true)
+	if enabled {
+		style = footerHover(hoverBG)
+	}
+	return bloom.Text(text).NoWrap().ID(id).HoverStyle(style)
+}
+
+func footerHover(bg string) lg.Style {
+	return lg.NewStyle().Inline(true).Transform(func(text string) string {
+		return layout.PreserveBackground(text, bg)
+	})
+}
+
+func shortcutFlow(buttons []bloom.Child) bloom.WrapNode {
+	return bloom.Wrap(buttons...).Gap(len(helpGap), 0)
 }

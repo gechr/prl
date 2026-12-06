@@ -20,6 +20,10 @@ type changedPRsMsg struct {
 	err      error
 }
 
+type eventAttachMsg struct{ gen int }
+
+type eventListReadTickMsg struct{}
+
 // Required loads (initial data, options and recovery) must finish even when
 // automatic refresh is disabled. Only periodic reads may be superseded.
 func (m *tuiModel) startPeriodicRefresh() tea.Cmd {
@@ -265,8 +269,6 @@ func (m *tuiModel) scheduleMembershipCheck() tea.Cmd {
 	return scheduleTick(max(0, remaining), refreshTickMsg{id: m.refreshID})
 }
 
-type eventAttachMsg struct{ gen int }
-
 func (m *tuiModel) syncVisibleEventStreams(msg tea.Msg) tea.Cmd {
 	if m.eventStreams == nil {
 		return nil
@@ -406,8 +408,6 @@ func (m *tuiModel) refreshOpenReview() tea.Cmd {
 	}
 	return nil
 }
-
-type eventListReadTickMsg struct{}
 
 // Fetch the status fields of notified PRs from their confirmed rows. The list
 // query and local actions have priority over stream reads.

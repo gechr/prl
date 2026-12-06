@@ -71,114 +71,6 @@ type inlineComposer struct {
 	sending      bool
 }
 
-func (m tuiModel) draftTargets(key github.PRKey) []inlineTarget {
-	var targets []inlineTarget
-	for t := range m.inlineDrafts {
-		if t.key == key {
-			targets = append(targets, t)
-		}
-	}
-	slices.SortFunc(targets, func(a, b inlineTarget) int {
-		return cmp.Or(
-			strings.Compare(a.lines.End.Path, b.lines.End.Path),
-			cmp.Compare(a.lines.End.Line, b.lines.End.Line),
-			cmp.Compare(
-				a.lines.Start.Line,
-				b.lines.Start.Line,
-			),
-			strings.Compare(a.lines.Label(), b.lines.Label()),
-			strings.Compare(a.thread, b.thread),
-			cmp.Compare(a.commentID, b.commentID),
-			strings.Compare(a.head, b.head),
-			strings.Compare(a.base.Ref, b.base.Ref),
-			strings.Compare(a.base.SHA, b.base.SHA),
-			strings.Compare(a.patchDigest, b.patchDigest),
-		)
-	})
-	return targets
-}
-
-func (m tuiModel) diffDrafts(key github.PRKey) map[diff.Anchor]diff.Draft {
-	targets := m.draftTargets(key)
-	if len(targets) == 0 {
-		return nil
-	}
-	marks := make(map[diff.Anchor]diff.Draft, len(targets))
-	for _, t := range targets {
-		lines := t.lines
-		if t.thread != "" {
-			thread := m.findThread(t.thread)
-			if thread == nil || thread.Outdated {
-				continue
-			}
-			lines = thread.Range
-		} else if !t.matchesDiff(m.diffCache[key]) {
-			continue
-		}
-		marks[lines.End] = diff.Draft{Range: lines, Thread: t.thread, CommentID: t.commentID}
-	}
-	return marks
-}
-
-func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.Cmd, bool) {
-	if (m.inline != nil && m.inline.sending) || !m.inlineAvailable() || m.help != nil {
-		return nil, false
-	}
-	frame := m.screen.inputFrame(reader.root)
-	if at := mouse.Mouse(); strings.HasPrefix(
-		string(frameHit(frame, at.X, at.Y)),
-		statusToastPrefix,
-	) {
-		// The gutter handles raw coordinates. Treat the toast like a point outside the diff.
-		frame = nil
-	}
-	d, handled := reader.projection.CommentMouse(frame, reviewBodyID, mouse)
-	if !handled {
-		return nil, false
-	}
-	if _, pressed := mouse.(tea.MouseClickMsg); pressed {
-		reader.root.ClearSelection()
-	}
-	m.touchInteraction()
-	if d.CommentID != 0 {
-		return m.openInlineComposer(
-			inlineTarget{key: m.diffKey, thread: d.Thread, lines: d.Range, commentID: d.CommentID},
-		), true
-	}
-	return m.showInlineEditor(d.Range, d.Thread), true
-}
-
-type inlineButtonMsg struct {
-	editor *inlineComposer
-	post   bool
-}
-
-type inlineFoldMsg struct {
-	key    github.PRKey
-	thread string
-}
-
-type inlineReplyMsg struct {
-	key    github.PRKey
-	thread string
-}
-
-type inlineEditMsg struct {
-	key    github.PRKey
-	thread string
-	id     int64
-}
-
-type inlinePostedMsg struct {
-	editor *inlineComposer
-	err    error
-}
-
-type inlinePasteMsg struct {
-	editor *inlineComposer
-	msg    tea.Msg
-}
-
 func newInlineComposer(
 	target inlineTarget,
 	draft string,
@@ -329,6 +221,122 @@ func (e *inlineComposer) titleRow(width int, replyTo *diff.LineRange, accent lg.
 	rule := strings.Repeat(border.Top, max(0, width-lg.Width(title)-titlebox.Chrome))
 	rail := e.palette.ThreadRail.Background(accent.GetBackground())
 	return rail.Render(left+" ") + e.palette.ThreadTitle.Render(title) + rail.Render(" "+rule+right)
+}
+
+func (e *inlineComposer) draftBody() string {
+	body := e.input.Value()
+	if strings.TrimSpace(body) == "" || (e.original != nil && body == e.originalText) {
+		return ""
+	}
+	return body
+}
+
+type inlineButtonMsg struct {
+	editor *inlineComposer
+	post   bool
+}
+
+type inlineFoldMsg struct {
+	key    github.PRKey
+	thread string
+}
+
+type inlineReplyMsg struct {
+	key    github.PRKey
+	thread string
+}
+
+type inlineEditMsg struct {
+	key    github.PRKey
+	thread string
+	id     int64
+}
+
+type inlinePostedMsg struct {
+	editor *inlineComposer
+	err    error
+}
+
+type inlinePasteMsg struct {
+	editor *inlineComposer
+	msg    tea.Msg
+}
+
+func (m tuiModel) draftTargets(key github.PRKey) []inlineTarget {
+	var targets []inlineTarget
+	for t := range m.inlineDrafts {
+		if t.key == key {
+			targets = append(targets, t)
+		}
+	}
+	slices.SortFunc(targets, func(a, b inlineTarget) int {
+		return cmp.Or(
+			strings.Compare(a.lines.End.Path, b.lines.End.Path),
+			cmp.Compare(a.lines.End.Line, b.lines.End.Line),
+			cmp.Compare(
+				a.lines.Start.Line,
+				b.lines.Start.Line,
+			),
+			strings.Compare(a.lines.Label(), b.lines.Label()),
+			strings.Compare(a.thread, b.thread),
+			cmp.Compare(a.commentID, b.commentID),
+			strings.Compare(a.head, b.head),
+			strings.Compare(a.base.Ref, b.base.Ref),
+			strings.Compare(a.base.SHA, b.base.SHA),
+			strings.Compare(a.patchDigest, b.patchDigest),
+		)
+	})
+	return targets
+}
+
+func (m tuiModel) diffDrafts(key github.PRKey) map[diff.Anchor]diff.Draft {
+	targets := m.draftTargets(key)
+	if len(targets) == 0 {
+		return nil
+	}
+	marks := make(map[diff.Anchor]diff.Draft, len(targets))
+	for _, t := range targets {
+		lines := t.lines
+		if t.thread != "" {
+			thread := m.findThread(t.thread)
+			if thread == nil || thread.Outdated {
+				continue
+			}
+			lines = thread.Range
+		} else if !t.matchesDiff(m.diffCache[key]) {
+			continue
+		}
+		marks[lines.End] = diff.Draft{Range: lines, Thread: t.thread, CommentID: t.commentID}
+	}
+	return marks
+}
+
+func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.Cmd, bool) {
+	if (m.inline != nil && m.inline.sending) || !m.inlineAvailable() || m.help != nil {
+		return nil, false
+	}
+	frame := m.screen.inputFrame(reader.root)
+	if at := mouse.Mouse(); strings.HasPrefix(
+		string(frameHit(frame, at.X, at.Y)),
+		statusToastPrefix,
+	) {
+		// The gutter handles raw coordinates. Treat the toast like a point outside the diff.
+		frame = nil
+	}
+	d, handled := reader.projection.CommentMouse(frame, reviewBodyID, mouse)
+	if !handled {
+		return nil, false
+	}
+	if _, pressed := mouse.(tea.MouseClickMsg); pressed {
+		reader.root.ClearSelection()
+	}
+	m.touchInteraction()
+	if d.CommentID != 0 {
+		return m.openInlineComposer(
+			inlineTarget{key: m.diffKey, thread: d.Thread, lines: d.Range, commentID: d.CommentID},
+		), true
+	}
+	return m.showInlineEditor(d.Range, d.Thread), true
 }
 
 func (m tuiModel) canCommentOnDiff(key github.PRKey) bool {
@@ -560,14 +568,6 @@ func (m *tuiModel) restoreConflictingDraft(t inlineTarget, err error) {
 	if conflict, ok := errors.AsType[*draftConflictError](err); ok && conflict.current != "" {
 		m.rememberInlineDraft(t, inlineDraft{body: conflict.current, saved: conflict.current})
 	}
-}
-
-func (e *inlineComposer) draftBody() string {
-	body := e.input.Value()
-	if strings.TrimSpace(body) == "" || (e.original != nil && body == e.originalText) {
-		return ""
-	}
-	return body
 }
 
 func (m *tuiModel) closeInlineEditor(keep bool) {

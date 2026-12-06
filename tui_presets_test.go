@@ -23,25 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Render before inspecting the controls so positions come from the frame on screen.
-func testListSeparator(m *tuiModel) string {
-	m.ensureScreen()
-	return ansi.Strip(strings.Split(m.View().Content, constant.Newline)[m.listSeparatorY()])
-}
-
-func testControlBounds(m tuiModel, id bloom.ID) (int, int) {
-	rect, _ := m.screen.root.Frame().Rect(id)
-	return rect.Min.X, rect.Max.X
-}
-
-func assertPresetRows(t *testing.T, h *steep.Harness, labels []string) {
-	t.Helper()
-	first := h.Locate(reel.Contains(labels[0]))
-	for i, label := range labels {
-		require.Equal(t, first.Y+i, h.Locate(reel.Contains(label)).Y, label)
-	}
-}
-
 func TestPresetMenuClickSelectsAndPersists(t *testing.T) {
 	failing, other := prtest.PR(1), prtest.PR(2)
 	failing.Title, other.Title = "Failing build", "Passing build"
@@ -642,5 +623,24 @@ func TestClicksBelowTheListLeaveTheCursor(t *testing.T) {
 			after, _ := updateModel(t, m, tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 			require.Equal(t, 0, after.cursor, "x=%d y=%d is not a row", x, y)
 		}
+	}
+}
+
+// Render before inspecting the controls so positions come from the frame on screen.
+func testListSeparator(m *tuiModel) string {
+	m.ensureScreen()
+	return ansi.Strip(strings.Split(m.View().Content, constant.Newline)[m.listSeparatorY()])
+}
+
+func testControlBounds(m tuiModel, id bloom.ID) (int, int) {
+	rect, _ := m.screen.root.Frame().Rect(id)
+	return rect.Min.X, rect.Max.X
+}
+
+func assertPresetRows(t *testing.T, h *steep.Harness, labels []string) {
+	t.Helper()
+	first := h.Locate(reel.Contains(labels[0]))
+	for i, label := range labels {
+		require.Equal(t, first.Y+i, h.Locate(reel.Contains(label)).Y, label)
 	}
 }

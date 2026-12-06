@@ -201,33 +201,6 @@ func TestDetachedCIProbeIsDiscarded(t *testing.T) {
 	})
 }
 
-func testEventStreams(createStatus int) *Streams {
-	return NewStreams(true, PullRequestEvents, func() (client.EventClient, error) {
-		return client.NewEventClient(
-			&http.Client{
-				Transport: githubtest.RoundTripFunc(
-					func(req *http.Request) (*http.Response, error) {
-						if req.Method == http.MethodPost {
-							return githubtest.JSONResponse(req, createStatus, `{"id":"one"}`), nil
-						}
-						if req.Method == http.MethodDelete {
-							return githubtest.JSONResponse(req, http.StatusNoContent, ""), nil
-						}
-						resp := githubtest.JSONResponse(
-							req,
-							http.StatusOK,
-							"event: "+EventCheckSuite+"\ndata: {}\n\n",
-						)
-						resp.Header.Set("Content-Type", "text/event-stream")
-						return resp, nil
-					},
-				),
-			},
-			"github.com",
-		), nil
-	})
-}
-
 func TestEventStreamReconnectAndRenew(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const resource = "https://github.com/owner/repo/pull/9"
@@ -497,5 +470,32 @@ func TestEventBackoffRetriesAndCancellation(t *testing.T) {
 		err = backoff.wait(ctx, &url.Error{Op: "GET", Err: io.ErrUnexpectedEOF})
 		require.ErrorIs(t, err, context.Canceled)
 		require.Equal(t, time.Second, time.Since(start))
+	})
+}
+
+func testEventStreams(createStatus int) *Streams {
+	return NewStreams(true, PullRequestEvents, func() (client.EventClient, error) {
+		return client.NewEventClient(
+			&http.Client{
+				Transport: githubtest.RoundTripFunc(
+					func(req *http.Request) (*http.Response, error) {
+						if req.Method == http.MethodPost {
+							return githubtest.JSONResponse(req, createStatus, `{"id":"one"}`), nil
+						}
+						if req.Method == http.MethodDelete {
+							return githubtest.JSONResponse(req, http.StatusNoContent, ""), nil
+						}
+						resp := githubtest.JSONResponse(
+							req,
+							http.StatusOK,
+							"event: "+EventCheckSuite+"\ndata: {}\n\n",
+						)
+						resp.Header.Set("Content-Type", "text/event-stream")
+						return resp, nil
+					},
+				),
+			},
+			"github.com",
+		), nil
 	})
 }

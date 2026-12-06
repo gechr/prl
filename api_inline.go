@@ -108,14 +108,6 @@ func (a *ActionRunner) readThread(n reviewThreadNode) (diff.Thread, error) {
 	}
 }
 
-func reviewPageCursor(info detailPageInfo, previous *string) (*string, error) {
-	if info.EndCursor == nil || *info.EndCursor == "" ||
-		(previous != nil && *previous == *info.EndCursor) {
-		return nil, fmt.Errorf("review pagination cursor did not advance")
-	}
-	return info.EndCursor, nil
-}
-
 func (a *ActionRunner) fetchThreads(pr github.PullRequest) ([]diff.Thread, string, error) {
 	const query = `query InlineReviewThreads($owner: String!, $repo: String!, $number: Int!, $after: String) {
 		repository(owner: $owner, name: $repo) {
@@ -224,11 +216,6 @@ func (a *ActionRunner) postInline(
 	return a.rest.Post(path+"/comments", jsonBody(payload), nil)
 }
 
-func inlineCommentPath(pr github.PullRequest, id int64) string {
-	owner, repo := github.OwnerRepo(pr)
-	return fmt.Sprintf("repos/%s/%s/pulls/comments/%d", owner, repo, id)
-}
-
 func (a *ActionRunner) editInlineComment(pr github.PullRequest, id int64, body string) error {
 	return a.rest.Patch(
 		inlineCommentPath(pr, id),
@@ -260,4 +247,17 @@ func (a *ActionRunner) setThreadResolution(id string, resolved bool) (reviewThre
 		err = fmt.Errorf("GitHub did not confirm the requested thread state")
 	}
 	return thread, err
+}
+
+func reviewPageCursor(info detailPageInfo, previous *string) (*string, error) {
+	if info.EndCursor == nil || *info.EndCursor == "" ||
+		(previous != nil && *previous == *info.EndCursor) {
+		return nil, fmt.Errorf("review pagination cursor did not advance")
+	}
+	return info.EndCursor, nil
+}
+
+func inlineCommentPath(pr github.PullRequest, id int64) string {
+	owner, repo := github.OwnerRepo(pr)
+	return fmt.Sprintf("repos/%s/%s/pulls/comments/%d", owner, repo, id)
 }

@@ -20,6 +20,12 @@ import (
 
 const eventCleanupTimeout = 5 * time.Second
 
+var (
+	errRenewSubscription   = errors.New("event subscription needs renewal")
+	errSubscriptionEnded   = errors.New("GitHub ended the event subscription")
+	errSubscriptionDeleted = fmt.Errorf("%w (deleted)", errSubscriptionEnded)
+)
+
 type eventSubscription struct {
 	id    string
 	owned bool
@@ -37,6 +43,36 @@ func (sub eventSubscription) release(ctx context.Context, c client.EventClient) 
 	); err != nil &&
 		!errors.Is(err, client.ErrSubscriptionNotFound) {
 		clog.Warn().Err(err).Msg("Could not delete GitHub event subscription")
+	}
+}
+
+type eventBackoff time.Duration
+
+func (b *eventBackoff) wait(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	wait := time.Duration(*b)
+	if httpErr, ok := errors.AsType[cliapi.HTTPError](err); ok {
+		if httpErr.HTTPError == nil ||
+			httpErr.StatusCode < http.StatusInternalServerError &&
+				httpErr.StatusCode != http.StatusTooManyRequests {
+			return err
+		}
+		retryAfter, _ := github.ParseRetryAfter(httpErr.Headers.Get(constant.HeaderRetryAfter))
+		wait = max(wait, retryAfter)
+	} else if _, networkError := errors.AsType[*url.Error](err); err != nil && !networkError {
+		return err
+	}
+	const factor = 2
+	const maxDelay = 30 * time.Second
+	jitter := rand.N(wait / factor) //nolint:gosec // Reconnect jitter.
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(wait + jitter):
+		*b = min(*b*factor, eventBackoff(maxDelay))
+		return nil
 	}
 }
 
@@ -127,42 +163,6 @@ func (s *Streams) subscribePREvents(
 	}
 	return eventSubscription{}, ctx.Err()
 }
-
-type eventBackoff time.Duration
-
-func (b *eventBackoff) wait(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	wait := time.Duration(*b)
-	if httpErr, ok := errors.AsType[cliapi.HTTPError](err); ok {
-		if httpErr.HTTPError == nil ||
-			httpErr.StatusCode < http.StatusInternalServerError &&
-				httpErr.StatusCode != http.StatusTooManyRequests {
-			return err
-		}
-		retryAfter, _ := github.ParseRetryAfter(httpErr.Headers.Get(constant.HeaderRetryAfter))
-		wait = max(wait, retryAfter)
-	} else if _, networkError := errors.AsType[*url.Error](err); err != nil && !networkError {
-		return err
-	}
-	const factor = 2
-	const maxDelay = 30 * time.Second
-	jitter := rand.N(wait / factor) //nolint:gosec // Reconnect jitter.
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(wait + jitter):
-		*b = min(*b*factor, eventBackoff(maxDelay))
-		return nil
-	}
-}
-
-var (
-	errRenewSubscription   = errors.New("event subscription needs renewal")
-	errSubscriptionEnded   = errors.New("GitHub ended the event subscription")
-	errSubscriptionDeleted = fmt.Errorf("%w (deleted)", errSubscriptionEnded)
-)
 
 func followSubscription(
 	ctx context.Context,

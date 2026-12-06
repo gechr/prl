@@ -19,39 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func filterClickTestModel() tuiModel {
-	m := approvalTestModel("", prtest.PR(1), prtest.PR(2), prtest.PR(3))
-	m.cfg = &config.Config{}
-	m.width, m.height = 120, 30
-	m.openOptions()
-	return m
-}
-
-// Locate the exact displayed word in its labelled row, including repeated
-// choices such as show/hide and the custom CI expression.
-func filterChoiceButton(
-	t *testing.T,
-	h *steep.Harness,
-	row filterRow,
-	choice string,
-) steep.Location {
-	t.Helper()
-	label := reel.Contains(filterOptionDefs[row].label + " ")
-	at := h.Locate(reel.After(label, reel.Contains(" "+choice+" "))).Offset(1, 0)
-	require.Equal(t, h.Locate(label).Y, at.Y)
-	return at
-}
-
-func waitFilterChoice(t *testing.T, h *steep.Harness, row filterRow, choice string) {
-	t.Helper()
-	at := filterChoiceButton(t, h, row, choice)
-	waitCellStyle(t, h, at, func(style reel.CellStyle) bool { return style.Attrs&vt.AttrBold != 0 })
-}
-
-func waitFilterRow(h *steep.Harness, row filterRow) {
-	h.WaitFor(reel.Matches(regexp.MustCompile("❯ +" + filterOptionDefs[row].label + "  ")))
-}
-
 func TestOptionsOverlayClickSelectsEveryChoice(t *testing.T) {
 	m := filterClickTestModel()
 	original := m.currentFilterValues()
@@ -261,4 +228,37 @@ func TestOptionsOverlayCoversTagsUnderneath(t *testing.T) {
 		}
 	}
 	require.Positive(t, covered, "some heights put the dialog over the tags")
+}
+
+func filterClickTestModel() tuiModel {
+	m := approvalTestModel("", prtest.PR(1), prtest.PR(2), prtest.PR(3))
+	m.cfg = &config.Config{}
+	m.width, m.height = 120, 30
+	m.openOptions()
+	return m
+}
+
+// Locate the exact displayed word in its labelled row, including repeated
+// choices such as show/hide and the custom CI expression.
+func filterChoiceButton(
+	t *testing.T,
+	h *steep.Harness,
+	row filterRow,
+	choice string,
+) steep.Location {
+	t.Helper()
+	label := reel.Contains(filterOptionDefs[row].label + " ")
+	at := h.Locate(reel.After(label, reel.Contains(" "+choice+" "))).Offset(1, 0)
+	require.Equal(t, h.Locate(label).Y, at.Y)
+	return at
+}
+
+func waitFilterChoice(t *testing.T, h *steep.Harness, row filterRow, choice string) {
+	t.Helper()
+	at := filterChoiceButton(t, h, row, choice)
+	waitCellStyle(t, h, at, func(style reel.CellStyle) bool { return style.Attrs&vt.AttrBold != 0 })
+}
+
+func waitFilterRow(h *steep.Harness, row filterRow) {
+	h.WaitFor(reel.Matches(regexp.MustCompile("❯ +" + filterOptionDefs[row].label + "  ")))
 }

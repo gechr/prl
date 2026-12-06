@@ -18,6 +18,30 @@ const (
 	prRefVars = 3
 )
 
+// prFieldsFragment selects the same fields as the GraphQL search query so
+// fetched pull requests go through the same conversion and enrichment.
+const prFieldsFragment = `fragment prFields on PullRequest {
+	id
+	number
+	title
+	url
+	state
+	isDraft
+	createdAt
+	updatedAt
+	mergedAt
+	headRefOid
+	headRefName
+	baseRefName
+	headRepository { name nameWithOwner }
+	stack { id baseRefName }
+	stackEntry { position }
+	autoMergeRequest { enabledAt }
+	author { login }
+	repository { name nameWithOwner }
+	labels(first: 100) { nodes { name } }
+}`
+
 // fetchPRsByRef fetches the given pull requests directly, bypassing search.
 func fetchPRsByRef(gql *api.GraphQLClient, refs []github.Ref) ([]github.PullRequest, error) {
 	prs := make([]github.PullRequest, 0, len(refs))
@@ -74,27 +98,3 @@ func fetchPRRefBatch(gql *api.GraphQLClient, refs []github.Ref) ([]github.PullRe
 	}
 	return prs, nil
 }
-
-// prFieldsFragment selects the same fields as the GraphQL search query so
-// fetched pull requests go through the same conversion and enrichment.
-const prFieldsFragment = `fragment prFields on PullRequest {
-	id
-	number
-	title
-	url
-	state
-	isDraft
-	createdAt
-	updatedAt
-	mergedAt
-	headRefOid
-	headRefName
-	baseRefName
-	headRepository { name nameWithOwner }
-	stack { id baseRefName }
-	stackEntry { position }
-	autoMergeRequest { enabledAt }
-	author { login }
-	repository { name nameWithOwner }
-	labels(first: 100) { nodes { name } }
-}`

@@ -27,13 +27,14 @@ type targetPR struct {
 	pr    github.PullRequest
 }
 
+func (t targetPR) isActionable() bool {
+	state := strings.ToLower(t.pr.State)
+	return state != constant.ValueMerged && state != constant.ValueClosed
+}
+
 type reviewConfirmation struct {
 	key     github.PRKey
 	version reviewVersion
-}
-
-func (m *tuiModel) rememberReview(pr github.PullRequest) {
-	m.confirmReview = &reviewConfirmation{key: github.MakePRKey(pr), version: m.reviewVersion(pr)}
 }
 
 type pendingAction struct {
@@ -41,6 +42,65 @@ type pendingAction struct {
 	draft     *bool
 	automerge *bool
 	at        time.Time
+}
+
+func (p *pendingAction) apply(pr *github.PullRequest) bool {
+	before := *pr
+	if p.state != "" {
+		pr.State = p.state
+	}
+	if p.draft != nil {
+		pr.IsDraft = *p.draft
+	}
+	if p.automerge != nil {
+		pr.Automerge = *p.automerge
+		pr.AutomergeLoaded = true
+	}
+	return before.State == pr.State && before.IsDraft == pr.IsDraft &&
+		before.Automerge == pr.Automerge
+}
+
+func (p *pendingAction) record(action tuiAction) bool {
+	switch action {
+	case tuiActionMerged, tuiActionForceMerged:
+		p.state = constant.ValueMerged
+	case tuiActionClosed:
+		p.state = constant.ValueClosed
+	case tuiActionReopened:
+		p.state = constant.ValueOpen
+	case tuiActionMarkedDraft:
+		p.draft = new(true)
+	case tuiActionMarkedReady:
+		p.draft = new(false)
+	case tuiActionAutomerged:
+		p.automerge = new(true)
+	case tuiActionApproved,
+		tuiActionUnapproved,
+		tuiActionBranchUpdated,
+		tuiActionCommented,
+		tuiActionEnqueued,
+		tuiActionOpened,
+		tuiActionReviewRequested,
+		tuiActionUnsubscribed:
+		return false
+	}
+	return true
+}
+
+// actionContext bundles the commonly-needed PR eligibility state
+// that action handlers and help builders repeatedly derive.
+type actionContext struct {
+	idx        int
+	pr         github.PullRequest
+	key        github.PRKey
+	state      string // lowercase State
+	draft      bool
+	ownPR      bool
+	actionable bool // not merged/closed
+}
+
+func (m *tuiModel) rememberReview(pr github.PullRequest) {
+	m.confirmReview = &reviewConfirmation{key: github.MakePRKey(pr), version: m.reviewVersion(pr)}
 }
 
 // applyPendingActions preserves confirmed writes until the search index catches up.
@@ -80,22 +140,6 @@ func (m *tuiModel) recordDirectLifecycle(key github.PRKey, pr github.PullRequest
 	m.pendingActions[key] = p
 }
 
-func (p *pendingAction) apply(pr *github.PullRequest) bool {
-	before := *pr
-	if p.state != "" {
-		pr.State = p.state
-	}
-	if p.draft != nil {
-		pr.IsDraft = *p.draft
-	}
-	if p.automerge != nil {
-		pr.Automerge = *p.automerge
-		pr.AutomergeLoaded = true
-	}
-	return before.State == pr.State && before.IsDraft == pr.IsDraft &&
-		before.Automerge == pr.Automerge
-}
-
 // applyActionState updates known PR state before evaluating the active filters.
 func (m *tuiModel) applyActionState(key github.PRKey, action tuiAction) {
 	pr := m.confirmed.get(key)
@@ -114,46 +158,6 @@ func (m *tuiModel) applyActionState(key github.PRKey, action tuiAction) {
 		m.rerenderList()
 	}
 	m.reconcileVisibility(key)
-}
-
-func (p *pendingAction) record(action tuiAction) bool {
-	switch action {
-	case tuiActionMerged, tuiActionForceMerged:
-		p.state = constant.ValueMerged
-	case tuiActionClosed:
-		p.state = constant.ValueClosed
-	case tuiActionReopened:
-		p.state = constant.ValueOpen
-	case tuiActionMarkedDraft:
-		p.draft = new(true)
-	case tuiActionMarkedReady:
-		p.draft = new(false)
-	case tuiActionAutomerged:
-		p.automerge = new(true)
-	case tuiActionApproved,
-		tuiActionUnapproved,
-		tuiActionBranchUpdated,
-		tuiActionCommented,
-		tuiActionEnqueued,
-		tuiActionOpened,
-		tuiActionReviewRequested,
-		tuiActionUnsubscribed:
-		return false
-	}
-	return true
-}
-
-func batchResultsForTargets(targets []targetPR, err error) []batchResult {
-	failures := make([]batchResult, 0, len(targets))
-	for _, t := range targets {
-		failures = append(failures, batchResult{
-			key: github.MakePRKey(t.pr),
-			ref: t.pr.Ref(),
-			url: t.pr.URL,
-			err: err,
-		})
-	}
-	return failures
 }
 
 func (m tuiModel) targetPRs() []targetPR {
@@ -178,18 +182,6 @@ func (m tuiModel) prForKey(key github.PRKey) *github.PullRequest {
 		return &m.rows[idx].Item.PR
 	}
 	return nil
-}
-
-// actionContext bundles the commonly-needed PR eligibility state
-// that action handlers and help builders repeatedly derive.
-type actionContext struct {
-	idx        int
-	pr         github.PullRequest
-	key        github.PRKey
-	state      string // lowercase State
-	draft      bool
-	ownPR      bool
-	actionable bool // not merged/closed
 }
 
 // actionContextForKey resolves a PR key to an actionContext.
@@ -230,22 +222,6 @@ func (m tuiModel) actionContextForCursor() (actionContext, bool) {
 	}, true
 }
 
-func filterTargetPRs(targets []targetPR, exclude func(targetPR) bool) []targetPR {
-	n := 0
-	for _, t := range targets {
-		if !exclude(t) {
-			targets[n] = t
-			n++
-		}
-	}
-	return targets[:n]
-}
-
-func (t targetPR) isActionable() bool {
-	state := strings.ToLower(t.pr.State)
-	return state != constant.ValueMerged && state != constant.ValueClosed
-}
-
 func (m tuiModel) targetActionablePRs() []targetPR {
 	return filterTargetPRs(m.targetPRs(), func(t targetPR) bool {
 		return !t.isActionable()
@@ -255,12 +231,6 @@ func (m tuiModel) targetActionablePRs() []targetPR {
 func (m tuiModel) targetOtherActionablePRs() []targetPR {
 	return filterTargetPRs(m.targetActionablePRs(), func(t targetPR) bool {
 		return m.isCurrentUserPR(t.pr)
-	})
-}
-
-func mergeableTargets(targets []targetPR) []targetPR {
-	return filterTargetPRs(targets, func(t targetPR) bool {
-		return t.pr.IsDraft || !t.isActionable()
 	})
 }
 
@@ -296,53 +266,6 @@ func (m tuiModel) approveMergeTargets() ([]targetPR, []targetPR) {
 	return send, skipped
 }
 
-// batchCmd returns a tea.Cmd that runs fn for a single target or as a batch.
-func batchCmd(
-	actions *ActionRunner,
-	targets []targetPR,
-	result tuiAction,
-	fn func(*ActionRunner, github.PullRequest) error,
-) tea.Cmd {
-	if len(targets) == 1 {
-		t := targets[0]
-		return func() tea.Msg {
-			err := fn(actions, t.pr)
-			return actionMsg{index: t.index, key: github.MakePRKey(t.pr), action: result, err: err}
-		}
-	}
-	batch := make([]targetPR, len(targets))
-	copy(batch, targets)
-	return func() tea.Msg {
-		return runBatchAction(actions, batch, result, fn)
-	}
-}
-
-// setupConfirmBatch populates the confirm overlay for a single or batch action.
-func setupConfirmBatch(
-	m *tuiModel,
-	targets []targetPR,
-	action string,
-	result tuiAction,
-	verb string,
-	fn func(*ActionRunner, github.PullRequest) error,
-) {
-	setupConfirmPrompt(m, targets, action, verb)
-	m.confirmCmd = batchCmd(m.actions, targets, result, fn)
-}
-
-// setupConfirmPrompt fills in the confirm overlay's prompt and subject.
-func setupConfirmPrompt(m *tuiModel, targets []targetPR, action, verb string) {
-	m.confirmAction = action
-	if len(targets) == 1 {
-		m.confirmSubject = targets[0].pr.Ref()
-		m.confirmURL = targets[0].pr.URL
-		m.confirmPrompt = verb + " " + styledRef(&targets[0].pr) + "?"
-		return
-	}
-	m.confirmSubject = fmt.Sprintf("%d PRs", len(targets))
-	m.confirmPrompt = fmt.Sprintf("%s %d PRs?", verb, len(targets))
-}
-
 // pendingTargetsToast shows one pending toast for a key press, however many
 // targets it acts on. The action's result completes the same toast.
 func (m *tuiModel) pendingTargetsToast(verb string, targets []targetPR) toastID {
@@ -350,184 +273,6 @@ func (m *tuiModel) pendingTargetsToast(verb string, targets []targetPR) toastID 
 		return m.setPendingToast(verb, targets[0].pr.Ref(), targets[0].pr.URL)
 	}
 	return m.setPendingToast(verb, fmt.Sprintf("%d PRs", len(targets)), "")
-}
-
-// approvalVerb names an approval change while it is in progress.
-func approvalVerb(remove bool) string {
-	if remove {
-		return confirmActionVerb[tuiActionUnapprove]
-	}
-	return confirmActionVerb[tuiActionApprove]
-}
-
-func runBatchAction(
-	actions *ActionRunner,
-	targets []targetPR,
-	action tuiAction,
-	fn func(*ActionRunner, github.PullRequest) error,
-) batchActionMsg {
-	results := make([]batchResult, len(targets))
-	var wg sync.WaitGroup
-	wg.Add(len(targets))
-	for i, t := range targets {
-		go func(i int, t targetPR) {
-			defer wg.Done()
-			results[i] = batchResult{
-				key: github.MakePRKey(t.pr),
-				ref: t.pr.Ref(),
-				url: t.pr.URL,
-				err: fn(actions, t.pr),
-			}
-		}(i, t)
-	}
-	wg.Wait()
-	var succeeded []github.PRKey
-	var failures []batchResult
-	failed := 0
-	for _, r := range results {
-		if r.err != nil {
-			failed++
-			failures = append(failures, r)
-		} else {
-			succeeded = append(succeeded, r.key)
-		}
-	}
-	return batchActionMsg{
-		action:   action,
-		count:    len(targets),
-		failed:   failed,
-		keys:     succeeded,
-		failures: failures,
-	}
-}
-
-// runMergeBatch retains each PR's actual merge or automerge outcome.
-func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batchActionMsg {
-	var mu sync.Mutex
-	results := make(map[github.PRKey]tuiAction, len(targets))
-	var approvals []approvalResult
-	msg := runBatchAction(actions, targets, tuiActionMerged,
-		func(a *ActionRunner, pr github.PullRequest) error {
-			var result string
-			var err error
-			var approval approvalResult
-			if approve {
-				result, approval, err = approveAndMerge(a, pr, nil)
-			} else {
-				owner, repo := github.OwnerRepo(pr)
-				result, err = a.mergeOrAutomerge(owner, repo, pr)
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			results[github.MakePRKey(pr)] = parseMergeResult(result)
-			if approve {
-				approvals = append(approvals, approval)
-			}
-			return err
-		})
-	msg.actions = results
-	msg.approvals = approvals
-	return msg
-}
-
-// runBatchClose closes every target before deleting any branch, so PRs closed
-// together, such as a stack, no longer count as open users of each other's
-// branches. PRs that share a head branch delete it once.
-func runBatchClose(
-	actions *ActionRunner,
-	targets []targetPR,
-	comment string,
-	deleteBranch bool,
-) batchActionMsg {
-	var mu sync.Mutex
-	heads := make(map[github.PRKey]prHead, len(targets))
-	msg := runBatchAction(
-		actions,
-		targets,
-		tuiActionClosed,
-		func(a *ActionRunner, pr github.PullRequest) error {
-			owner, repo := github.OwnerRepo(pr)
-			head, err := a.closePRHead(owner, repo, pr.Number, comment)
-			mu.Lock()
-			heads[github.MakePRKey(pr)] = head
-			mu.Unlock()
-			return err
-		},
-	)
-	if !deleteBranch {
-		return msg
-	}
-	closed := make(map[github.PRKey]bool, len(msg.keys))
-	for _, key := range msg.keys {
-		closed[key] = true
-	}
-	type branch struct{ repo, ref string }
-	seen := make(map[branch]bool)
-	var deletions []targetPR
-	for _, t := range targets {
-		key := github.MakePRKey(t.pr)
-		head := heads[key]
-		if !closed[key] {
-			continue
-		}
-		if head.Repo != nil {
-			b := branch{head.Repo.FullName, head.Ref}
-			if seen[b] {
-				continue
-			}
-			seen[b] = true
-		}
-		deletions = append(deletions, t)
-	}
-	deleted := runBatchAction(
-		actions,
-		deletions,
-		tuiActionClosed,
-		func(a *ActionRunner, pr github.PullRequest) error {
-			return a.deleteHeadBranch(heads[github.MakePRKey(pr)])
-		},
-	)
-	msg.warnings = deleted.failures
-	return msg
-}
-
-func renderBatchFailurePrompt(msg batchActionMsg) string {
-	var sections []string
-	switch {
-	case len(msg.failures) > 0:
-		title := styleDanger.Bold(true).Render(msg.action.Verb() + " failed:")
-		sections = append(sections, renderBatchResults(title, msg.failures))
-	case msg.failed > 0:
-		sections = append(sections, "Some batch actions failed.")
-	}
-	if len(msg.warnings) > 0 {
-		title := styleWarning.Bold(true).Render("Branches kept:")
-		sections = append(sections, renderBatchResults(title, msg.warnings))
-	}
-	return strings.Join(sections, constant.Newline+constant.Newline)
-}
-
-func renderBatchResults(title string, results []batchResult) string {
-	const maxResults = 5
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n\n", title)
-	limit := min(len(results), maxResults)
-	for i := range limit {
-		result := results[i]
-		if result.ref != "" {
-			ref := styleRef.Bold(true).Render(result.ref)
-			if result.url != "" {
-				ref = ansi.Force().Hyperlink(result.url, ref)
-			}
-			fmt.Fprintf(&b, "%s: %v\n", ref, result.err)
-			continue
-		}
-		fmt.Fprintf(&b, "%v\n", result.err)
-	}
-	if remaining := len(results) - limit; remaining > 0 {
-		fmt.Fprintf(&b, "\n...and %d more.", remaining)
-	}
-	return strings.TrimRight(b.String(), constant.Newline)
 }
 
 // updateListActions handles action keybinds in the list view.
@@ -1597,4 +1342,259 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, refreshCmd
 	}
 	return m, nil
+}
+
+func batchResultsForTargets(targets []targetPR, err error) []batchResult {
+	failures := make([]batchResult, 0, len(targets))
+	for _, t := range targets {
+		failures = append(failures, batchResult{
+			key: github.MakePRKey(t.pr),
+			ref: t.pr.Ref(),
+			url: t.pr.URL,
+			err: err,
+		})
+	}
+	return failures
+}
+
+func filterTargetPRs(targets []targetPR, exclude func(targetPR) bool) []targetPR {
+	n := 0
+	for _, t := range targets {
+		if !exclude(t) {
+			targets[n] = t
+			n++
+		}
+	}
+	return targets[:n]
+}
+
+func mergeableTargets(targets []targetPR) []targetPR {
+	return filterTargetPRs(targets, func(t targetPR) bool {
+		return t.pr.IsDraft || !t.isActionable()
+	})
+}
+
+// batchCmd returns a tea.Cmd that runs fn for a single target or as a batch.
+func batchCmd(
+	actions *ActionRunner,
+	targets []targetPR,
+	result tuiAction,
+	fn func(*ActionRunner, github.PullRequest) error,
+) tea.Cmd {
+	if len(targets) == 1 {
+		t := targets[0]
+		return func() tea.Msg {
+			err := fn(actions, t.pr)
+			return actionMsg{index: t.index, key: github.MakePRKey(t.pr), action: result, err: err}
+		}
+	}
+	batch := make([]targetPR, len(targets))
+	copy(batch, targets)
+	return func() tea.Msg {
+		return runBatchAction(actions, batch, result, fn)
+	}
+}
+
+// setupConfirmBatch populates the confirm overlay for a single or batch action.
+func setupConfirmBatch(
+	m *tuiModel,
+	targets []targetPR,
+	action string,
+	result tuiAction,
+	verb string,
+	fn func(*ActionRunner, github.PullRequest) error,
+) {
+	setupConfirmPrompt(m, targets, action, verb)
+	m.confirmCmd = batchCmd(m.actions, targets, result, fn)
+}
+
+// setupConfirmPrompt fills in the confirm overlay's prompt and subject.
+func setupConfirmPrompt(m *tuiModel, targets []targetPR, action, verb string) {
+	m.confirmAction = action
+	if len(targets) == 1 {
+		m.confirmSubject = targets[0].pr.Ref()
+		m.confirmURL = targets[0].pr.URL
+		m.confirmPrompt = verb + " " + styledRef(&targets[0].pr) + "?"
+		return
+	}
+	m.confirmSubject = fmt.Sprintf("%d PRs", len(targets))
+	m.confirmPrompt = fmt.Sprintf("%s %d PRs?", verb, len(targets))
+}
+
+// approvalVerb names an approval change while it is in progress.
+func approvalVerb(remove bool) string {
+	if remove {
+		return confirmActionVerb[tuiActionUnapprove]
+	}
+	return confirmActionVerb[tuiActionApprove]
+}
+
+func runBatchAction(
+	actions *ActionRunner,
+	targets []targetPR,
+	action tuiAction,
+	fn func(*ActionRunner, github.PullRequest) error,
+) batchActionMsg {
+	results := make([]batchResult, len(targets))
+	var wg sync.WaitGroup
+	wg.Add(len(targets))
+	for i, t := range targets {
+		go func(i int, t targetPR) {
+			defer wg.Done()
+			results[i] = batchResult{
+				key: github.MakePRKey(t.pr),
+				ref: t.pr.Ref(),
+				url: t.pr.URL,
+				err: fn(actions, t.pr),
+			}
+		}(i, t)
+	}
+	wg.Wait()
+	var succeeded []github.PRKey
+	var failures []batchResult
+	failed := 0
+	for _, r := range results {
+		if r.err != nil {
+			failed++
+			failures = append(failures, r)
+		} else {
+			succeeded = append(succeeded, r.key)
+		}
+	}
+	return batchActionMsg{
+		action:   action,
+		count:    len(targets),
+		failed:   failed,
+		keys:     succeeded,
+		failures: failures,
+	}
+}
+
+// runMergeBatch retains each PR's actual merge or automerge outcome.
+func runMergeBatch(actions *ActionRunner, targets []targetPR, approve bool) batchActionMsg {
+	var mu sync.Mutex
+	results := make(map[github.PRKey]tuiAction, len(targets))
+	var approvals []approvalResult
+	msg := runBatchAction(actions, targets, tuiActionMerged,
+		func(a *ActionRunner, pr github.PullRequest) error {
+			var result string
+			var err error
+			var approval approvalResult
+			if approve {
+				result, approval, err = approveAndMerge(a, pr, nil)
+			} else {
+				owner, repo := github.OwnerRepo(pr)
+				result, err = a.mergeOrAutomerge(owner, repo, pr)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			results[github.MakePRKey(pr)] = parseMergeResult(result)
+			if approve {
+				approvals = append(approvals, approval)
+			}
+			return err
+		})
+	msg.actions = results
+	msg.approvals = approvals
+	return msg
+}
+
+// runBatchClose closes every target before deleting any branch, so PRs closed
+// together, such as a stack, no longer count as open users of each other's
+// branches. PRs that share a head branch delete it once.
+func runBatchClose(
+	actions *ActionRunner,
+	targets []targetPR,
+	comment string,
+	deleteBranch bool,
+) batchActionMsg {
+	var mu sync.Mutex
+	heads := make(map[github.PRKey]prHead, len(targets))
+	msg := runBatchAction(
+		actions,
+		targets,
+		tuiActionClosed,
+		func(a *ActionRunner, pr github.PullRequest) error {
+			owner, repo := github.OwnerRepo(pr)
+			head, err := a.closePRHead(owner, repo, pr.Number, comment)
+			mu.Lock()
+			heads[github.MakePRKey(pr)] = head
+			mu.Unlock()
+			return err
+		},
+	)
+	if !deleteBranch {
+		return msg
+	}
+	closed := make(map[github.PRKey]bool, len(msg.keys))
+	for _, key := range msg.keys {
+		closed[key] = true
+	}
+	type branch struct{ repo, ref string }
+	seen := make(map[branch]bool)
+	var deletions []targetPR
+	for _, t := range targets {
+		key := github.MakePRKey(t.pr)
+		head := heads[key]
+		if !closed[key] {
+			continue
+		}
+		if head.Repo != nil {
+			b := branch{head.Repo.FullName, head.Ref}
+			if seen[b] {
+				continue
+			}
+			seen[b] = true
+		}
+		deletions = append(deletions, t)
+	}
+	deleted := runBatchAction(
+		actions,
+		deletions,
+		tuiActionClosed,
+		func(a *ActionRunner, pr github.PullRequest) error {
+			return a.deleteHeadBranch(heads[github.MakePRKey(pr)])
+		},
+	)
+	msg.warnings = deleted.failures
+	return msg
+}
+
+func renderBatchFailurePrompt(msg batchActionMsg) string {
+	var sections []string
+	switch {
+	case len(msg.failures) > 0:
+		title := styleDanger.Bold(true).Render(msg.action.Verb() + " failed:")
+		sections = append(sections, renderBatchResults(title, msg.failures))
+	case msg.failed > 0:
+		sections = append(sections, "Some batch actions failed.")
+	}
+	if len(msg.warnings) > 0 {
+		title := styleWarning.Bold(true).Render("Branches kept:")
+		sections = append(sections, renderBatchResults(title, msg.warnings))
+	}
+	return strings.Join(sections, constant.Newline+constant.Newline)
+}
+
+func renderBatchResults(title string, results []batchResult) string {
+	const maxResults = 5
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\n", title)
+	limit := min(len(results), maxResults)
+	for i := range limit {
+		result := results[i]
+		if result.ref != "" {
+			ref := styleRef.Bold(true).Render(result.ref)
+			if result.url != "" {
+				ref = ansi.Force().Hyperlink(result.url, ref)
+			}
+			fmt.Fprintf(&b, "%s: %v\n", ref, result.err)
+			continue
+		}
+		fmt.Fprintf(&b, "%v\n", result.err)
+	}
+	if remaining := len(results) - limit; remaining > 0 {
+		fmt.Fprintf(&b, "\n...and %d more.", remaining)
+	}
+	return strings.TrimRight(b.String(), constant.Newline)
 }

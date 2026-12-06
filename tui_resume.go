@@ -35,79 +35,6 @@ type tuiSession struct {
 	slot         bool
 }
 
-type sessionContent struct {
-	PRs     []cachedPullRequest `json:"prs"`
-	Diff    string              `json:"diff"`
-	RawDiff bool                `json:"rawDiff,omitempty"`
-	Detail  PRDetail            `json:"detail"`
-}
-
-type sessionPosition struct {
-	Width          int                     `json:"width"`
-	Height         int                     `json:"height"`
-	TimeCutoff     *time.Time              `json:"timeCutoff,omitempty"`
-	ContentSlot    bool                    `json:"contentSlot"`
-	Login          string                  `json:"login"`
-	LastRefresh    time.Time               `json:"lastRefresh"`
-	View           tuiView                 `json:"view"`
-	Cursor         github.PRKey            `json:"cursor"`
-	Active         github.PRKey            `json:"active"`
-	ListOffset     int                     `json:"listOffset"`
-	ViewOffset     int                     `json:"viewOffset"`
-	Selected       github.PRKeys           `json:"selected"`
-	Filter         string                  `json:"filter"`
-	FilterFocused  bool                    `json:"filterFocused"`
-	FilterCursor   int                     `json:"filterCursor"`
-	DismissedEmpty bool                    `json:"dismissedEmpty"`
-	ShowHelp       bool                    `json:"showHelp"`
-	Filters        config.TUIFiltersConfig `json:"filters"`
-	FilterDefaults config.TUIFiltersConfig `json:"filterDefaults"`
-	Explicit       sessionExplicitFilters  `json:"explicit"`
-	Options        *sessionOptions         `json:"options"`
-	PresetMenu     *sessionPresetMenu      `json:"presetMenu"`
-	Sort           config.TUISortConfig    `json:"sort"`
-	AutoRefresh    bool                    `json:"autoRefresh"`
-	Stacks         bool                    `json:"stacks"`
-	FoldedStacks   []string                `json:"foldedStacks"`
-	DiffQueue      []github.PRKey          `json:"diffQueue"`
-	DiffHistory    []github.PRKey          `json:"diffHistory"`
-	DiffQueueTotal int                     `json:"diffQueueTotal"`
-}
-
-type sessionExplicitFilters struct {
-	State    bool `json:"state"`
-	Draft    bool `json:"draft"`
-	Bots     bool `json:"bots"`
-	Archived bool `json:"archived"`
-	CI       bool `json:"ci"`
-	Review   bool `json:"review"`
-}
-
-type sessionOptions struct {
-	Cursor int    `json:"cursor"`
-	Values []int  `json:"values"`
-	Reset  []bool `json:"reset"`
-}
-
-type sessionPresetMenu struct {
-	TimeFilter bool `json:"timeFilter"`
-	Cursor     int  `json:"cursor"`
-	Offset     int  `json:"offset"`
-}
-
-type savedSession struct {
-	sessionPosition
-	sessionContent
-}
-
-func sessionRoot() (string, error) {
-	dir, err := shell.CacheDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, app.Name, "sessions", "v1", hashString(github.Token())), nil
-}
-
 func newTUISession(root string, args []string, previous string) *tuiSession {
 	exe, err := os.Executable()
 	if err != nil {
@@ -148,28 +75,149 @@ func newTUISession(root string, args []string, previous string) *tuiSession {
 	}}
 }
 
-func sessionContentName(slot bool) string {
-	if slot {
-		return "content-b.json"
-	}
-	return "content-a.json"
+type sessionContent struct {
+	PRs     []cachedPullRequest `json:"prs"`
+	Diff    string              `json:"diff"`
+	RawDiff bool                `json:"rawDiff,omitempty"`
+	Detail  PRDetail            `json:"detail"`
 }
 
-func loadSession(root, id string) *savedSession {
-	if id == "" {
-		return nil
+type sessionPosition struct {
+	Width          int                     `json:"width"`
+	Height         int                     `json:"height"`
+	TimeCutoff     *time.Time              `json:"timeCutoff,omitempty"`
+	ContentSlot    bool                    `json:"contentSlot"`
+	Login          string                  `json:"login"`
+	LastRefresh    time.Time               `json:"lastRefresh"`
+	View           tuiView                 `json:"view"`
+	Cursor         github.PRKey            `json:"cursor"`
+	Active         github.PRKey            `json:"active"`
+	ListOffset     int                     `json:"listOffset"`
+	ViewOffset     int                     `json:"viewOffset"`
+	Selected       github.PRKeys           `json:"selected"`
+	Filter         string                  `json:"filter"`
+	FilterFocused  bool                    `json:"filterFocused"`
+	FilterCursor   int                     `json:"filterCursor"`
+	DismissedEmpty bool                    `json:"dismissedEmpty"`
+	ShowHelp       bool                    `json:"showHelp"`
+	Filters        config.TUIFiltersConfig `json:"filters"`
+	FilterDefaults config.TUIFiltersConfig `json:"filterDefaults"`
+	Explicit       sessionExplicitFilters  `json:"explicit"`
+	Options        *sessionOptions         `json:"options"`
+	PresetMenu     *sessionPresetMenu      `json:"presetMenu"`
+	Sort           config.TUISortConfig    `json:"sort"`
+	AutoRefresh    bool                    `json:"autoRefresh"`
+	Stacks         bool                    `json:"stacks"`
+	FoldedStacks   []string                `json:"foldedStacks"`
+	DiffQueue      []github.PRKey          `json:"diffQueue"`
+	DiffHistory    []github.PRKey          `json:"diffHistory"`
+	DiffQueueTotal int                     `json:"diffQueueTotal"`
+}
+
+func (s sessionPosition) applySettings(cli *cli.CLI, cfg *config.Config) {
+	// Resume replays the original arguments. Named sessions ignore these CLI-only filters.
+	if refs, _ := github.ParseRefs(cli.Query); len(refs) > 0 {
+		clearNamedPRPostFilters(cli)
 	}
-	dir := filepath.Join(root, hashString(id))
-	data, err := os.ReadFile(filepath.Join(dir, "position.json"))
-	var saved savedSession
-	if err != nil || json.Unmarshal(data, &saved.sessionPosition) != nil {
-		return nil
+	f := s.Filters
+	cli.State, cli.Draft, cli.CI, cli.Review = f.State, f.Draft, f.CI, f.Review
+	cli.NoBot = f.Bots != nil && *f.Bots
+	cli.Archived = f.Archived != nil && *f.Archived
+	cli.Preset, cli.TimePreset = f.Preset, f.Time
+	cfg.TUI.Filters, cfg.TUI.Sort = s.FilterDefaults, s.Sort
+	cli.StateExplicit, cli.DraftExplicit = s.Explicit.State, s.Explicit.Draft
+	cli.NoBotExplicit, cli.ArchivedExplicit = s.Explicit.Bots, s.Explicit.Archived
+	cli.CIExplicit, cli.ReviewExplicit = s.Explicit.CI, s.Explicit.Review
+	cfg.TUI.AutoRefresh.Enabled, cfg.TUI.Stacks.Enabled = s.AutoRefresh, s.Stacks
+	cfg.TUI.FoldedStacks = s.FoldedStacks
+}
+
+type sessionExplicitFilters struct {
+	State    bool `json:"state"`
+	Draft    bool `json:"draft"`
+	Bots     bool `json:"bots"`
+	Archived bool `json:"archived"`
+	CI       bool `json:"ci"`
+	Review   bool `json:"review"`
+}
+
+type sessionOptions struct {
+	Cursor int    `json:"cursor"`
+	Values []int  `json:"values"`
+	Reset  []bool `json:"reset"`
+}
+
+type sessionPresetMenu struct {
+	TimeFilter bool `json:"timeFilter"`
+	Cursor     int  `json:"cursor"`
+	Offset     int  `json:"offset"`
+}
+
+type savedSession struct {
+	sessionPosition
+	sessionContent
+}
+
+func (s *savedSession) restore(m *tuiModel) {
+	m.resumeTimeCutoff = s.TimeCutoff
+	m.resumeRefreshPending = true
+	if m.width == 0 && s.Width > 0 && s.Height > 0 {
+		m.applyWindowSize(s.Width, s.Height)
 	}
-	data, err = os.ReadFile(filepath.Join(dir, sessionContentName(saved.ContentSlot)))
-	if err != nil || json.Unmarshal(data, &saved.sessionContent) != nil {
-		return nil
+	m.refreshTerminalSize()
+	m.filterInput.SetValue(s.Filter)
+	m.filterInput.SetCursor(s.FilterCursor)
+	if s.FilterFocused {
+		m.initCmd = m.filterInput.Focus()
 	}
-	return &saved
+	m.help = nil
+	if s.ShowHelp {
+		m.help = &helpSheet{}
+	}
+	m.dismissedEmpty = s.DismissedEmpty
+	if s.Selected != nil {
+		m.selected = s.Selected
+	}
+	m.cursor = max(0, m.resolveIndex(s.Cursor, -1))
+	m.offset = max(0, s.ListOffset)
+	m.resyncCursorAndOffset()
+	if p := s.Options; p != nil {
+		m.openOptions()
+		picker := m.optionsPicker
+		picker.Cursor = min(max(0, p.Cursor), len(picker.Rows)-1)
+		for i := range min(len(picker.Rows), len(p.Values), len(p.Reset)) {
+			picker.Values[i] = min(max(0, p.Values[i]), len(picker.Rows[i].Choices)-1)
+			picker.IsReset[i] = p.Reset[i]
+		}
+	}
+	if p := s.PresetMenu; p != nil {
+		m.openFilterPresetMenu(p.TimeFilter)
+		m.presetMenu.cursor, m.presetMenu.offset = p.Cursor, p.Offset
+		m.movePresetMenu(0)
+	}
+	if m.resolveIndex(s.Active, -1) < 0 {
+		return
+	}
+	switch s.View {
+	case tuiViewDiff:
+		m.view, m.diffKey, m.diff = tuiViewDiff, s.Active, s.Diff
+		if s.RawDiff {
+			m.patch = parseDiff(m.diffConfig(), s.Diff, m.prForKey(s.Active).URL)
+		}
+		m.diffQueue, m.diffHistory, m.diffQueueTotal = s.DiffQueue, s.DiffHistory, s.DiffQueueTotal
+		m.diffQueuePos = m.diffQueueTotal - len(m.diffQueue)
+		m.syncDiffView()
+		m.diffView.setOffset(s.ViewOffset)
+	case tuiViewDetail:
+		m.view, m.detailKey, m.detail = tuiViewDetail, s.Active, s.Detail
+		m.detailLines = m.renderDetailContent()
+		m.syncDetailView()
+		m.detailView.setOffset(s.ViewOffset)
+	case tuiViewList:
+		return
+	}
+	// The saved view is immediately readable. Validate it even with polling and streams off.
+	m.initCmd = tea.Batch(m.initCmd, m.refreshOpenReview())
 }
 
 // Positions are small and change on scroll. Replace the bulk PR and diff
@@ -301,84 +349,36 @@ func (m tuiModel) sessionTimeCutoff() *time.Time {
 	return &boundary
 }
 
-func (s sessionPosition) applySettings(cli *cli.CLI, cfg *config.Config) {
-	// Resume replays the original arguments. Named sessions ignore these CLI-only filters.
-	if refs, _ := github.ParseRefs(cli.Query); len(refs) > 0 {
-		clearNamedPRPostFilters(cli)
+func sessionRoot() (string, error) {
+	dir, err := shell.CacheDir()
+	if err != nil {
+		return "", err
 	}
-	f := s.Filters
-	cli.State, cli.Draft, cli.CI, cli.Review = f.State, f.Draft, f.CI, f.Review
-	cli.NoBot = f.Bots != nil && *f.Bots
-	cli.Archived = f.Archived != nil && *f.Archived
-	cli.Preset, cli.TimePreset = f.Preset, f.Time
-	cfg.TUI.Filters, cfg.TUI.Sort = s.FilterDefaults, s.Sort
-	cli.StateExplicit, cli.DraftExplicit = s.Explicit.State, s.Explicit.Draft
-	cli.NoBotExplicit, cli.ArchivedExplicit = s.Explicit.Bots, s.Explicit.Archived
-	cli.CIExplicit, cli.ReviewExplicit = s.Explicit.CI, s.Explicit.Review
-	cfg.TUI.AutoRefresh.Enabled, cfg.TUI.Stacks.Enabled = s.AutoRefresh, s.Stacks
-	cfg.TUI.FoldedStacks = s.FoldedStacks
+	return filepath.Join(dir, app.Name, "sessions", "v1", hashString(github.Token())), nil
 }
 
-func (s *savedSession) restore(m *tuiModel) {
-	m.resumeTimeCutoff = s.TimeCutoff
-	m.resumeRefreshPending = true
-	if m.width == 0 && s.Width > 0 && s.Height > 0 {
-		m.applyWindowSize(s.Width, s.Height)
+func sessionContentName(slot bool) string {
+	if slot {
+		return "content-b.json"
 	}
-	m.refreshTerminalSize()
-	m.filterInput.SetValue(s.Filter)
-	m.filterInput.SetCursor(s.FilterCursor)
-	if s.FilterFocused {
-		m.initCmd = m.filterInput.Focus()
+	return "content-a.json"
+}
+
+func loadSession(root, id string) *savedSession {
+	if id == "" {
+		return nil
 	}
-	m.help = nil
-	if s.ShowHelp {
-		m.help = &helpSheet{}
+	dir := filepath.Join(root, hashString(id))
+	data, err := os.ReadFile(filepath.Join(dir, "position.json"))
+	var saved savedSession
+	if err != nil || json.Unmarshal(data, &saved.sessionPosition) != nil {
+		return nil
 	}
-	m.dismissedEmpty = s.DismissedEmpty
-	if s.Selected != nil {
-		m.selected = s.Selected
+	data, err = os.ReadFile(filepath.Join(dir, sessionContentName(saved.ContentSlot)))
+	if err != nil || json.Unmarshal(data, &saved.sessionContent) != nil {
+		return nil
 	}
-	m.cursor = max(0, m.resolveIndex(s.Cursor, -1))
-	m.offset = max(0, s.ListOffset)
-	m.resyncCursorAndOffset()
-	if p := s.Options; p != nil {
-		m.openOptions()
-		picker := m.optionsPicker
-		picker.Cursor = min(max(0, p.Cursor), len(picker.Rows)-1)
-		for i := range min(len(picker.Rows), len(p.Values), len(p.Reset)) {
-			picker.Values[i] = min(max(0, p.Values[i]), len(picker.Rows[i].Choices)-1)
-			picker.IsReset[i] = p.Reset[i]
-		}
-	}
-	if p := s.PresetMenu; p != nil {
-		m.openFilterPresetMenu(p.TimeFilter)
-		m.presetMenu.cursor, m.presetMenu.offset = p.Cursor, p.Offset
-		m.movePresetMenu(0)
-	}
-	if m.resolveIndex(s.Active, -1) < 0 {
-		return
-	}
-	switch s.View {
-	case tuiViewDiff:
-		m.view, m.diffKey, m.diff = tuiViewDiff, s.Active, s.Diff
-		if s.RawDiff {
-			m.patch = parseDiff(m.diffConfig(), s.Diff, m.prForKey(s.Active).URL)
-		}
-		m.diffQueue, m.diffHistory, m.diffQueueTotal = s.DiffQueue, s.DiffHistory, s.DiffQueueTotal
-		m.diffQueuePos = m.diffQueueTotal - len(m.diffQueue)
-		m.syncDiffView()
-		m.diffView.setOffset(s.ViewOffset)
-	case tuiViewDetail:
-		m.view, m.detailKey, m.detail = tuiViewDetail, s.Active, s.Detail
-		m.detailLines = m.renderDetailContent()
-		m.syncDetailView()
-		m.detailView.setOffset(s.ViewOffset)
-	case tuiViewList:
-		return
-	}
-	// The saved view is immediately readable. Validate it even with polling and streams off.
-	m.initCmd = tea.Batch(m.initCmd, m.refreshOpenReview())
+	return &saved
 }
 
 // Superseded or abandoned records have no terminal callback for cleanup.

@@ -20,8 +20,6 @@ import (
 	"github.com/gechr/x/terminal/emulator"
 )
 
-type aiReviewLauncher string
-
 const (
 	aiReviewLauncherNone            aiReviewLauncher = ""
 	aiReviewLauncherGhostty         aiReviewLauncher = emulator.Ghostty
@@ -31,6 +29,98 @@ const (
 	aiReviewLauncherRex             aiReviewLauncher = emulator.Rex
 	aiReviewLauncherWindowsTerminal aiReviewLauncher = emulator.WindowsTerminal
 )
+
+const (
+	reviewProviderOptionLabel = "Provider"
+	reviewModelOptionLabel    = "Model"
+	reviewEffortOptionLabel   = "Effort"
+	reviewYoloOptionLabel     = "YOLO"
+
+	reviewYoloNo  = "no"
+	reviewYoloYes = "yes"
+)
+
+// rexReviewShellScript runs the launch file, then replaces itself with the
+// login shell so the tab stays usable and any clone error stays visible.
+const rexReviewShellScript = `/bin/sh "$1"; exec "${SHELL:-/bin/sh}" -l`
+
+// Yolo drops the provider's sandbox and approval prompts. Off unless picked.
+var reviewYoloChoices = []config.Choice{
+	{Label: reviewYoloNo, Value: reviewYoloNo},
+	{Label: reviewYoloYes, Value: reviewYoloYes},
+}
+
+type aiReviewLauncher string
+
+// reviewLaunch = one review's picked settings. Yolo is per-launch only.
+type reviewLaunch struct {
+	provider config.ReviewProvider
+	model    string
+	effort   string
+	isYolo   bool
+}
+
+// herdrTabCreateResponse is the subset of `herdr tab create` output we need:
+// the new tab's pane, which `herdr pane run` targets.
+type herdrTabCreateResponse struct {
+	Result struct {
+		RootPane struct {
+			PaneID string `json:"pane_id"`
+		} `json:"root_pane"`
+	} `json:"result"`
+}
+
+func (m tuiModel) prepareAIReviewConfirm(pr github.PullRequest, idx int) tuiModel {
+	prCopy := pr
+	provider := config.ConfiguredReviewProvider(m.cfg)
+	model := config.ConfiguredReviewModel(m.cfg, provider)
+	effort := config.ConfiguredReviewEffort(m.cfg, provider, model)
+	m.confirmAction = tuiActionReview
+	m.confirmHasInput = true
+	m.confirmInputLabel = "Prompt"
+	m.confirmOptions = reviewConfirmOptions(m.cfg, provider, model)
+	m.confirmOptionValues = reviewConfirmOptValues(m.cfg, provider, model, effort, reviewYoloNo)
+	m.confirmReviewPR = &prCopy
+	m.confirmSubject = prCopy.Ref()
+	m.confirmURL = prCopy.URL
+	m.confirmInputPlaceholder = "Leave blank to use the default prompt"
+	m.confirmInputValue = config.ReviewPrompt(pr, m.cfg, provider)
+	m.confirmPrompt = "Launch AI review for " + styledRef(&prCopy) + "?"
+	m.confirmCmdFn = func(submission confirmSubmission) tea.Cmd {
+		prompt := submission.Input
+		provider := config.NormalizeReviewProvider(submission.Option(reviewProviderOptionLabel))
+		if provider == config.ReviewProviderUnknown {
+			provider = config.ConfiguredReviewProvider(m.cfg)
+		}
+		model := config.NormalizeReviewModel(
+			m.cfg,
+			provider,
+			submission.Option(reviewModelOptionLabel),
+		)
+		effort := ""
+		if config.ReviewProviderHasEffort(m.cfg, provider, model) {
+			effort = config.NormalizeReviewEffort(
+				m.cfg,
+				provider,
+				model,
+				submission.Option(reviewEffortOptionLabel),
+			)
+		}
+		launch := reviewLaunch{
+			provider: provider,
+			model:    model,
+			effort:   effort,
+			isYolo: normalizeReviewYolo(
+				submission.Option(reviewYoloOptionLabel),
+			) == reviewYoloYes,
+		}
+		return func() tea.Msg {
+			err := launchAIReview(prCopy, prompt, m.cfg, launch)
+			return aiReviewMsg{index: idx, key: github.MakePRKey(prCopy), err: err}
+		}
+	}
+	return m
+}
 
 func currentAIReviewLauncher() aiReviewLauncher {
 	// Herdr runs on top of a host emulator, so it wins: in a Herdr session the
@@ -66,30 +156,6 @@ func currentAIReviewLauncher() aiReviewLauncher {
 }
 
 func hasAIReviewLauncher() bool { return currentAIReviewLauncher() != aiReviewLauncherNone }
-
-const (
-	reviewProviderOptionLabel = "Provider"
-	reviewModelOptionLabel    = "Model"
-	reviewEffortOptionLabel   = "Effort"
-	reviewYoloOptionLabel     = "YOLO"
-
-	reviewYoloNo  = "no"
-	reviewYoloYes = "yes"
-)
-
-// reviewLaunch = one review's picked settings. Yolo is per-launch only.
-type reviewLaunch struct {
-	provider config.ReviewProvider
-	model    string
-	effort   string
-	isYolo   bool
-}
-
-// Yolo drops the provider's sandbox and approval prompts. Off unless picked.
-var reviewYoloChoices = []config.Choice{
-	{Label: reviewYoloNo, Value: reviewYoloNo},
-	{Label: reviewYoloYes, Value: reviewYoloYes},
-}
 
 // reviewOptionRow finds row by label, -1 when absent. Rows conditional, so
 // positions shift per provider.
@@ -154,58 +220,6 @@ func reviewConfirmOptValues(
 	}
 	vals = append(vals, choiceIndex(reviewYoloChoices, normalizeReviewYolo(yolo)))
 	return vals
-}
-
-func (m tuiModel) prepareAIReviewConfirm(pr github.PullRequest, idx int) tuiModel {
-	prCopy := pr
-	provider := config.ConfiguredReviewProvider(m.cfg)
-	model := config.ConfiguredReviewModel(m.cfg, provider)
-	effort := config.ConfiguredReviewEffort(m.cfg, provider, model)
-	m.confirmAction = tuiActionReview
-	m.confirmHasInput = true
-	m.confirmInputLabel = "Prompt"
-	m.confirmOptions = reviewConfirmOptions(m.cfg, provider, model)
-	m.confirmOptionValues = reviewConfirmOptValues(m.cfg, provider, model, effort, reviewYoloNo)
-	m.confirmReviewPR = &prCopy
-	m.confirmSubject = prCopy.Ref()
-	m.confirmURL = prCopy.URL
-	m.confirmInputPlaceholder = "Leave blank to use the default prompt"
-	m.confirmInputValue = config.ReviewPrompt(pr, m.cfg, provider)
-	m.confirmPrompt = "Launch AI review for " + styledRef(&prCopy) + "?"
-	m.confirmCmdFn = func(submission confirmSubmission) tea.Cmd {
-		prompt := submission.Input
-		provider := config.NormalizeReviewProvider(submission.Option(reviewProviderOptionLabel))
-		if provider == config.ReviewProviderUnknown {
-			provider = config.ConfiguredReviewProvider(m.cfg)
-		}
-		model := config.NormalizeReviewModel(
-			m.cfg,
-			provider,
-			submission.Option(reviewModelOptionLabel),
-		)
-		effort := ""
-		if config.ReviewProviderHasEffort(m.cfg, provider, model) {
-			effort = config.NormalizeReviewEffort(
-				m.cfg,
-				provider,
-				model,
-				submission.Option(reviewEffortOptionLabel),
-			)
-		}
-		launch := reviewLaunch{
-			provider: provider,
-			model:    model,
-			effort:   effort,
-			isYolo: normalizeReviewYolo(
-				submission.Option(reviewYoloOptionLabel),
-			) == reviewYoloYes,
-		}
-		return func() tea.Msg {
-			err := launchAIReview(prCopy, prompt, m.cfg, launch)
-			return aiReviewMsg{index: idx, key: github.MakePRKey(prCopy), err: err}
-		}
-	}
-	return m
 }
 
 // launchAIReview opens a new terminal tab, clones the PR there, and
@@ -448,16 +462,6 @@ func launchAIReviewKitty(ctx context.Context, shellCmd, tabTitle string) error {
 	return nil
 }
 
-// herdrTabCreateResponse is the subset of `herdr tab create` output we need:
-// the new tab's pane, which `herdr pane run` targets.
-type herdrTabCreateResponse struct {
-	Result struct {
-		RootPane struct {
-			PaneID string `json:"pane_id"`
-		} `json:"root_pane"`
-	} `json:"result"`
-}
-
 // launchAIReviewHerdr runs the review in a new Herdr tab. No command is passed
 // to the tab, so Herdr starts the login shell and the review inherits its
 // environment (API keys, direnv, etc.).
@@ -483,10 +487,6 @@ func launchAIReviewHerdr(ctx context.Context, shellCmd, tabTitle string) error {
 	}
 	return nil
 }
-
-// rexReviewShellScript runs the launch file, then replaces itself with the
-// login shell so the tab stays usable and any clone error stays visible.
-const rexReviewShellScript = `/bin/sh "$1"; exec "${SHELL:-/bin/sh}" -l`
 
 // launchAIReviewRex runs the review in a new Rex tab in the session that holds
 // this terminal. The command is passed to the tab rather than typed into its

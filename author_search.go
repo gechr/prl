@@ -18,7 +18,25 @@ import (
 	"github.com/gechr/prl/internal/github"
 )
 
+const (
+	authorWindowHalves  = 2
+	maxAuthorCandidates = 1000
+)
+
 var literalAuthor = regexp.MustCompile(`^author:([A-Za-z0-9_-]+)$`)
+
+type searchWindow struct {
+	first, last time.Time // Inclusive, at GitHub's one-second precision.
+}
+
+func (w searchWindow) qualifier(field string) string {
+	return field + ":" + w.first.Format(time.RFC3339) + ".." + w.last.Format(time.RFC3339)
+}
+
+type authorSearchPage struct {
+	response searchResponse
+	err      error
+}
 
 func isUnsearchableUser(err error) bool {
 	httpErr, ok := errors.AsType[*api.HTTPError](err)
@@ -32,15 +50,6 @@ func isUnsearchableUser(err error) bool {
 		}
 	}
 	return false
-}
-
-const (
-	authorWindowHalves  = 2
-	maxAuthorCandidates = 1000
-)
-
-type searchWindow struct {
-	first, last time.Time // Inclusive, at GitHub's one-second precision.
 }
 
 func parseSearchTimestamp(value string) (time.Time, bool) {
@@ -76,10 +85,6 @@ func authorSearchWindow(qualifier, sortField string, now time.Time) (searchWindo
 		}
 	}
 	return searchWindow{first: first, last: last}, true
-}
-
-func (w searchWindow) qualifier(field string) string {
-	return field + ":" + w.first.Format(time.RFC3339) + ".." + w.last.Format(time.RFC3339)
 }
 
 // A 422 can refer to any account in the query. Only offer a private-profile
@@ -289,11 +294,6 @@ func scanAuthorWindow(
 		lastPage = (resp.TotalCount + maxPerPage - 1) / maxPerPage
 	}
 	return matches, false, nil
-}
-
-type authorSearchPage struct {
-	response searchResponse
-	err      error
 }
 
 func fetchAuthorSearchPage(

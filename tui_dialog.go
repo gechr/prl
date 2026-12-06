@@ -78,10 +78,6 @@ func (m *tuiModel) syncConfirmDialog() {
 	}
 }
 
-func confirmFieldStyle(focused bool) lg.Style {
-	return styleAccent.Bold(true).Faint(!focused)
-}
-
 func (m *tuiModel) newConfirmFormModel(
 	defs []filterOptionDef,
 	values []string,
@@ -130,106 +126,6 @@ func (m *tuiModel) newConfirmFormModel(
 			Error:         styleDanger,
 		},
 	})
-}
-
-// Review cycle values render in meaningful colors: providers in their brand
-// colors, models and efforts on the statusline's capability scale. Built per
-// call so hex colors track the active background; ANSI indexes 1-4 are
-// terminal-themed and identical in both modes.
-func reviewProviderValueStyles() map[string]lg.Style {
-	ld := lg.LightDark(!paletteIsLight)
-	return map[string]lg.Style{
-		string(config.ReviewProviderClaude): lg.NewStyle().
-			Foreground(ld(lg.Color("#c15f3c"), lg.Color("#da7756"))),
-		string(config.ReviewProviderCodex): lg.NewStyle().
-			Foreground(ld(lg.Color("#7a55c8"), lg.Color("#9b77dc"))),
-		string(config.ReviewProviderGemini): lg.NewStyle().
-			Foreground(ld(lg.Color("#1a73e8"), lg.Color("#4796e3"))),
-	}
-}
-
-func reviewEffortValueStyles() map[string]lg.Style {
-	ld := lg.LightDark(!paletteIsLight)
-	return map[string]lg.Style{
-		config.ClaudeReviewEffortLow:    lg.NewStyle().Foreground(lg.Color("2")),
-		config.ClaudeReviewEffortMedium: lg.NewStyle().Foreground(lg.Color("3")),
-		config.ClaudeReviewEffortHigh: lg.NewStyle().
-			Foreground(ld(lg.Color("#cc7000"), lg.Color("#ff8c00"))),
-		config.ClaudeReviewEffortXHigh: lg.NewStyle().Foreground(lg.Color("1")),
-		config.ClaudeReviewEffortMax: lg.NewStyle().
-			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
-		config.CodexReviewEffortUltra: lg.NewStyle().Bold(true).
-			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
-	}
-}
-
-// Yolo reads as danger when on, dim when off.
-func reviewYoloValueStyles() map[string]lg.Style {
-	ld := lg.LightDark(!paletteIsLight)
-	return map[string]lg.Style{
-		reviewYoloNo: lg.NewStyle().Faint(true),
-		reviewYoloYes: lg.NewStyle().Bold(true).
-			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
-	}
-}
-
-func reviewModelValueStyles() map[string]lg.Style {
-	ld := lg.LightDark(!paletteIsLight)
-	return map[string]lg.Style{
-		config.ClaudeReviewModelSonnet: lg.NewStyle().Foreground(lg.Color("2")),
-		config.ClaudeReviewModelOpus:   lg.NewStyle().Foreground(lg.Color("3")),
-		config.ClaudeReviewModelFable:  lg.NewStyle().Foreground(lg.Color("1")),
-		config.CodexReviewModel62Sol:   lg.NewStyle().Foreground(lg.Color("1")),
-		config.CodexReviewModel62Astra: lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
-		config.CodexReviewModel61Terra: lg.NewStyle().
-			Foreground(ld(lg.Color("130"), lg.Color("208"))),
-		config.CodexReviewModel56Luna: lg.NewStyle().Foreground(lg.Color("3")),
-		config.CodexReviewModel56Terra: lg.NewStyle().
-			Foreground(ld(lg.Color("130"), lg.Color("208"))),
-		config.CodexReviewModel56Sol:      lg.NewStyle().Foreground(lg.Color("1")),
-		config.CodexReviewModel6Sol:       lg.NewStyle().Foreground(lg.Color("1")),
-		config.CodexReviewModel6Luna:      lg.NewStyle().Foreground(lg.Color("3")),
-		config.CodexReviewModel61Sol:      lg.NewStyle().Foreground(lg.Color("1")),
-		config.CodexReviewModel6Astra:     lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
-		config.GeminiReviewModel36Flash:   lg.NewStyle().Foreground(lg.Color("2")),
-		config.GeminiReviewModel37Flash:   lg.NewStyle().Foreground(lg.Color("2")),
-		config.GeminiReviewModel4Hydrogen: lg.NewStyle().Foreground(lg.Color("2")),
-		config.GeminiReviewModel4Carbon:   lg.NewStyle().Foreground(lg.Color("1")),
-		config.GeminiReviewModel4Neon:     lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
-		config.GeminiReviewModel31Pro:     lg.NewStyle().Foreground(lg.Color("1")),
-	}
-}
-
-// confirmValueRenderer returns the display styler for a review cycle field,
-// or nil for fields whose values carry no color.
-func confirmValueRenderer(label string) func(string) string {
-	var styles map[string]lg.Style
-	switch label {
-	case reviewProviderOptionLabel:
-		styles = reviewProviderValueStyles()
-	case reviewModelOptionLabel:
-		styles = reviewModelValueStyles()
-	case reviewEffortOptionLabel:
-		styles = reviewEffortValueStyles()
-	case reviewYoloOptionLabel:
-		styles = reviewYoloValueStyles()
-	default:
-		return nil
-	}
-	return func(v string) string {
-		if s, ok := styles[v]; ok {
-			return s.Render(v)
-		}
-		return v
-	}
-}
-
-func confirmChoiceLabels(choices []filterChoice) []string {
-	labels := make([]string, len(choices))
-	for i, choice := range choices {
-		labels[i] = choice.Label
-	}
-	return labels
 }
 
 func (m *tuiModel) syncReviewDialogForm(d *confirmDialog) {
@@ -543,6 +439,110 @@ func (d *confirmDialog) submission() confirmSubmission {
 		}
 	}
 	return submission
+}
+
+func confirmFieldStyle(focused bool) lg.Style {
+	return styleAccent.Bold(true).Faint(!focused)
+}
+
+// Review cycle values render in meaningful colors: providers in their brand
+// colors, models and efforts on the statusline's capability scale. Built per
+// call so hex colors track the active background; ANSI indexes 1-4 are
+// terminal-themed and identical in both modes.
+func reviewProviderValueStyles() map[string]lg.Style {
+	ld := lg.LightDark(!paletteIsLight)
+	return map[string]lg.Style{
+		string(config.ReviewProviderClaude): lg.NewStyle().
+			Foreground(ld(lg.Color("#c15f3c"), lg.Color("#da7756"))),
+		string(config.ReviewProviderCodex): lg.NewStyle().
+			Foreground(ld(lg.Color("#7a55c8"), lg.Color("#9b77dc"))),
+		string(config.ReviewProviderGemini): lg.NewStyle().
+			Foreground(ld(lg.Color("#1a73e8"), lg.Color("#4796e3"))),
+	}
+}
+
+func reviewEffortValueStyles() map[string]lg.Style {
+	ld := lg.LightDark(!paletteIsLight)
+	return map[string]lg.Style{
+		config.ClaudeReviewEffortLow:    lg.NewStyle().Foreground(lg.Color("2")),
+		config.ClaudeReviewEffortMedium: lg.NewStyle().Foreground(lg.Color("3")),
+		config.ClaudeReviewEffortHigh: lg.NewStyle().
+			Foreground(ld(lg.Color("#cc7000"), lg.Color("#ff8c00"))),
+		config.ClaudeReviewEffortXHigh: lg.NewStyle().Foreground(lg.Color("1")),
+		config.ClaudeReviewEffortMax: lg.NewStyle().
+			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
+		config.CodexReviewEffortUltra: lg.NewStyle().Bold(true).
+			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
+	}
+}
+
+// Yolo reads as danger when on, dim when off.
+func reviewYoloValueStyles() map[string]lg.Style {
+	ld := lg.LightDark(!paletteIsLight)
+	return map[string]lg.Style{
+		reviewYoloNo: lg.NewStyle().Faint(true),
+		reviewYoloYes: lg.NewStyle().Bold(true).
+			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
+	}
+}
+
+func reviewModelValueStyles() map[string]lg.Style {
+	ld := lg.LightDark(!paletteIsLight)
+	return map[string]lg.Style{
+		config.ClaudeReviewModelSonnet: lg.NewStyle().Foreground(lg.Color("2")),
+		config.ClaudeReviewModelOpus:   lg.NewStyle().Foreground(lg.Color("3")),
+		config.ClaudeReviewModelFable:  lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel62Sol:   lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel62Astra: lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
+		config.CodexReviewModel61Terra: lg.NewStyle().
+			Foreground(ld(lg.Color("130"), lg.Color("208"))),
+		config.CodexReviewModel56Luna: lg.NewStyle().Foreground(lg.Color("3")),
+		config.CodexReviewModel56Terra: lg.NewStyle().
+			Foreground(ld(lg.Color("130"), lg.Color("208"))),
+		config.CodexReviewModel56Sol:      lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel6Sol:       lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel6Luna:      lg.NewStyle().Foreground(lg.Color("3")),
+		config.CodexReviewModel61Sol:      lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel6Astra:     lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
+		config.GeminiReviewModel36Flash:   lg.NewStyle().Foreground(lg.Color("2")),
+		config.GeminiReviewModel37Flash:   lg.NewStyle().Foreground(lg.Color("2")),
+		config.GeminiReviewModel4Hydrogen: lg.NewStyle().Foreground(lg.Color("2")),
+		config.GeminiReviewModel4Carbon:   lg.NewStyle().Foreground(lg.Color("1")),
+		config.GeminiReviewModel4Neon:     lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
+		config.GeminiReviewModel31Pro:     lg.NewStyle().Foreground(lg.Color("1")),
+	}
+}
+
+// confirmValueRenderer returns the display styler for a review cycle field,
+// or nil for fields whose values carry no color.
+func confirmValueRenderer(label string) func(string) string {
+	var styles map[string]lg.Style
+	switch label {
+	case reviewProviderOptionLabel:
+		styles = reviewProviderValueStyles()
+	case reviewModelOptionLabel:
+		styles = reviewModelValueStyles()
+	case reviewEffortOptionLabel:
+		styles = reviewEffortValueStyles()
+	case reviewYoloOptionLabel:
+		styles = reviewYoloValueStyles()
+	default:
+		return nil
+	}
+	return func(v string) string {
+		if s, ok := styles[v]; ok {
+			return s.Render(v)
+		}
+		return v
+	}
+}
+
+func confirmChoiceLabels(choices []filterChoice) []string {
+	labels := make([]string, len(choices))
+	for i, choice := range choices {
+		labels[i] = choice.Label
+	}
+	return labels
 }
 
 func confirmChoiceValue(choices []filterChoice, label string) string {

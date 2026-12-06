@@ -29,6 +29,11 @@ func (l tuiListLine) label() string {
 	return strconv.Itoa(l.group) + l.suffix
 }
 
+type listRowClick struct {
+	pr, stack github.PRKey
+	open      bool
+}
+
 func (m tuiModel) stackHeaderLine(entry tuiListLine, index string) string {
 	folded := m.collapsedStacks[entry.stackKey]
 	arrow := styleStackArrow
@@ -73,15 +78,6 @@ func (m tuiModel) stackExtraWidth() int {
 
 func (m tuiModel) listIndexWidth() int {
 	return tuiIndexWidth(len(m.rows)) + m.stackSuffixWidth
-}
-
-// stackLetter supports stacks beyond 26 entries: a..z, aa..az, ba...
-func stackLetter(index int) string {
-	label := ""
-	for index++; index > 0; index = (index - 1) / stackAlphabetSize {
-		label = string(rune('a'+(index-1)%stackAlphabetSize)) + label
-	}
-	return label
 }
 
 // listLines keeps headers separate from PR rows, so headers never become action
@@ -227,11 +223,6 @@ func (m *tuiModel) toggleStack(key github.PRKey) {
 	m.persistStackFolds()
 }
 
-type listRowClick struct {
-	pr, stack github.PRKey
-	open      bool
-}
-
 func (s *tuiScreen) openRow(pr github.PRKey) on.Handler {
 	return on.DoubleClick(func() tea.Cmd {
 		s.listClick.open = s.listClick.pr == pr
@@ -251,14 +242,6 @@ func (s *tuiScreen) clickRow(pr, stack github.PRKey, header bool, treeX int) on.
 		}
 		return nil
 	})
-}
-
-func foldedStackKeys(keys []string) github.PRKeys {
-	folded := make(github.PRKeys, len(keys))
-	for _, key := range keys {
-		folded[github.PRKey(key)] = true
-	}
-	return folded
 }
 
 func (m tuiModel) persistStackFolds() {
@@ -291,4 +274,21 @@ func (m *tuiModel) restoreFoldedCursor() {
 			return
 		}
 	}
+}
+
+// stackLetter supports stacks beyond 26 entries: a..z, aa..az, ba...
+func stackLetter(index int) string {
+	label := ""
+	for index++; index > 0; index = (index - 1) / stackAlphabetSize {
+		label = string(rune('a'+(index-1)%stackAlphabetSize)) + label
+	}
+	return label
+}
+
+func foldedStackKeys(keys []string) github.PRKeys {
+	folded := make(github.PRKeys, len(keys))
+	for _, key := range keys {
+		folded[github.PRKey(key)] = true
+	}
+	return folded
 }

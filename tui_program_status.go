@@ -11,6 +11,9 @@ type actionDoneMsg struct {
 	toast toastID
 }
 
+// readDoneMsg settles a background read even if its result is stale.
+type readDoneMsg struct{ msg tea.Msg }
+
 // trackAction counts cmd as running until its result arrives. cmd must be a
 // single action, not a batch, so its result marks the action as finished.
 func (m *tuiModel) trackAction(cmd tea.Cmd) tea.Cmd {
@@ -24,9 +27,6 @@ func (m *tuiModel) trackActionWithToast(cmd tea.Cmd, toast toastID) tea.Cmd {
 	m.actionsInFlight++
 	return func() tea.Msg { return actionDoneMsg{msg: cmd(), toast: toast} }
 }
-
-// readDoneMsg settles a background read even if its result is stale.
-type readDoneMsg struct{ msg tea.Msg }
 
 // trackRead tracks a single read command, never a batch or a scheduled timer.
 func (m *tuiModel) trackRead(cmd tea.Cmd) tea.Cmd {

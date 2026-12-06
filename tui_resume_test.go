@@ -21,17 +21,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func resumeTestModel(prs []github.PullRequest) tuiModel {
-	m := approvalTestModel("", prs...)
-	m.cfg = &config.Config{}
-	m.resolver = &author.Resolver{}
-	m.filterInput = textinput.New()
-	m.replaceListItems(buildPRRowModels(prs, "", m.resolver))
-	m.applyWindowSize(90, 15)
-	m.lastRefreshAt = time.Now().Add(-2 * tuiListResultCacheMaxAge).UTC()
-	return m
-}
-
 func TestResumeCachedBrowser(t *testing.T) {
 	prs := make([]github.PullRequest, 28)
 	for i := range prs {
@@ -342,4 +331,15 @@ func TestResumedNamedSessionPreservesLocalFilterChoices(t *testing.T) {
 	require.Empty(t, cli.MergedBy.Values)
 	require.Equal(t, constant.ValueClosed, cli.State)
 	require.Equal(t, github.CIStatusFailure, cli.CI)
+}
+
+func resumeTestModel(prs []github.PullRequest) tuiModel {
+	m := approvalTestModel("", prs...)
+	m.cfg = &config.Config{}
+	m.resolver = &author.Resolver{}
+	m.filterInput = textinput.New()
+	m.replaceListItems(buildPRRowModels(prs, "", m.resolver))
+	m.applyWindowSize(90, 15)
+	m.lastRefreshAt = time.Now().Add(-2 * tuiListResultCacheMaxAge).UTC()
+	return m
 }

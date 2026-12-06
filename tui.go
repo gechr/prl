@@ -44,15 +44,42 @@ import (
 	xterminal "github.com/gechr/x/terminal"
 )
 
+const (
+	tuiViewList tuiView = iota
+	tuiViewDiff
+	tuiViewDetail
+)
+
+const (
+	tuiActionApproved tuiAction = iota
+	tuiActionUnapproved
+	tuiActionAutomerged
+	tuiActionBranchUpdated
+	tuiActionClosed
+	tuiActionCommented
+	tuiActionEnqueued
+	tuiActionForceMerged
+	tuiActionMarkedDraft
+	tuiActionMarkedReady
+	tuiActionMerged
+	tuiActionOpened
+	tuiActionReopened
+	tuiActionReviewRequested
+	tuiActionUnsubscribed
+)
+
+// diffHeaderMinTitle is the narrowest the title may be truncated to before the
+// right-aligned status is dropped.
+const diffHeaderMinTitle = 20
+
+const detailIndent = "  "
+
+const sortHeaderPrefix = "sort-column/"
+
 type confirmSubmission struct {
 	Input        string
 	Options      map[string]string
 	DeleteBranch bool // close dialog: also delete the PR's head branch
-}
-
-type confirmDraftKey struct {
-	action string
-	url    string
 }
 
 func (s confirmSubmission) Option(label string) string {
@@ -62,14 +89,13 @@ func (s confirmSubmission) Option(label string) string {
 	return s.Options[label]
 }
 
+type confirmDraftKey struct {
+	action string
+	url    string
+}
+
 // tuiView tracks which view is active in the interactive TUI.
 type tuiView int
-
-const (
-	tuiViewList tuiView = iota
-	tuiViewDiff
-	tuiViewDetail
-)
 
 // tuiStyles holds all styles for the interactive TUI.
 type tuiStyles struct {
@@ -127,71 +153,14 @@ func newTuiStyles() tuiStyles {
 	}
 }
 
-func tuiIndexWidth(total int) int {
-	return len(strconv.Itoa(max(1, total)))
-}
-
-func tuiListPrefixWidth(total int) int {
-	return lg.Width(
-		tuiNonCursorPrefix,
-	) + tuiIndexWidth(
-		total,
-	) + lg.Width(
-		tuiNonCursorPrefix,
-	)
-}
-
-func (m tuiModel) indexGap() string {
-	if m.stacksEnabled() {
-		return " "
-	}
-	return tuiNonCursorPrefix
-}
-
-func (m tuiModel) tablePrefixWidth(total int) int {
-	width := tuiListPrefixWidth(total) + m.stackExtraWidth()
-	return width + len(m.indexGap()) - len(tuiNonCursorPrefix)
-}
-
-func (m tuiModel) listPrefixWidth() int {
-	return m.tablePrefixWidth(len(m.rows))
-}
-
-func (m tuiModel) renderTuiIndexLabel(label string, selected bool) string {
-	return m.renderTuiIndexWidth(label, selected, m.listIndexWidth())
-}
-
-func (m tuiModel) renderTuiIndexWidth(label string, selected bool, width int) string {
-	text := fmt.Sprintf("%-*s", width, label)
-	if selected {
-		return m.styles.selectedIndex.Render(text)
-	}
-	if m.p != nil && m.p.theme != nil {
-		return m.p.RenderDim(text)
-	}
-	return styleDim.Render(text)
+func (s tuiStyles) scrollPosition(position string) string {
+	visible, total, _ := strings.Cut(position, "/")
+	slash := s.statusOK.Faint(true).Render("/")
+	return s.statusOK.Render(visible) + slash + s.statusOK.Render(total)
 }
 
 // tuiAction identifies the type of action performed on a PR.
 type tuiAction int
-
-const (
-	tuiActionApproved tuiAction = iota
-	tuiActionUnapproved
-	tuiActionAutomerged
-	tuiActionBranchUpdated
-	tuiActionClosed
-	tuiActionCommented
-	tuiActionEnqueued
-	tuiActionForceMerged
-	tuiActionMarkedDraft
-	tuiActionMarkedReady
-	tuiActionMerged
-	tuiActionOpened
-	tuiActionReopened
-	tuiActionReviewRequested
-	tuiActionUnsubscribed
-)
 
 func (a tuiAction) String() string {
 	switch a {
@@ -265,63 +234,6 @@ func (a tuiAction) Verb() string {
 		return "Unsubscribe"
 	default:
 		return resultUnknown
-	}
-}
-
-// parseMergeResult converts a mergeOrAutomerge result string to a tuiAction.
-func parseMergeResult(result string) tuiAction {
-	switch result {
-	case resultAutomerged:
-		return tuiActionAutomerged
-	case resultEnqueued:
-		return tuiActionEnqueued
-	default:
-		return tuiActionMerged
-	}
-}
-
-// draftToggleHelp returns "mark ready" for draft PRs and "mark draft" otherwise.
-func draftToggleHelp(pr *github.PullRequest) string {
-	if pr != nil && pr.IsDraft {
-		return tuiHelpMarkReady
-	}
-	return tuiHelpMarkDraft
-}
-
-// closeReopenHelp returns "reopen" for closed PRs and "close" otherwise.
-func closeReopenHelp(state string) string {
-	if state == constant.ValueClosed {
-		return tuiHelpReopen
-	}
-	return tuiHelpClose
-}
-
-// mergeHelpForPR returns "merge" for ready PRs and "automerge" otherwise.
-func mergeHelpForPR(pr *github.PullRequest) string {
-	if pr != nil && pr.MergeStatus == github.MergeStatusReady {
-		return tuiHelpMerge
-	}
-	return tuiHelpAutomerge
-}
-
-// batchMergeVerb returns "Merge", "Automerge", or "Merge/Automerge"
-// depending on the ready-state mix of the batch.
-func batchMergeVerb(targets []targetPR) string {
-	var ready, notReady int
-	for _, t := range targets {
-		if t.pr.MergeStatus == github.MergeStatusReady {
-			ready++
-		} else {
-			notReady++
-		}
-	}
-	switch {
-	case notReady == 0:
-		return "Merge"
-	case ready == 0:
-		return "Automerge"
-	default:
-		return "Merge/Automerge"
 	}
 }
 
@@ -622,163 +534,6 @@ type tuiModel struct {
 	initCmd       tea.Cmd
 }
 
-// isCurrentUserPR reports whether the given PR was authored by the authenticated user.
-func (m tuiModel) isCurrentUserPR(pr github.PullRequest) bool {
-	return m.login != "" && strings.EqualFold(pr.Author.Login, m.login)
-}
-
-func cloneCSVFlag(src cli.CSVFlag) cli.CSVFlag {
-	return cli.CSVFlag{Values: append([]string(nil), src.Values...)}
-}
-
-func cloneCSVFlagPtr(src *cli.CSVFlag) *cli.CSVFlag {
-	if src == nil {
-		return nil
-	}
-	cloned := cloneCSVFlag(*src)
-	return &cloned
-}
-
-func cloneSearchParams(src *SearchParams) *SearchParams {
-	if src == nil {
-		return nil
-	}
-	cloned := *src
-	return &cloned
-}
-
-func cloneCLI(src *cli.CLI) *cli.CLI {
-	if src == nil {
-		return nil
-	}
-
-	dst := *src
-	dst.Query = append([]string(nil), src.Query...)
-	dst.Owner = cloneCSVFlag(src.Owner)
-	dst.Filter = append([]string(nil), src.Filter...)
-	dst.Author = cloneCSVFlagPtr(src.Author)
-	dst.Commenter = cloneCSVFlag(src.Commenter)
-	dst.Team = cloneCSVFlag(src.Team)
-	dst.Involves = cloneCSVFlag(src.Involves)
-	dst.ReviewRequested = cloneCSVFlag(src.ReviewRequested)
-	dst.ReviewedBy = cloneCSVFlag(src.ReviewedBy)
-	dst.Columns = cloneCSVFlag(src.Columns)
-
-	if src.Limit != nil {
-		limit := *src.Limit
-		dst.Limit = &limit
-	}
-	if src.Output != nil {
-		output := *src.Output
-		dst.Output = &output
-	}
-	if src.Sort != nil {
-		sort := *src.Sort
-		dst.Sort = &sort
-	}
-	if src.Merge != nil {
-		merge := *src.Merge
-		dst.Merge = &merge
-	}
-	if src.Draft != nil {
-		draft := *src.Draft
-		dst.Draft = &draft
-	}
-
-	return &dst
-}
-
-type refreshSnapshot struct {
-	cli      *cli.CLI
-	cfg      *config.Config
-	p        *prl
-	tty      bool
-	gql      *api.GraphQLClient
-	resolver *author.Resolver
-	rest     *api.RESTClient
-	params   *SearchParams
-	width    int
-	cache    *listMetadataCache
-	policy   *listRefreshPolicy
-}
-
-func newRefreshSnapshot(m tuiModel) refreshSnapshot {
-	return refreshSnapshot{
-		cli:      cloneCLI(m.cli),
-		cfg:      m.cfg,
-		p:        m.p,
-		tty:      m.tty,
-		gql:      m.gql,
-		resolver: m.resolver,
-		rest:     m.rest,
-		params:   cloneSearchParams(m.params),
-		width:    m.width,
-		cache:    m.metadataCache,
-	}
-}
-
-// fetchAndBuild runs the search, filter, enrich, and build pipeline.
-// It returns the built row models, or an error.
-func (r refreshSnapshot) fetchAndBuild() ([]PRRowModel, error) {
-	loader := listLoader{rest: r.rest, graphQL: func() (*api.GraphQLClient, error) {
-		if r.gql == nil {
-			return nil, fmt.Errorf("GraphQL client unavailable")
-		}
-		return r.gql, nil
-	}, cache: r.cache, policy: r.policy, browse: true}
-	result, err := loader.load(r.cli, r.params)
-	if err != nil {
-		return nil, err
-	}
-	return buildPRRowModels(result.prs, singleOwner(r.cli.Owner.Values), r.resolver), nil
-}
-
-// run fetches and renders fresh results. The list-result disk cache is saved
-// by the Update handler once the result is accepted as current, so a stale
-// refresh can never overwrite a newer snapshot.
-func (r refreshSnapshot) run() refreshResultMsg {
-	// A resumed session can paint its cached view before resolving teams or topics.
-	if r.params == nil {
-		params, err := buildSearchQuery(r.cli, r.cfg)
-		if err != nil {
-			return refreshResultMsg{err: err}
-		}
-		r.params = params
-	}
-	items, err := r.fetchAndBuild()
-	if err != nil {
-		return refreshResultMsg{err: err}
-	}
-	termWidth := max(0, r.width-tuiListPrefixWidth(len(items)))
-	renderer := r.p.newTableRenderer(r.cli, r.tty, termWidth, table.WithShowIndex(false))
-	_, rows, _ := renderTUITable(renderer, items, "", false, termWidth)
-	return refreshResultMsg{rows: rows, items: items, params: r.params}
-}
-
-func choiceIndex(choices []filterChoice, value string) int {
-	for i, c := range choices {
-		if c.Value == value {
-			return i
-		}
-	}
-	return 0
-}
-
-func (m tuiModel) selectedConfirmOptionValue(row int) string {
-	if row < 0 || row >= len(m.confirmOptions) {
-		return ""
-	}
-	choices := m.confirmOptions[row].choices
-	if len(choices) == 0 {
-		return ""
-	}
-	idx := 0
-	if row < len(m.confirmOptionValues) {
-		idx = min(max(m.confirmOptionValues[row], 0), len(choices)-1)
-	}
-	return choices[idx].Value
-}
-
 func (m tuiModel) Init() tea.Cmd {
 	app.ReportStatus(m.programStatus())
 	cmds := []tea.Cmd{m.updateToastBorder(nil)}
@@ -808,12 +563,186 @@ func (m tuiModel) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-func interactiveRefreshBaseDelay(n int, override *time.Duration) time.Duration {
-	d := watchInterval(n)
-	if override != nil && *override > d {
-		return *override
+// Update runs the real update, then reconciles the dialog stack so a dialog
+// set up (or cleared) anywhere opens or closes before the next View.
+func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if e, ok := msg.(anim.FrameMsg); ok {
+		cmd := m.slide.progress.Update(msg)
+		if !m.slide.progress.Animating() {
+			m.slide = prSlide{}
+		}
+		toastCmd := m.updateToastAnimations(e)
+		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e), toastCmd)
 	}
-	return d
+	if tick, ok := msg.(textDragTick); ok {
+		tick.field.dragTick = false
+		if tick.field == m.activeTextField() {
+			return m, tick.field.continueDrag()
+		}
+		tick.field.endSelection()
+		return m, nil
+	}
+	reader := m.activeReviewViewport()
+	var painted *pointerFrame
+	if s := m.screen; s != nil && s.painted != nil {
+		painted = s.painted
+		defer func() { s.painted = nil }()
+		if painted.layer != m.pointerLayer() {
+			// The page or modal under the pointer has already closed.
+			return m, nil
+		}
+	}
+	m.interruptNavigation(msg)
+	if wheel, ok := msg.(tea.MouseWheelMsg); ok && m.scrollTextFieldWheel(wheel, reader) {
+		return m, nil
+	}
+	previousState, previousKind := m.programStatus()
+	var inputCmd tea.Cmd
+	switch {
+	case reader != nil:
+		if mouse, ok := msg.(tea.MouseMsg); ok && reader.projection != nil {
+			if cmd, handled := m.inlineMouse(reader, mouse); handled {
+				return m, cmd
+			}
+			reader.projection.TrackSelection(m.screen.inputFrame(reader.root), reviewBodyID, mouse)
+		}
+		if _, blur := msg.(tea.BlurMsg); blur && reader.projection != nil {
+			reader.projection.ClearComment()
+		}
+		inputCmd = reader.pointer.update(reader.root, painted, msg)
+		if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == key.CtrlC {
+			if copyCmd := reader.root.CopySelection(); copyCmd != nil {
+				return m, tea.Batch(inputCmd, copyCmd)
+			}
+		}
+	case m.view == tuiViewList || m.confirmUsesDialog():
+		s := m.ensureScreen()
+		s.listOffset = -1
+		if _, pressed := msg.(tea.MouseClickMsg); pressed {
+			s.listClick = listRowClick{}
+		}
+		inputCmd = s.pointer.update(s.root, painted, msg)
+		if s.listOffset >= 0 && m.listMouseActive() {
+			m.setListScrollOffset(s.listOffset)
+		}
+	}
+	m.recordChangedPRs(msg)
+	model, cmd := m.update(msg)
+	tm, ok := model.(tuiModel)
+	if !ok {
+		return model, cmd
+	}
+	if done, ok := msg.(actionDoneMsg); ok && tm.quitAfterActions {
+		if tm.toasts.failed(done.toast) || done.toast == 0 && tm.toasts.latest().isErr {
+			tm.quitAfterActions = false
+		} else if tm.actionsInFlight == 0 {
+			return tm, tm.quit()
+		}
+	}
+	cmd = tea.Batch(
+		cmd, inputCmd,
+		tm.syncVisibleEventStreams(msg),
+		tm.refreshChangedPRs(),
+		tm.refreshFromEvents(),
+	)
+	if tm.resumeRefreshPending && tm.view == tuiViewList && !tm.quitting {
+		tm.resumeRefreshPending = false
+		if !tm.refreshing {
+			cmd = tea.Batch(cmd, tm.startRefresh(false))
+		}
+	}
+	tm.syncConfirmDialog()
+	if m.showOptions && !tm.showOptions && tm.screen != nil &&
+		tm.screen.pointer.last.Button == tea.MouseLeft {
+		tm.screen.resetRoot(tm.reviewWidthMethod())
+	}
+	if tm.view == tuiViewList && m.view != tuiViewList && tm.screen != nil {
+		// The review viewport owned pointer movement and any button release.
+		tm.screen.resetRoot(tm.reviewWidthMethod())
+	}
+	if reader != nil && reader != tm.activeReviewViewport() {
+		reader.resetInput()
+	}
+	if tm.view != m.view || tm.confirmUsesDialog() {
+		tm.slide = prSlide{}
+	}
+	if tm.presetMenu.open {
+		if tm.canKeepPresetMenuOpen() {
+			tm.movePresetMenu(0)
+		} else {
+			tm.presetMenu.open = false
+		}
+	}
+	if !tm.listMouseActive() || tm.detailLoading || tm.diffLoading {
+		tm.showPresetHover = false
+	}
+	state, kind := tm.programStatus()
+	if state != previousState || kind != previousKind {
+		app.ReportStatus(state, kind)
+	}
+	tm.saveSession()
+	toastCmd := tm.updateToastAnimations(msg)
+	return tm, tea.Batch(cmd, toastCmd)
+}
+
+func (m tuiModel) View() tea.View {
+	v := m.renderViewWithDiffBanner()
+	v.ReportFocus = true
+	if m.session != nil && m.session.lastPosition != nil {
+		v.ProgramResume = m.session.command
+	}
+	return v
+}
+
+func (m tuiModel) indexGap() string {
+	if m.stacksEnabled() {
+		return " "
+	}
+	return tuiNonCursorPrefix
+}
+
+func (m tuiModel) tablePrefixWidth(total int) int {
+	width := tuiListPrefixWidth(total) + m.stackExtraWidth()
+	return width + len(m.indexGap()) - len(tuiNonCursorPrefix)
+}
+
+func (m tuiModel) listPrefixWidth() int {
+	return m.tablePrefixWidth(len(m.rows))
+}
+
+func (m tuiModel) renderTuiIndexLabel(label string, selected bool) string {
+	return m.renderTuiIndexWidth(label, selected, m.listIndexWidth())
+}
+
+func (m tuiModel) renderTuiIndexWidth(label string, selected bool, width int) string {
+	text := fmt.Sprintf("%-*s", width, label)
+	if selected {
+		return m.styles.selectedIndex.Render(text)
+	}
+	if m.p != nil && m.p.theme != nil {
+		return m.p.RenderDim(text)
+	}
+	return styleDim.Render(text)
+}
+
+// isCurrentUserPR reports whether the given PR was authored by the authenticated user.
+func (m tuiModel) isCurrentUserPR(pr github.PullRequest) bool {
+	return m.login != "" && strings.EqualFold(pr.Author.Login, m.login)
+}
+
+func (m tuiModel) selectedConfirmOptionValue(row int) string {
+	if row < 0 || row >= len(m.confirmOptions) {
+		return ""
+	}
+	choices := m.confirmOptions[row].choices
+	if len(choices) == 0 {
+		return ""
+	}
+	idx := 0
+	if row < len(m.confirmOptionValues) {
+		idx = min(max(m.confirmOptionValues[row], 0), len(choices)-1)
+	}
+	return choices[idx].Value
 }
 
 func (m tuiModel) refreshIntervalOverride() *time.Duration {
@@ -823,42 +752,8 @@ func (m tuiModel) refreshIntervalOverride() *time.Duration {
 	return m.cli.Interval
 }
 
-// refreshDelay returns the next list refresh delay using the adaptive watch-mode
-// cadence plus idle-based slowdown.
-func refreshDelay(n int, idle time.Duration, override *time.Duration) time.Duration {
-	d := interactiveRefreshBaseDelay(n, override)
-	if d < watchIdleMax && idle > 0 && idle < watchIdleDecay {
-		// Linearly blend from the base interval toward watchIdleMax.
-		frac := float64(idle) / float64(watchIdleDecay)
-		d = time.Duration(float64(d)*(1-frac) + float64(watchIdleMax)*frac)
-	} else if d < watchIdleMax && idle >= watchIdleDecay {
-		d = watchIdleMax
-	}
-	return github.RefreshCooldownDelay(d)
-}
-
-// scheduleRefresh returns a tea.Cmd that fires a refreshTickMsg after a delay
-// scaled by the number of results (reusing watch-mode intervals) and further
-// slowed by user inactivity.
-func scheduleRefresh(n, id int, idle time.Duration, override *time.Duration) tea.Cmd {
-	d := refreshDelay(n, idle, override)
-	return tea.Tick(d, func(time.Time) tea.Msg { return refreshTickMsg{id: id} })
-}
-
-func scheduleTick(d time.Duration, msg tea.Msg) tea.Cmd {
-	return tea.Tick(d, func(time.Time) tea.Msg { return msg })
-}
-
 func (m tuiModel) scheduleSpinnerTick() tea.Cmd {
 	return scheduleTick(m.spinner.interval, spinnerTickMsg{id: m.queryGen})
-}
-
-func prItems(items []PRRowModel) []github.PullRequest {
-	prs := make([]github.PullRequest, len(items))
-	for i, item := range items {
-		prs[i] = item.PR
-	}
-	return prs
 }
 
 func (m tuiModel) scheduleScreenCheck() tea.Cmd {
@@ -1029,128 +924,6 @@ func (m *tuiModel) exitDiffView() tea.Cmd {
 	m.clearDiffState()
 	m.view = tuiViewList
 	return m.refreshOrReschedule()
-}
-
-// Update runs the real update, then reconciles the dialog stack so a dialog
-// set up (or cleared) anywhere opens or closes before the next View.
-func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if e, ok := msg.(anim.FrameMsg); ok {
-		cmd := m.slide.progress.Update(msg)
-		if !m.slide.progress.Animating() {
-			m.slide = prSlide{}
-		}
-		toastCmd := m.updateToastAnimations(e)
-		return m, tea.Batch(cmd, m.diffView.updateScrollMotion(e), toastCmd)
-	}
-	if tick, ok := msg.(textDragTick); ok {
-		tick.field.dragTick = false
-		if tick.field == m.activeTextField() {
-			return m, tick.field.continueDrag()
-		}
-		tick.field.endSelection()
-		return m, nil
-	}
-	reader := m.activeReviewViewport()
-	var painted *pointerFrame
-	if s := m.screen; s != nil && s.painted != nil {
-		painted = s.painted
-		defer func() { s.painted = nil }()
-		if painted.layer != m.pointerLayer() {
-			// The page or modal under the pointer has already closed.
-			return m, nil
-		}
-	}
-	m.interruptNavigation(msg)
-	if wheel, ok := msg.(tea.MouseWheelMsg); ok && m.scrollTextFieldWheel(wheel, reader) {
-		return m, nil
-	}
-	previousState, previousKind := m.programStatus()
-	var inputCmd tea.Cmd
-	switch {
-	case reader != nil:
-		if mouse, ok := msg.(tea.MouseMsg); ok && reader.projection != nil {
-			if cmd, handled := m.inlineMouse(reader, mouse); handled {
-				return m, cmd
-			}
-			reader.projection.TrackSelection(m.screen.inputFrame(reader.root), reviewBodyID, mouse)
-		}
-		if _, blur := msg.(tea.BlurMsg); blur && reader.projection != nil {
-			reader.projection.ClearComment()
-		}
-		inputCmd = reader.pointer.update(reader.root, painted, msg)
-		if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == key.CtrlC {
-			if copyCmd := reader.root.CopySelection(); copyCmd != nil {
-				return m, tea.Batch(inputCmd, copyCmd)
-			}
-		}
-	case m.view == tuiViewList || m.confirmUsesDialog():
-		s := m.ensureScreen()
-		s.listOffset = -1
-		if _, pressed := msg.(tea.MouseClickMsg); pressed {
-			s.listClick = listRowClick{}
-		}
-		inputCmd = s.pointer.update(s.root, painted, msg)
-		if s.listOffset >= 0 && m.listMouseActive() {
-			m.setListScrollOffset(s.listOffset)
-		}
-	}
-	m.recordChangedPRs(msg)
-	model, cmd := m.update(msg)
-	tm, ok := model.(tuiModel)
-	if !ok {
-		return model, cmd
-	}
-	if done, ok := msg.(actionDoneMsg); ok && tm.quitAfterActions {
-		if tm.toasts.failed(done.toast) || done.toast == 0 && tm.toasts.latest().isErr {
-			tm.quitAfterActions = false
-		} else if tm.actionsInFlight == 0 {
-			return tm, tm.quit()
-		}
-	}
-	cmd = tea.Batch(
-		cmd, inputCmd,
-		tm.syncVisibleEventStreams(msg),
-		tm.refreshChangedPRs(),
-		tm.refreshFromEvents(),
-	)
-	if tm.resumeRefreshPending && tm.view == tuiViewList && !tm.quitting {
-		tm.resumeRefreshPending = false
-		if !tm.refreshing {
-			cmd = tea.Batch(cmd, tm.startRefresh(false))
-		}
-	}
-	tm.syncConfirmDialog()
-	if m.showOptions && !tm.showOptions && tm.screen != nil &&
-		tm.screen.pointer.last.Button == tea.MouseLeft {
-		tm.screen.resetRoot(tm.reviewWidthMethod())
-	}
-	if tm.view == tuiViewList && m.view != tuiViewList && tm.screen != nil {
-		// The review viewport owned pointer movement and any button release.
-		tm.screen.resetRoot(tm.reviewWidthMethod())
-	}
-	if reader != nil && reader != tm.activeReviewViewport() {
-		reader.resetInput()
-	}
-	if tm.view != m.view || tm.confirmUsesDialog() {
-		tm.slide = prSlide{}
-	}
-	if tm.presetMenu.open {
-		if tm.canKeepPresetMenuOpen() {
-			tm.movePresetMenu(0)
-		} else {
-			tm.presetMenu.open = false
-		}
-	}
-	if !tm.listMouseActive() || tm.detailLoading || tm.diffLoading {
-		tm.showPresetHover = false
-	}
-	state, kind := tm.programStatus()
-	if state != previousState || kind != previousKind {
-		app.ReportStatus(state, kind)
-	}
-	tm.saveSession()
-	toastCmd := tm.updateToastAnimations(msg)
-	return tm, tea.Batch(cmd, toastCmd)
 }
 
 func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -2063,15 +1836,6 @@ func (m *tuiModel) quit() tea.Cmd {
 	return tea.Quit
 }
 
-func (m tuiModel) View() tea.View {
-	v := m.renderViewWithDiffBanner()
-	v.ReportFocus = true
-	if m.session != nil && m.session.lastPosition != nil {
-		v.ProgramResume = m.session.command
-	}
-	return v
-}
-
 func (m tuiModel) renderView() tea.View {
 	switch m.view {
 	case tuiViewDiff:
@@ -2254,22 +2018,6 @@ func (m tuiModel) viewList() tea.View {
 	return m.pointerView(screen.root, page)
 }
 
-func truncateTableLine(line string, width int, method cansi.Method) string {
-	if width <= 0 || method == cansi.GraphemeWidth {
-		return method.Truncate(line, width, valueEllipsis)
-	}
-	if len(line) <= width || method.StringWidth(line) <= width {
-		return line
-	}
-	clipped := method.Truncate(line, width, valueEllipsis)
-	if clipped == line {
-		// x/ansi v0.12.0 checks grapheme width even in WC-width mode. Force
-		// its ANSI-aware cutter past that check. The original already overflows.
-		clipped = method.Truncate(line+strings.Repeat(" ", width+1), width, valueEllipsis)
-	}
-	return clipped
-}
-
 // rowCursor renders the cursor prefix for row idx, in the approval check's
 // green when the viewer has approved it.
 func (m tuiModel) rowCursor(idx int) string {
@@ -2328,22 +2076,6 @@ func (m tuiModel) viewDiff() tea.View {
 	)
 }
 
-// diffHeaderMinTitle is the narrowest the title may be truncated to before the
-// right-aligned status is dropped.
-const diffHeaderMinTitle = 20
-
-func diffHeader(title, status string) bloom.Child {
-	const gap = 2
-	label := bloom.Text(title).Truncate()
-	return bloom.LayoutFunc(func(ctx bloom.Context) bloom.Child {
-		if status == "" ||
-			ctx.Width() < diffHeaderMinTitle+gap+ctx.WidthMethod().StringWidth(status) {
-			return label
-		}
-		return bloom.Row(bloom.Fill(label), bloom.Text(status).NoWrap()).Gap(gap)
-	})
-}
-
 // renderPRStatusLine summarises a PR's CI, review and viewer-approval state
 // as pills for the diff header.
 func (m tuiModel) renderPRStatusLine(pr github.PullRequest) string {
@@ -2383,33 +2115,6 @@ func (m tuiModel) renderPRStatusLine(pr github.PullRequest) string {
 		sep = styleDim.Render(dotSeparator)
 	}
 	return strings.Join(parts, sep)
-}
-
-// renderReviewBadge renders the PR's review decision, unless another pill
-// already says the same thing.
-func renderReviewBadge(pr github.PullRequest, needsViewer bool) string {
-	if !pr.ReviewDecisionLoaded {
-		return ""
-	}
-	status := github.ResolveStatus(pr)
-	switch pr.ReviewDecision {
-	case constant.ReviewRequired:
-		if needsViewer || status == github.ResolvedBlocked {
-			return ""
-		}
-		return statusBadge("Review required", "", colorGitHubAttention, styleWarning)
-	case constant.ReviewApproved:
-		if status == github.ResolvedReady {
-			return ""
-		}
-		return statusBadge("Approved", "", colorGitHubOpen, styleGreen)
-	case constant.ReviewChanges:
-		if status == github.ResolvedBlocked {
-			return ""
-		}
-		return statusBadge("Changes requested", "", colorGitHubClosed, styleClosed)
-	}
-	return ""
 }
 
 // The rule fills the space to the left of the clickable controls. A focused
@@ -2545,10 +2250,6 @@ func (m tuiModel) renderFullScreenView(
 	return m.pointerView(root, page)
 }
 
-func requestWindowSizeCmd() tea.Cmd {
-	return tea.RequestWindowSize
-}
-
 func (m *tuiModel) refreshTerminalSize() {
 	width, height := xterminal.Size(os.Stdout)
 	if width <= 0 || height <= 0 {
@@ -2596,17 +2297,6 @@ func (m *tuiModel) applyWindowSize(width, height int) {
 		m.detailLines = m.renderDetailContent()
 		m.syncDetailView()
 	}
-}
-
-func renderHeadBranch(pr github.PullRequest) string {
-	label := styleText.Render(pr.HeadRefName)
-	if pr.HeadRepoNWO == "" {
-		return label
-	}
-	link := url.URL{
-		Scheme: "https", Host: "github.com", Path: "/" + pr.HeadRepoNWO + "/tree/" + pr.HeadRefName,
-	}
-	return xansi.Force().Hyperlink(link.String(), label)
 }
 
 // renderDetailContent builds the detail view lines from the PR and its detail data.
@@ -2773,25 +2463,6 @@ func (m tuiModel) renderDetailContent() []string {
 	return lines
 }
 
-func renderReviewIcon(review PRReview) string {
-	icon := activeIcons.Commented
-	switch review.State {
-	case constant.ReviewApproved:
-		if activeIcons == iconsNerd {
-			return styleOK.Render(activeIcons.Approved)
-		}
-		return activeIcons.Approved
-	case constant.ReviewChanges:
-		icon = activeIcons.Rejected
-	case constant.ReviewDismissed:
-		icon = activeIcons.Dismissed
-	}
-	if author.IsBot(review.User) && icon == activeIcons.Commented {
-		return activeIcons.Copilot
-	}
-	return icon
-}
-
 func (m tuiModel) renderDetailStatus(pr github.PullRequest) string {
 	switch github.ResolveStatus(pr) {
 	case github.ResolvedDraft, github.ResolvedDraftCIFail:
@@ -2842,28 +2513,6 @@ func (m tuiModel) renderDetailStatus(pr github.PullRequest) string {
 	}
 	return ""
 }
-
-func statusBadge(label, glyph string, background color.Color, fallback lg.Style) string {
-	text := statusPrefix(glyph) + label
-	if activeIcons.PillLeft == "" {
-		return fallback.Render(text)
-	}
-	body := lg.NewStyle().
-		Foreground(colorGitHubOnEmphasis).
-		Background(background).
-		Bold(true).
-		Render(text)
-	return pillWrap(body, background, false)
-}
-
-func statusPrefix(glyph string) string {
-	if glyph == "" {
-		return ""
-	}
-	return glyph + " "
-}
-
-const detailIndent = "  "
 
 // isRowHidden reports whether the row at idx is excluded from the list:
 // hidden while a refresh catches up, or outside the active filters.
@@ -2982,46 +2631,6 @@ func (m tuiModel) tableRendererFor(totalRows int) *table.Renderer[PRRowModel] {
 	}
 	width := max(0, m.width-m.tablePrefixWidth(totalRows))
 	return m.p.newTableRenderer(m.cli, m.tty, width, opts...)
-}
-
-func renderEstimatedHeader(
-	renderer *table.Renderer[PRRowModel],
-	termWidth int,
-) (string, []int) {
-	cols := renderer.Columns()
-	if len(cols) == 0 {
-		return "", nil
-	}
-	colNames := make([]string, len(cols))
-	for i, col := range cols {
-		colNames[i] = col.Name
-	}
-	compact := compactTimeAtWidth(termWidth) && hasTimeColumns(colNames)
-	sampleWidths := make([]int, len(cols))
-	for i, col := range cols {
-		sampleWidths[i] = estimatedColumnWidth(col.Name, compact)
-	}
-	return renderer.RenderHeaderOnly(sampleWidths)
-}
-
-func renderTUITable(
-	renderer *table.Renderer[PRRowModel],
-	items []PRRowModel,
-	sortColumn string,
-	sortAsc bool,
-	termWidth int,
-) (string, []TableRow, []int) {
-	if len(items) == 0 {
-		header, colWidths := renderEstimatedHeader(renderer, termWidth)
-		return header, nil, colWidths
-	}
-
-	rt := renderer.Render(items)
-	rows := rt.Rows
-	if sortColumn != "" {
-		rows = table.SortRows(rows, renderer.Columns(), sortColumn, sortAsc)
-	}
-	return rt.Header, rows, rt.ColWidths
 }
 
 func (m *tuiModel) rerender() (string, []TableRow, []int) {
@@ -3295,12 +2904,6 @@ func (m tuiModel) detailHelpPairs() []key.Hint {
 	return pairs
 }
 
-func (s tuiStyles) scrollPosition(position string) string {
-	visible, total, _ := strings.Cut(position, "/")
-	slash := s.statusOK.Faint(true).Render("/")
-	return s.statusOK.Render(visible) + slash + s.statusOK.Render(total)
-}
-
 // listScrollPosition gives the range of visible groups when the list overflows.
 func (m tuiModel) listScrollPosition(lines []tuiListLine, viewport int) string {
 	total := len(lines)
@@ -3335,12 +2938,6 @@ func (m tuiModel) clearConfirm() tuiModel {
 	m.confirmInputValue = ""
 	m.confirmInputPlaceholder = ""
 	return m
-}
-
-// styledRef returns a bold, hyperlinked PR ref for use in confirm prompts.
-func styledRef(pr *github.PullRequest) string {
-	ref := styleRef.Bold(true).Render(pr.Ref())
-	return xansi.Force().Hyperlink(pr.URL, ref)
 }
 
 // resolveIndex resolves a PR key to its current index in the model's row list.
@@ -3419,23 +3016,6 @@ func (m tuiModel) reindexRows(oldRows, newRows []TableRow) tuiModel {
 	}
 	m.offset = m.scrolledOffset()
 	return m
-}
-
-// rowFilterText returns the semantic text for a row, used for filtering.
-func rowFilterText(row TableRow) string {
-	parts := make([]string, 0, len(row.Cells))
-	for _, cell := range row.Cells {
-		if cell.Plain != "" {
-			parts = append(parts, cell.Plain)
-		}
-	}
-	return strings.Join(parts, " ")
-}
-
-const sortHeaderPrefix = "sort-column/"
-
-func sortHeaderID(index int, name string) bloom.ID {
-	return bloom.ID(sortHeaderPrefix + strconv.Itoa(index) + "/" + name)
 }
 
 // Draw the shared table header over its column hit regions. The visible frame
@@ -3524,6 +3104,426 @@ func (m tuiModel) toggleSort(col string) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+type refreshSnapshot struct {
+	cli      *cli.CLI
+	cfg      *config.Config
+	p        *prl
+	tty      bool
+	gql      *api.GraphQLClient
+	resolver *author.Resolver
+	rest     *api.RESTClient
+	params   *SearchParams
+	width    int
+	cache    *listMetadataCache
+	policy   *listRefreshPolicy
+}
+
+func newRefreshSnapshot(m tuiModel) refreshSnapshot {
+	return refreshSnapshot{
+		cli:      cloneCLI(m.cli),
+		cfg:      m.cfg,
+		p:        m.p,
+		tty:      m.tty,
+		gql:      m.gql,
+		resolver: m.resolver,
+		rest:     m.rest,
+		params:   cloneSearchParams(m.params),
+		width:    m.width,
+		cache:    m.metadataCache,
+	}
+}
+
+// fetchAndBuild runs the search, filter, enrich, and build pipeline.
+// It returns the built row models, or an error.
+func (r refreshSnapshot) fetchAndBuild() ([]PRRowModel, error) {
+	loader := listLoader{rest: r.rest, graphQL: func() (*api.GraphQLClient, error) {
+		if r.gql == nil {
+			return nil, fmt.Errorf("GraphQL client unavailable")
+		}
+		return r.gql, nil
+	}, cache: r.cache, policy: r.policy, browse: true}
+	result, err := loader.load(r.cli, r.params)
+	if err != nil {
+		return nil, err
+	}
+	return buildPRRowModels(result.prs, singleOwner(r.cli.Owner.Values), r.resolver), nil
+}
+
+// run fetches and renders fresh results. The list-result disk cache is saved
+// by the Update handler once the result is accepted as current, so a stale
+// refresh can never overwrite a newer snapshot.
+func (r refreshSnapshot) run() refreshResultMsg {
+	// A resumed session can paint its cached view before resolving teams or topics.
+	if r.params == nil {
+		params, err := buildSearchQuery(r.cli, r.cfg)
+		if err != nil {
+			return refreshResultMsg{err: err}
+		}
+		r.params = params
+	}
+	items, err := r.fetchAndBuild()
+	if err != nil {
+		return refreshResultMsg{err: err}
+	}
+	termWidth := max(0, r.width-tuiListPrefixWidth(len(items)))
+	renderer := r.p.newTableRenderer(r.cli, r.tty, termWidth, table.WithShowIndex(false))
+	_, rows, _ := renderTUITable(renderer, items, "", false, termWidth)
+	return refreshResultMsg{rows: rows, items: items, params: r.params}
+}
+
+func tuiIndexWidth(total int) int {
+	return len(strconv.Itoa(max(1, total)))
+}
+
+func tuiListPrefixWidth(total int) int {
+	return lg.Width(
+		tuiNonCursorPrefix,
+	) + tuiIndexWidth(
+		total,
+	) + lg.Width(
+		tuiNonCursorPrefix,
+	)
+}
+
+// parseMergeResult converts a mergeOrAutomerge result string to a tuiAction.
+func parseMergeResult(result string) tuiAction {
+	switch result {
+	case resultAutomerged:
+		return tuiActionAutomerged
+	case resultEnqueued:
+		return tuiActionEnqueued
+	default:
+		return tuiActionMerged
+	}
+}
+
+// draftToggleHelp returns "mark ready" for draft PRs and "mark draft" otherwise.
+func draftToggleHelp(pr *github.PullRequest) string {
+	if pr != nil && pr.IsDraft {
+		return tuiHelpMarkReady
+	}
+	return tuiHelpMarkDraft
+}
+
+// closeReopenHelp returns "reopen" for closed PRs and "close" otherwise.
+func closeReopenHelp(state string) string {
+	if state == constant.ValueClosed {
+		return tuiHelpReopen
+	}
+	return tuiHelpClose
+}
+
+// mergeHelpForPR returns "merge" for ready PRs and "automerge" otherwise.
+func mergeHelpForPR(pr *github.PullRequest) string {
+	if pr != nil && pr.MergeStatus == github.MergeStatusReady {
+		return tuiHelpMerge
+	}
+	return tuiHelpAutomerge
+}
+
+// batchMergeVerb returns "Merge", "Automerge", or "Merge/Automerge"
+// depending on the ready-state mix of the batch.
+func batchMergeVerb(targets []targetPR) string {
+	var ready, notReady int
+	for _, t := range targets {
+		if t.pr.MergeStatus == github.MergeStatusReady {
+			ready++
+		} else {
+			notReady++
+		}
+	}
+	switch {
+	case notReady == 0:
+		return "Merge"
+	case ready == 0:
+		return "Automerge"
+	default:
+		return "Merge/Automerge"
+	}
+}
+
+func cloneCSVFlag(src cli.CSVFlag) cli.CSVFlag {
+	return cli.CSVFlag{Values: append([]string(nil), src.Values...)}
+}
+
+func cloneCSVFlagPtr(src *cli.CSVFlag) *cli.CSVFlag {
+	if src == nil {
+		return nil
+	}
+	cloned := cloneCSVFlag(*src)
+	return &cloned
+}
+
+func cloneSearchParams(src *SearchParams) *SearchParams {
+	if src == nil {
+		return nil
+	}
+	cloned := *src
+	return &cloned
+}
+
+func cloneCLI(src *cli.CLI) *cli.CLI {
+	if src == nil {
+		return nil
+	}
+
+	dst := *src
+	dst.Query = append([]string(nil), src.Query...)
+	dst.Owner = cloneCSVFlag(src.Owner)
+	dst.Filter = append([]string(nil), src.Filter...)
+	dst.Author = cloneCSVFlagPtr(src.Author)
+	dst.Commenter = cloneCSVFlag(src.Commenter)
+	dst.Team = cloneCSVFlag(src.Team)
+	dst.Involves = cloneCSVFlag(src.Involves)
+	dst.ReviewRequested = cloneCSVFlag(src.ReviewRequested)
+	dst.ReviewedBy = cloneCSVFlag(src.ReviewedBy)
+	dst.Columns = cloneCSVFlag(src.Columns)
+
+	if src.Limit != nil {
+		limit := *src.Limit
+		dst.Limit = &limit
+	}
+	if src.Output != nil {
+		output := *src.Output
+		dst.Output = &output
+	}
+	if src.Sort != nil {
+		sort := *src.Sort
+		dst.Sort = &sort
+	}
+	if src.Merge != nil {
+		merge := *src.Merge
+		dst.Merge = &merge
+	}
+	if src.Draft != nil {
+		draft := *src.Draft
+		dst.Draft = &draft
+	}
+
+	return &dst
+}
+
+func choiceIndex(choices []filterChoice, value string) int {
+	for i, c := range choices {
+		if c.Value == value {
+			return i
+		}
+	}
+	return 0
+}
+
+func interactiveRefreshBaseDelay(n int, override *time.Duration) time.Duration {
+	d := watchInterval(n)
+	if override != nil && *override > d {
+		return *override
+	}
+	return d
+}
+
+// refreshDelay returns the next list refresh delay using the adaptive watch-mode
+// cadence plus idle-based slowdown.
+func refreshDelay(n int, idle time.Duration, override *time.Duration) time.Duration {
+	d := interactiveRefreshBaseDelay(n, override)
+	if d < watchIdleMax && idle > 0 && idle < watchIdleDecay {
+		// Linearly blend from the base interval toward watchIdleMax.
+		frac := float64(idle) / float64(watchIdleDecay)
+		d = time.Duration(float64(d)*(1-frac) + float64(watchIdleMax)*frac)
+	} else if d < watchIdleMax && idle >= watchIdleDecay {
+		d = watchIdleMax
+	}
+	return github.RefreshCooldownDelay(d)
+}
+
+// scheduleRefresh returns a tea.Cmd that fires a refreshTickMsg after a delay
+// scaled by the number of results (reusing watch-mode intervals) and further
+// slowed by user inactivity.
+func scheduleRefresh(n, id int, idle time.Duration, override *time.Duration) tea.Cmd {
+	d := refreshDelay(n, idle, override)
+	return tea.Tick(d, func(time.Time) tea.Msg { return refreshTickMsg{id: id} })
+}
+
+func scheduleTick(d time.Duration, msg tea.Msg) tea.Cmd {
+	return tea.Tick(d, func(time.Time) tea.Msg { return msg })
+}
+
+func prItems(items []PRRowModel) []github.PullRequest {
+	prs := make([]github.PullRequest, len(items))
+	for i, item := range items {
+		prs[i] = item.PR
+	}
+	return prs
+}
+
+func truncateTableLine(line string, width int, method cansi.Method) string {
+	if width <= 0 || method == cansi.GraphemeWidth {
+		return method.Truncate(line, width, valueEllipsis)
+	}
+	if len(line) <= width || method.StringWidth(line) <= width {
+		return line
+	}
+	clipped := method.Truncate(line, width, valueEllipsis)
+	if clipped == line {
+		// x/ansi v0.12.0 checks grapheme width even in WC-width mode. Force
+		// its ANSI-aware cutter past that check. The original already overflows.
+		clipped = method.Truncate(line+strings.Repeat(" ", width+1), width, valueEllipsis)
+	}
+	return clipped
+}
+
+func diffHeader(title, status string) bloom.Child {
+	const gap = 2
+	label := bloom.Text(title).Truncate()
+	return bloom.LayoutFunc(func(ctx bloom.Context) bloom.Child {
+		if status == "" ||
+			ctx.Width() < diffHeaderMinTitle+gap+ctx.WidthMethod().StringWidth(status) {
+			return label
+		}
+		return bloom.Row(bloom.Fill(label), bloom.Text(status).NoWrap()).Gap(gap)
+	})
+}
+
+// renderReviewBadge renders the PR's review decision, unless another pill
+// already says the same thing.
+func renderReviewBadge(pr github.PullRequest, needsViewer bool) string {
+	if !pr.ReviewDecisionLoaded {
+		return ""
+	}
+	status := github.ResolveStatus(pr)
+	switch pr.ReviewDecision {
+	case constant.ReviewRequired:
+		if needsViewer || status == github.ResolvedBlocked {
+			return ""
+		}
+		return statusBadge("Review required", "", colorGitHubAttention, styleWarning)
+	case constant.ReviewApproved:
+		if status == github.ResolvedReady {
+			return ""
+		}
+		return statusBadge("Approved", "", colorGitHubOpen, styleGreen)
+	case constant.ReviewChanges:
+		if status == github.ResolvedBlocked {
+			return ""
+		}
+		return statusBadge("Changes requested", "", colorGitHubClosed, styleClosed)
+	}
+	return ""
+}
+
+func requestWindowSizeCmd() tea.Cmd {
+	return tea.RequestWindowSize
+}
+
+func renderHeadBranch(pr github.PullRequest) string {
+	label := styleText.Render(pr.HeadRefName)
+	if pr.HeadRepoNWO == "" {
+		return label
+	}
+	link := url.URL{
+		Scheme: "https", Host: "github.com", Path: "/" + pr.HeadRepoNWO + "/tree/" + pr.HeadRefName,
+	}
+	return xansi.Force().Hyperlink(link.String(), label)
+}
+
+func renderReviewIcon(review PRReview) string {
+	icon := activeIcons.Commented
+	switch review.State {
+	case constant.ReviewApproved:
+		if activeIcons == iconsNerd {
+			return styleOK.Render(activeIcons.Approved)
+		}
+		return activeIcons.Approved
+	case constant.ReviewChanges:
+		icon = activeIcons.Rejected
+	case constant.ReviewDismissed:
+		icon = activeIcons.Dismissed
+	}
+	if author.IsBot(review.User) && icon == activeIcons.Commented {
+		return activeIcons.Copilot
+	}
+	return icon
+}
+
+func statusBadge(label, glyph string, background color.Color, fallback lg.Style) string {
+	text := statusPrefix(glyph) + label
+	if activeIcons.PillLeft == "" {
+		return fallback.Render(text)
+	}
+	body := lg.NewStyle().
+		Foreground(colorGitHubOnEmphasis).
+		Background(background).
+		Bold(true).
+		Render(text)
+	return pillWrap(body, background, false)
+}
+
+func statusPrefix(glyph string) string {
+	if glyph == "" {
+		return ""
+	}
+	return glyph + " "
+}
+
+func renderEstimatedHeader(
+	renderer *table.Renderer[PRRowModel],
+	termWidth int,
+) (string, []int) {
+	cols := renderer.Columns()
+	if len(cols) == 0 {
+		return "", nil
+	}
+	colNames := make([]string, len(cols))
+	for i, col := range cols {
+		colNames[i] = col.Name
+	}
+	compact := compactTimeAtWidth(termWidth) && hasTimeColumns(colNames)
+	sampleWidths := make([]int, len(cols))
+	for i, col := range cols {
+		sampleWidths[i] = estimatedColumnWidth(col.Name, compact)
+	}
+	return renderer.RenderHeaderOnly(sampleWidths)
+}
+
+func renderTUITable(
+	renderer *table.Renderer[PRRowModel],
+	items []PRRowModel,
+	sortColumn string,
+	sortAsc bool,
+	termWidth int,
+) (string, []TableRow, []int) {
+	if len(items) == 0 {
+		header, colWidths := renderEstimatedHeader(renderer, termWidth)
+		return header, nil, colWidths
+	}
+
+	rt := renderer.Render(items)
+	rows := rt.Rows
+	if sortColumn != "" {
+		rows = table.SortRows(rows, renderer.Columns(), sortColumn, sortAsc)
+	}
+	return rt.Header, rows, rt.ColWidths
+}
+
+// styledRef returns a bold, hyperlinked PR ref for use in confirm prompts.
+func styledRef(pr *github.PullRequest) string {
+	ref := styleRef.Bold(true).Render(pr.Ref())
+	return xansi.Force().Hyperlink(pr.URL, ref)
+}
+
+// rowFilterText returns the semantic text for a row, used for filtering.
+func rowFilterText(row TableRow) string {
+	parts := make([]string, 0, len(row.Cells))
+	for _, cell := range row.Cells {
+		if cell.Plain != "" {
+			parts = append(parts, cell.Plain)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func sortHeaderID(index int, name string) bloom.ID {
+	return bloom.ID(sortHeaderPrefix + strconv.Itoa(index) + "/" + name)
 }
 
 // defaultSortAsc returns the natural sort direction for a column.

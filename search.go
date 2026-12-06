@@ -20,6 +20,8 @@ import (
 	xslices "github.com/gechr/x/slices"
 )
 
+const graphQLVarFirst = "first"
+
 // SearchParams holds the parameters for a GitHub search API call.
 type SearchParams struct {
 	Query      string
@@ -32,15 +34,6 @@ type SearchParams struct {
 	PRRefs           []github.Ref
 	queryTerms       []searchQueryTerm
 	createdQualifier string
-}
-
-// searchQueryTerm retains the dimension that produced a generated qualifier so
-// group links can replace broad scopes without parsing the rendered query.
-type searchQueryTerm struct {
-	query   string
-	key     cli.GroupKey
-	grouped bool
-	repo    string
 }
 
 func (p *SearchParams) groupSearchQuery(path []groupSearchFilter) string {
@@ -92,6 +85,115 @@ func (p *SearchParams) groupSearchQueryScoped(
 		return term.query
 	})...)
 	return strings.Join(queries, " ")
+}
+
+// searchQueryTerm retains the dimension that produced a generated qualifier so
+// group links can replace broad scopes without parsing the rendered query.
+type searchQueryTerm struct {
+	query   string
+	key     cli.GroupKey
+	grouped bool
+	repo    string
+}
+
+// searchResponse matches the GitHub Search Issues API JSON response.
+type searchResponse struct {
+	Items      []searchItem `json:"items"`
+	TotalCount int          `json:"total_count"`
+	Incomplete bool         `json:"incomplete_results"`
+}
+
+type searchItem struct {
+	CreatedAt   time.Time      `json:"created_at"`
+	Draft       bool           `json:"draft"`
+	HTMLURL     string         `json:"html_url"`
+	Labels      []searchLabel  `json:"labels"`
+	NodeID      string         `json:"node_id"`
+	Number      int            `json:"number"`
+	PullRequest searchPRDetail `json:"pull_request"`
+	RepoURL     string         `json:"repository_url"`
+	State       string         `json:"state"`
+	Title       string         `json:"title"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+	User        searchUser     `json:"user"`
+}
+
+type searchUser struct {
+	Login string `json:"login"`
+}
+
+type searchLabel struct {
+	Name string `json:"name"`
+}
+
+type searchPRDetail struct {
+	MergedAt *time.Time `json:"merged_at"`
+}
+
+type graphQLSearchResponse struct {
+	Search graphQLSearchConnection `json:"search"`
+}
+
+type graphQLSearchConnection struct {
+	Nodes    []graphQLSearchPRNode `json:"nodes"`
+	PageInfo graphQLPageInfo       `json:"pageInfo"`
+}
+
+type graphQLPageInfo struct {
+	EndCursor   string `json:"endCursor"`
+	HasNextPage bool   `json:"hasNextPage"`
+}
+
+type graphQLSearchPRNode struct {
+	Author *struct {
+		Login string `json:"login"`
+	} `json:"author"`
+	AutoMergeRequest *struct {
+		EnabledAt string `json:"enabledAt"`
+	} `json:"autoMergeRequest"`
+	CreatedAt      time.Time          `json:"createdAt"`
+	HeadRefOID     string             `json:"headRefOid"`
+	HeadRefName    string             `json:"headRefName"`
+	BaseRefName    string             `json:"baseRefName"`
+	HeadRepository *github.Repository `json:"headRepository"`
+	Stack          *github.Stack      `json:"stack"`
+	StackEntry     *struct {
+		Position int `json:"position"`
+	} `json:"stackEntry"`
+	ID      string `json:"id"`
+	IsDraft bool   `json:"isDraft"`
+	Labels  struct {
+		Nodes []struct {
+			Name string `json:"name"`
+		} `json:"nodes"`
+	} `json:"labels"`
+	MergedAt   *time.Time        `json:"mergedAt"`
+	Number     int               `json:"number"`
+	Repository github.Repository `json:"repository"`
+	State      string            `json:"state"`
+	Title      string            `json:"title"`
+	UpdatedAt  time.Time         `json:"updatedAt"`
+	URL        string            `json:"url"`
+}
+
+// buildDryRunOutput returns the search query string for dry-run display.
+func (p *prl) buildDryRunOutput(params *SearchParams, opts *cli.CLI) string {
+	var parts []string
+	parts = append(parts, p.theme.Bold.Render("query:")+" "+params.Query)
+	if params.Sort != "" {
+		parts = append(parts, p.theme.Bold.Render("sort:")+" "+params.Sort)
+		parts = append(parts, p.theme.Bold.Render("order:")+" "+params.Order)
+	}
+	parts = append(parts, fmt.Sprintf("%s %d", p.theme.Bold.Render("limit:"), params.TotalLimit))
+	if opts.Drift != "" {
+		if op, threshold, err := cli.ParseDrift(opts.Drift); err == nil {
+			parts = append(parts, p.theme.Bold.Render("drift:")+" "+formatDrift(op, threshold))
+		}
+	}
+	if opts.Send {
+		parts = append(parts, p.theme.Bold.Render("slack:")+" "+formatSlackDryRun(opts))
+	}
+	return strings.Join(parts, constant.Newline)
 }
 
 // buildSearchQuery constructs a GitHub search query and parameters.
@@ -497,40 +599,6 @@ func shouldShowAuthor(cli *cli.CLI) bool {
 	return false
 }
 
-// searchResponse matches the GitHub Search Issues API JSON response.
-type searchResponse struct {
-	Items      []searchItem `json:"items"`
-	TotalCount int          `json:"total_count"`
-	Incomplete bool         `json:"incomplete_results"`
-}
-
-type searchItem struct {
-	CreatedAt   time.Time      `json:"created_at"`
-	Draft       bool           `json:"draft"`
-	HTMLURL     string         `json:"html_url"`
-	Labels      []searchLabel  `json:"labels"`
-	NodeID      string         `json:"node_id"`
-	Number      int            `json:"number"`
-	PullRequest searchPRDetail `json:"pull_request"`
-	RepoURL     string         `json:"repository_url"`
-	State       string         `json:"state"`
-	Title       string         `json:"title"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-	User        searchUser     `json:"user"`
-}
-
-type searchUser struct {
-	Login string `json:"login"`
-}
-
-type searchLabel struct {
-	Name string `json:"name"`
-}
-
-type searchPRDetail struct {
-	MergedAt *time.Time `json:"merged_at"`
-}
-
 func toPullRequest(item searchItem) github.PullRequest {
 	// Determine state: the API returns "open" or "closed"; we infer "merged"
 	state := strings.ToLower(item.State)
@@ -661,54 +729,6 @@ func tryExecuteListSearchGraphQL(
 	}
 	return prs, true
 }
-
-type graphQLSearchResponse struct {
-	Search graphQLSearchConnection `json:"search"`
-}
-
-type graphQLSearchConnection struct {
-	Nodes    []graphQLSearchPRNode `json:"nodes"`
-	PageInfo graphQLPageInfo       `json:"pageInfo"`
-}
-
-type graphQLPageInfo struct {
-	EndCursor   string `json:"endCursor"`
-	HasNextPage bool   `json:"hasNextPage"`
-}
-
-type graphQLSearchPRNode struct {
-	Author *struct {
-		Login string `json:"login"`
-	} `json:"author"`
-	AutoMergeRequest *struct {
-		EnabledAt string `json:"enabledAt"`
-	} `json:"autoMergeRequest"`
-	CreatedAt      time.Time          `json:"createdAt"`
-	HeadRefOID     string             `json:"headRefOid"`
-	HeadRefName    string             `json:"headRefName"`
-	BaseRefName    string             `json:"baseRefName"`
-	HeadRepository *github.Repository `json:"headRepository"`
-	Stack          *github.Stack      `json:"stack"`
-	StackEntry     *struct {
-		Position int `json:"position"`
-	} `json:"stackEntry"`
-	ID      string `json:"id"`
-	IsDraft bool   `json:"isDraft"`
-	Labels  struct {
-		Nodes []struct {
-			Name string `json:"name"`
-		} `json:"nodes"`
-	} `json:"labels"`
-	MergedAt   *time.Time        `json:"mergedAt"`
-	Number     int               `json:"number"`
-	Repository github.Repository `json:"repository"`
-	State      string            `json:"state"`
-	Title      string            `json:"title"`
-	UpdatedAt  time.Time         `json:"updatedAt"`
-	URL        string            `json:"url"`
-}
-
-const graphQLVarFirst = "first"
 
 // executeSearchGraphQL queries GitHub's GraphQL search endpoint and returns
 // parsed PRs. It deliberately selects only cheap per-node fields: merge status
@@ -898,26 +918,6 @@ func githubRepoPullsURL(repo, query string) string {
 	}
 	return "https://github.com/" + url.PathEscape(owner) + "/" + url.PathEscape(name) +
 		"/pulls?q=" + url.QueryEscape(query)
-}
-
-// buildDryRunOutput returns the search query string for dry-run display.
-func (p *prl) buildDryRunOutput(params *SearchParams, opts *cli.CLI) string {
-	var parts []string
-	parts = append(parts, p.theme.Bold.Render("query:")+" "+params.Query)
-	if params.Sort != "" {
-		parts = append(parts, p.theme.Bold.Render("sort:")+" "+params.Sort)
-		parts = append(parts, p.theme.Bold.Render("order:")+" "+params.Order)
-	}
-	parts = append(parts, fmt.Sprintf("%s %d", p.theme.Bold.Render("limit:"), params.TotalLimit))
-	if opts.Drift != "" {
-		if op, threshold, err := cli.ParseDrift(opts.Drift); err == nil {
-			parts = append(parts, p.theme.Bold.Render("drift:")+" "+formatDrift(op, threshold))
-		}
-	}
-	if opts.Send {
-		parts = append(parts, p.theme.Bold.Render("slack:")+" "+formatSlackDryRun(opts))
-	}
-	return strings.Join(parts, constant.Newline)
 }
 
 // formatSlackDryRun returns a human-readable summary of where --send will route.

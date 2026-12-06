@@ -15,68 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func keypressToastTransport(req *http.Request) (*http.Response, error) {
-	if req.URL.Path == "/user" {
-		return githubtest.JSONResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
-	}
-	return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
-}
-
-func keypressToastModel(t *testing.T, prs ...github.PullRequest) tuiModel {
-	t.Helper()
-	m := listTUIModel(prs...)
-	m.actions = testActionRunner(t, keypressToastTransport)
-	rest, err := api.NewRESTClient(githubtest.ClientOptions(keypressToastTransport))
-	require.NoError(t, err)
-	m.rest = rest
-	return m
-}
-
-// toastTexts lists the stack in key press order, oldest first.
-func toastTexts(m tuiModel) []string {
-	texts := make([]string, 0, m.toasts.count)
-	for _, toast := range m.toasts.entries[:m.toasts.count] {
-		texts = append(texts, ansi.Strip(toast.text))
-	}
-	slices.Reverse(texts)
-	return texts
-}
-
-func selectPRs(m *tuiModel, prs ...github.PullRequest) {
-	m.selected = make(github.PRKeys)
-	for _, pr := range prs {
-		m.selected[github.MakePRKey(pr)] = true
-	}
-}
-
-// actionDone runs a key press's command and returns its tracked result.
-func actionDone(t *testing.T, cmd tea.Cmd) actionDoneMsg {
-	t.Helper()
-	require.NotNil(t, cmd)
-	done, ok := findActionDone(cmd())
-	require.True(t, ok, "key press did not start a tracked action")
-	return done
-}
-
-// findActionDone searches nested batches in order, so a pending toast's
-// animation command does not hide the action it accompanies.
-func findActionDone(msg tea.Msg) (actionDoneMsg, bool) {
-	switch msg := msg.(type) {
-	case actionDoneMsg:
-		return msg, true
-	case tea.BatchMsg:
-		for _, cmd := range msg {
-			if cmd == nil {
-				continue
-			}
-			if done, ok := findActionDone(cmd()); ok {
-				return done, true
-			}
-		}
-	}
-	return actionDoneMsg{}, false
-}
-
 func TestBulkKeyPressesShowOneToastEach(t *testing.T) {
 	prs := make([]github.PullRequest, 5)
 	for i := range prs {
@@ -155,4 +93,66 @@ func TestUnconfirmedKeyPressesShowPendingToast(t *testing.T) {
 			require.False(t, result.pending)
 		})
 	}
+}
+
+func keypressToastTransport(req *http.Request) (*http.Response, error) {
+	if req.URL.Path == "/user" {
+		return githubtest.JSONResponse(req, http.StatusOK, `{"login":"viewer"}`), nil
+	}
+	return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
+}
+
+func keypressToastModel(t *testing.T, prs ...github.PullRequest) tuiModel {
+	t.Helper()
+	m := listTUIModel(prs...)
+	m.actions = testActionRunner(t, keypressToastTransport)
+	rest, err := api.NewRESTClient(githubtest.ClientOptions(keypressToastTransport))
+	require.NoError(t, err)
+	m.rest = rest
+	return m
+}
+
+// toastTexts lists the stack in key press order, oldest first.
+func toastTexts(m tuiModel) []string {
+	texts := make([]string, 0, m.toasts.count)
+	for _, toast := range m.toasts.entries[:m.toasts.count] {
+		texts = append(texts, ansi.Strip(toast.text))
+	}
+	slices.Reverse(texts)
+	return texts
+}
+
+func selectPRs(m *tuiModel, prs ...github.PullRequest) {
+	m.selected = make(github.PRKeys)
+	for _, pr := range prs {
+		m.selected[github.MakePRKey(pr)] = true
+	}
+}
+
+// actionDone runs a key press's command and returns its tracked result.
+func actionDone(t *testing.T, cmd tea.Cmd) actionDoneMsg {
+	t.Helper()
+	require.NotNil(t, cmd)
+	done, ok := findActionDone(cmd())
+	require.True(t, ok, "key press did not start a tracked action")
+	return done
+}
+
+// findActionDone searches nested batches in order, so a pending toast's
+// animation command does not hide the action it accompanies.
+func findActionDone(msg tea.Msg) (actionDoneMsg, bool) {
+	switch msg := msg.(type) {
+	case actionDoneMsg:
+		return msg, true
+	case tea.BatchMsg:
+		for _, cmd := range msg {
+			if cmd == nil {
+				continue
+			}
+			if done, ok := findActionDone(cmd()); ok {
+				return done, true
+			}
+		}
+	}
+	return actionDoneMsg{}, false
 }

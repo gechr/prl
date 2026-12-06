@@ -28,12 +28,6 @@ func newDiffComparison(head string, base diffBase, patchDigest string) *diffComp
 	return c
 }
 
-func selectedPRHead(pr github.PullRequest) *diffComparison {
-	c := &diffComparison{headOnly: true}
-	c.Head.SHA = pr.HeadSHA
-	return c
-}
-
 // GitHub's three-dot diff can stay identical as the base tip advances. Recheck
 // the reviewed patch only when the branch tip no longer proves its identity.
 func (c *diffComparison) checkedHead(a *ActionRunner, path string, changed error) (string, error) {
@@ -125,4 +119,10 @@ func (a *ActionRunner) readPullDiff(path string) (string, error) {
 	defer resp.Body.Close()
 	b, err := io.ReadAll(resp.Body)
 	return string(b), err
+}
+
+func selectedPRHead(pr github.PullRequest) *diffComparison {
+	c := &diffComparison{headOnly: true}
+	c.Head.SHA = pr.HeadSHA
+	return c
 }

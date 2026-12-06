@@ -16,12 +16,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// footerLines returns the plain help lines and the screen row of the first.
-func footerLines(m tuiModel) ([]string, int) {
-	top := m.listSeparatorY() + 1
-	return strings.Split(ansi.Strip(m.View().Content), constant.Newline)[top:], top
-}
-
 // Clicking anywhere on a "key desc" hint acts like pressing its key.
 func TestHelpHintClickPressesItsKey(t *testing.T) {
 	for _, tc := range []struct{ label, overlay string }{
@@ -196,11 +190,6 @@ func TestHelpHintsDroppedForStatusAreNotButtons(t *testing.T) {
 	require.Positive(t, dropped, "some width drops a hint for the status")
 }
 
-// helpHintText is the plain "key desc" text the help bar draws for hint.
-func helpHintText(m tuiModel, hint key.Hint) string {
-	return ansi.Strip(m.shortcutRenderer().Render([]key.Hint{hint}))
-}
-
 func TestShortcutLayoutTracksWidthModeAndLabels(t *testing.T) {
 	m := listTUIModel(prtest.PR(1))
 	m.ensureScreen()
@@ -370,4 +359,15 @@ func TestDisabledFooterHasNoHoverHighlight(t *testing.T) {
 	require.True(t, ok)
 	m, _ = updateModel(t, m, tea.MouseMotionMsg{X: button.Min.X, Y: button.Min.Y})
 	require.Equal(t, before, m.View().Content)
+}
+
+// footerLines returns the plain help lines and the screen row of the first.
+func footerLines(m tuiModel) ([]string, int) {
+	top := m.listSeparatorY() + 1
+	return strings.Split(ansi.Strip(m.View().Content), constant.Newline)[top:], top
+}
+
+// helpHintText is the plain "key desc" text the help bar draws for hint.
+func helpHintText(m tuiModel, hint key.Hint) string {
+	return ansi.Strip(m.shortcutRenderer().Render([]key.Hint{hint}))
 }

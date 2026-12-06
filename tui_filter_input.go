@@ -15,19 +15,6 @@ type filterWindow struct {
 	method           ansi.Method
 }
 
-func filterPrefix(value string, width int, method ansi.Method) string {
-	at := 0
-	for at < len(value) {
-		cluster, cells := ansi.FirstGraphemeCluster(value[at:], method)
-		if cells > width {
-			break
-		}
-		width -= cells
-		at += len(cluster)
-	}
-	return value[:at]
-}
-
 // Keep the caret's whole grapheme in view. Bubbles edits in runes, while
 // Bloom clips in terminal cells. Only render the visible part on cursor blinks.
 func (w *filterWindow) fit(value string, pos, width int, method ansi.Method) {
@@ -98,4 +85,17 @@ func (w *filterWindow) line(
 		bloom.Text(styleHeading.Bold(true).Render("/")),
 		bloom.Fill(bloom.View(input)),
 	)
+}
+
+func filterPrefix(value string, width int, method ansi.Method) string {
+	at := 0
+	for at < len(value) {
+		cluster, cells := ansi.FirstGraphemeCluster(value[at:], method)
+		if cells > width {
+			break
+		}
+		width -= cells
+		at += len(cluster)
+	}
+	return value[:at]
 }

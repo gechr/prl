@@ -21,29 +21,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func nativeDiffModel(t *testing.T, width int, cfg config.TUIDiffConfig) tuiModel {
-	t.Helper()
-	pr := testReviewPullRequest()
-	m := diffTestModel(pr)
-	m.cfg = &config.Config{TUI: config.TUIConfig{Diff: cfg}}
-	var body strings.Builder
-	body.WriteString(
-		"diff --git a/sample.txt b/sample.txt\n--- a/sample.txt\n+++ b/sample.txt\n@@ -1,42 +1,42 @@\n",
-	)
-	body.WriteString("-old version\n+new version\n shared context\n")
-	for i := range 40 {
-		fmt.Fprintf(&body, " line %02d\n", i)
-	}
-	raw := body.String()
-	m.applyWindowSize(width, 16)
-	patch := parseDiff(cfg, raw, pr.URL)
-	require.NotNil(t, patch)
-	m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: patch})
-	// Capture OSC 52 in Steep.
-	m.diffView.root = bloom.New(bloom.WithWidthMethod(m.reviewWidthMethod()))
-	return m
-}
-
 func TestNativeDiffClipboardAndResize(t *testing.T) {
 	const width = 170
 	m := nativeDiffModel(t, width, config.TUIDiffConfig{})
@@ -583,4 +560,27 @@ func TestDiffScrollbarCaps(t *testing.T) {
 
 	bottom.LeftClick().Wait("╹").Assert("╷").AssertNot("old")
 	top.LeftClick().Wait("old")
+}
+
+func nativeDiffModel(t *testing.T, width int, cfg config.TUIDiffConfig) tuiModel {
+	t.Helper()
+	pr := testReviewPullRequest()
+	m := diffTestModel(pr)
+	m.cfg = &config.Config{TUI: config.TUIConfig{Diff: cfg}}
+	var body strings.Builder
+	body.WriteString(
+		"diff --git a/sample.txt b/sample.txt\n--- a/sample.txt\n+++ b/sample.txt\n@@ -1,42 +1,42 @@\n",
+	)
+	body.WriteString("-old version\n+new version\n shared context\n")
+	for i := range 40 {
+		fmt.Fprintf(&body, " line %02d\n", i)
+	}
+	raw := body.String()
+	m.applyWindowSize(width, 16)
+	patch := parseDiff(cfg, raw, pr.URL)
+	require.NotNil(t, patch)
+	m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: patch})
+	// Capture OSC 52 in Steep.
+	m.diffView.root = bloom.New(bloom.WithWidthMethod(m.reviewWidthMethod()))
+	return m
 }

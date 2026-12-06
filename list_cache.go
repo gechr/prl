@@ -62,6 +62,40 @@ type cachedPullRequest struct {
 	ViewerIsAuthor       bool              `json:"viewerIsAuthor"`
 }
 
+func (pr cachedPullRequest) pullRequest() github.PullRequest {
+	return github.PullRequest{
+		Automerge:            pr.Automerge,
+		Author:               pr.Author,
+		CreatedAt:            pr.CreatedAt,
+		HeadSHA:              pr.HeadSHA,
+		HeadRefName:          pr.HeadRefName,
+		BaseRefName:          pr.BaseRefName,
+		HeadRepoNWO:          pr.HeadRepoNWO,
+		Stack:                pr.Stack,
+		StackPosition:        pr.StackPosition,
+		IsDraft:              pr.IsDraft,
+		Labels:               append([]github.Label(nil), pr.Labels...),
+		MergeStatus:          github.MergeStatus(pr.MergeStatus),
+		NodeID:               pr.NodeID,
+		Number:               pr.Number,
+		Repository:           pr.Repository,
+		ReviewDecision:       pr.ReviewDecision,
+		State:                pr.State,
+		Title:                pr.Title,
+		TitleRaw:             pr.TitleRaw,
+		UpdatedAt:            pr.UpdatedAt,
+		RequestedRef:         pr.RequestedRef,
+		StatusFetchedAt:      pr.StatusFetchedAt,
+		URL:                  pr.URL,
+		AutomergeLoaded:      pr.AutomergeLoaded,
+		Behind:               pr.Behind,
+		ReviewDecisionLoaded: pr.ReviewDecisionLoaded,
+		ViewerApprovalLoaded: pr.ViewerApprovalLoaded,
+		ViewerApproved:       pr.ViewerApproved,
+		ViewerIsAuthor:       pr.ViewerIsAuthor,
+	}
+}
+
 type listResultCacheIdentity struct {
 	Version int                           `json:"version"`
 	Auth    string                        `json:"auth"`
@@ -121,40 +155,6 @@ func cachedPR(pr github.PullRequest) cachedPullRequest {
 		UpdatedAt:            pr.UpdatedAt,
 		StatusFetchedAt:      pr.StatusFetchedAt,
 		URL:                  pr.URL,
-		ViewerApprovalLoaded: pr.ViewerApprovalLoaded,
-		ViewerApproved:       pr.ViewerApproved,
-		ViewerIsAuthor:       pr.ViewerIsAuthor,
-	}
-}
-
-func (pr cachedPullRequest) pullRequest() github.PullRequest {
-	return github.PullRequest{
-		Automerge:            pr.Automerge,
-		Author:               pr.Author,
-		CreatedAt:            pr.CreatedAt,
-		HeadSHA:              pr.HeadSHA,
-		HeadRefName:          pr.HeadRefName,
-		BaseRefName:          pr.BaseRefName,
-		HeadRepoNWO:          pr.HeadRepoNWO,
-		Stack:                pr.Stack,
-		StackPosition:        pr.StackPosition,
-		IsDraft:              pr.IsDraft,
-		Labels:               append([]github.Label(nil), pr.Labels...),
-		MergeStatus:          github.MergeStatus(pr.MergeStatus),
-		NodeID:               pr.NodeID,
-		Number:               pr.Number,
-		Repository:           pr.Repository,
-		ReviewDecision:       pr.ReviewDecision,
-		State:                pr.State,
-		Title:                pr.Title,
-		TitleRaw:             pr.TitleRaw,
-		UpdatedAt:            pr.UpdatedAt,
-		RequestedRef:         pr.RequestedRef,
-		StatusFetchedAt:      pr.StatusFetchedAt,
-		URL:                  pr.URL,
-		AutomergeLoaded:      pr.AutomergeLoaded,
-		Behind:               pr.Behind,
-		ReviewDecisionLoaded: pr.ReviewDecisionLoaded,
 		ViewerApprovalLoaded: pr.ViewerApprovalLoaded,
 		ViewerApproved:       pr.ViewerApproved,
 		ViewerIsAuthor:       pr.ViewerIsAuthor,

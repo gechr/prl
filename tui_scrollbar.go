@@ -6,6 +6,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+const (
+	prListID    bloom.ID = "pr-list"
+	scrollbarID bloom.ID = "scrollbar"
+)
+
 // A terminal can lose a release outside its window. End the gesture at the
 // last held cell before Bloom handles the event that reveals the release.
 type scrollPointer struct {
@@ -44,10 +49,27 @@ func (p *scrollPointer) update(root *bloom.Root, frame *pointerFrame, msg tea.Ms
 	return frame.update(root, msg)
 }
 
-const (
-	prListID    bloom.ID = "pr-list"
-	scrollbarID bloom.ID = "scrollbar"
-)
+// Shorten the two outer strokes while preserving Bloom's native hit targets.
+type scrollbarCaps struct {
+	horizontal bool
+}
+
+func (caps scrollbarCaps) Apply(s *canvas.Surface, _ float64) {
+	if s.Width() == 0 || s.Height() == 0 {
+		return
+	}
+	first, last := s.Cell(0, 0), s.Cell(s.Width()-1, s.Height()-1)
+	if first == last {
+		return
+	}
+	if caps.horizontal {
+		first.Content = scrollbarEnd(first.Content, "╶", "╺")
+		last.Content = scrollbarEnd(last.Content, "╴", "╸")
+	} else {
+		first.Content = scrollbarEnd(first.Content, "╷", "╻")
+		last.Content = scrollbarEnd(last.Content, "╵", "╹")
+	}
+}
 
 func (s *tuiScreen) listScrollbar() bloom.ScrollbarNode {
 	return bloom.ScrollbarOf(prListID).ID(scrollbarID).
@@ -90,28 +112,6 @@ func horizontalScrollbar(target bloom.ID) bloom.Child {
 
 func verticalScrollbar(bar bloom.ScrollbarNode) bloom.Child {
 	return bloom.Transition(1, bar.Style(reviewBarStyle("│", "┃")), scrollbarCaps{})
-}
-
-// Shorten the two outer strokes while preserving Bloom's native hit targets.
-type scrollbarCaps struct {
-	horizontal bool
-}
-
-func (caps scrollbarCaps) Apply(s *canvas.Surface, _ float64) {
-	if s.Width() == 0 || s.Height() == 0 {
-		return
-	}
-	first, last := s.Cell(0, 0), s.Cell(s.Width()-1, s.Height()-1)
-	if first == last {
-		return
-	}
-	if caps.horizontal {
-		first.Content = scrollbarEnd(first.Content, "╶", "╺")
-		last.Content = scrollbarEnd(last.Content, "╴", "╸")
-	} else {
-		first.Content = scrollbarEnd(first.Content, "╷", "╻")
-		last.Content = scrollbarEnd(last.Content, "╵", "╹")
-	}
 }
 
 func scrollbarEnd(stroke, light, heavy string) string {

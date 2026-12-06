@@ -28,6 +28,82 @@ import (
 
 var errUnexpectedGraphQLCall = errors.New("unexpected GraphQL call")
 
+// graphQLRequest is the JSON envelope go-gh serializes each GraphQL request
+// into: the operation document plus its variables.
+type graphQLRequest struct {
+	Query     string         `json:"query"`
+	Variables map[string]any `json:"variables"`
+}
+
+// fakeBranchAPI serves PR close, branch-user GraphQL and ref delete requests,
+// recording each as "METHOD escaped-path" (GraphQL adds the queried ref).
+type fakeBranchAPI struct {
+	mu           sync.Mutex
+	got          []string
+	head         string // JSON for the closed PR's head
+	headUser     string // open PR node using the branch as its head
+	baseUser     string // open PR node stacked on the branch
+	refMissing   bool
+	checkStatus  int
+	deleteStatus int
+}
+
+func (f *fakeBranchAPI) runner(t *testing.T) *ActionRunner {
+	t.Helper()
+	actions := testActionRunner(t, f.roundTrip)
+	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(f.roundTrip))
+	require.NoError(t, err)
+	actions.gql = gql
+	return actions
+}
+
+func (f *fakeBranchAPI) requests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.got)
+}
+
+func (f *fakeBranchAPI) roundTrip(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	request := r.Method + " " + r.URL.EscapedPath()
+	switch r.Method {
+	case http.MethodPatch:
+		f.got = append(f.got, request)
+		return githubtest.JSONResponse(r, http.StatusOK, `{"head":`+f.head+`}`), nil
+	case http.MethodPost:
+		var body struct {
+			Variables map[string]string `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			return nil, err
+		}
+		v := body.Variables
+		f.got = append(f.got, fmt.Sprintf("%s %s/%s %s base=%s",
+			request, v["owner"], v["name"], v["qualified"], v["ref"]))
+		if f.checkStatus != 0 {
+			return githubtest.JSONResponse(r, f.checkStatus, `{"message":"Server Error"}`), nil
+		}
+		nodes := func(node string) string {
+			if node == "" {
+				return `{"nodes":[]}`
+			}
+			return `{"nodes":[` + node + `]}`
+		}
+		ref := `{"associatedPullRequests":` + nodes(f.headUser) + `}`
+		if f.refMissing {
+			ref = "null"
+		}
+		return githubtest.JSONResponse(r, http.StatusOK, `{"data":{"repository":{"ref":`+ref+
+			`,"pullRequests":`+nodes(f.baseUser)+`}}}`), nil
+	case http.MethodDelete:
+		f.got = append(f.got, request)
+		status := cmp.Or(f.deleteStatus, http.StatusNoContent)
+		return githubtest.JSONResponse(r, status, `{"message":"Reference does not exist"}`), nil
+	}
+	return nil, fmt.Errorf("unexpected request %s", request)
+}
+
 func TestMergeOrAutomergeBlockedStillTriesDirectMergeFirst(t *testing.T) {
 	t.Helper()
 
@@ -832,73 +908,6 @@ func TestIsBranchUpToDateErrMatchesNoNewCommitsResponse(t *testing.T) {
 	require.False(t, isBranchUpToDateErr(errors.New("some other error")))
 }
 
-// graphQLRequest is the JSON envelope go-gh serializes each GraphQL request
-// into: the operation document plus its variables.
-type graphQLRequest struct {
-	Query     string         `json:"query"`
-	Variables map[string]any `json:"variables"`
-}
-
-// decodeGraphQLBody parses a serialized GraphQL POST body so tests can assert
-// exact equality on the operation and its variables rather than matching
-// substrings of the whitespace-formatted query document.
-func decodeGraphQLBody(t *testing.T, body string) graphQLRequest {
-	t.Helper()
-
-	var req graphQLRequest
-	require.NoError(t, json.Unmarshal([]byte(body), &req))
-	return req
-}
-
-// approveTestRunner returns an ActionRunner whose GraphQL viewer-review query
-// reports viewerApproved, and counts approval POSTs.
-func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *ActionRunner {
-	t.Helper()
-	state := "COMMENTED"
-	if viewerApproved {
-		state = constant.ReviewApproved
-	}
-	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		switch req.URL.Path {
-		case "/graphql":
-			body := githubtest.ReadBody(t, req.Body)
-			if !strings.Contains(body, "viewerReviewNodes") {
-				t.Fatalf("unexpected GraphQL call: %s", body)
-				return nil, errUnexpectedGraphQLCall
-			}
-			return githubtest.JSONResponse(
-				req,
-				http.StatusOK,
-				`{"data":{"viewer":{"login":"reviewer"},`+
-					`"viewerReviewNodes":[{"id":"PR_node","latestOpinionatedReviews":{"nodes":[`+
-					`{"author":{"login":"reviewer"},"state":"`+state+`"}]}}]}}`,
-			), nil
-		case "/repos/owner/repo/pulls/42":
-			return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
-		case "/repos/owner/repo/pulls/42/reviews":
-			posts.Add(1)
-			return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
-		default:
-			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
-		}
-	})
-	opts := api.ClientOptions{AuthToken: "test", Host: "github.com", Transport: transport}
-	rest, err := api.NewRESTClient(opts)
-	require.NoError(t, err)
-	gql, err := api.NewGraphQLClient(opts)
-	require.NoError(t, err)
-	return NewActionRunner(rest, gql)
-}
-
-func approveTestPR() github.PullRequest {
-	return github.PullRequest{
-		NodeID:     "PR_node",
-		Number:     42,
-		State:      constant.ValueOpen,
-		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
-	}
-}
-
 func TestApprovePRSkipsWhenViewerKnownApproved(t *testing.T) {
 	var posts atomic.Int32
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
@@ -1027,75 +1036,6 @@ func TestConcurrentDiffClientInitialization(t *testing.T) {
 	}
 }
 
-// fakeBranchAPI serves PR close, branch-user GraphQL and ref delete requests,
-// recording each as "METHOD escaped-path" (GraphQL adds the queried ref).
-type fakeBranchAPI struct {
-	mu           sync.Mutex
-	got          []string
-	head         string // JSON for the closed PR's head
-	headUser     string // open PR node using the branch as its head
-	baseUser     string // open PR node stacked on the branch
-	refMissing   bool
-	checkStatus  int
-	deleteStatus int
-}
-
-func (f *fakeBranchAPI) runner(t *testing.T) *ActionRunner {
-	t.Helper()
-	actions := testActionRunner(t, f.roundTrip)
-	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(f.roundTrip))
-	require.NoError(t, err)
-	actions.gql = gql
-	return actions
-}
-
-func (f *fakeBranchAPI) requests() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.Clone(f.got)
-}
-
-func (f *fakeBranchAPI) roundTrip(r *http.Request) (*http.Response, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	request := r.Method + " " + r.URL.EscapedPath()
-	switch r.Method {
-	case http.MethodPatch:
-		f.got = append(f.got, request)
-		return githubtest.JSONResponse(r, http.StatusOK, `{"head":`+f.head+`}`), nil
-	case http.MethodPost:
-		var body struct {
-			Variables map[string]string `json:"variables"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			return nil, err
-		}
-		v := body.Variables
-		f.got = append(f.got, fmt.Sprintf("%s %s/%s %s base=%s",
-			request, v["owner"], v["name"], v["qualified"], v["ref"]))
-		if f.checkStatus != 0 {
-			return githubtest.JSONResponse(r, f.checkStatus, `{"message":"Server Error"}`), nil
-		}
-		nodes := func(node string) string {
-			if node == "" {
-				return `{"nodes":[]}`
-			}
-			return `{"nodes":[` + node + `]}`
-		}
-		ref := `{"associatedPullRequests":` + nodes(f.headUser) + `}`
-		if f.refMissing {
-			ref = "null"
-		}
-		return githubtest.JSONResponse(r, http.StatusOK, `{"data":{"repository":{"ref":`+ref+
-			`,"pullRequests":`+nodes(f.baseUser)+`}}}`), nil
-	case http.MethodDelete:
-		f.got = append(f.got, request)
-		status := cmp.Or(f.deleteStatus, http.StatusNoContent)
-		return githubtest.JSONResponse(r, status, `{"message":"Reference does not exist"}`), nil
-	}
-	return nil, fmt.Errorf("unexpected request %s", request)
-}
-
 func TestClosePRDeleteBranch(t *testing.T) {
 	const (
 		patch      = "PATCH /repos/owner/repo/pulls/7"
@@ -1206,4 +1146,64 @@ func TestClosePRKeepsBranchWithoutDeleteFlag(t *testing.T) {
 	fake := &fakeBranchAPI{head: `{"ref":"topic","repo":{"full_name":"owner/repo"}}`}
 	require.NoError(t, fake.runner(t).closePR("owner", "repo", 7, "", false))
 	require.Equal(t, []string{"PATCH /repos/owner/repo/pulls/7"}, fake.requests())
+}
+
+// decodeGraphQLBody parses a serialized GraphQL POST body so tests can assert
+// exact equality on the operation and its variables rather than matching
+// substrings of the whitespace-formatted query document.
+func decodeGraphQLBody(t *testing.T, body string) graphQLRequest {
+	t.Helper()
+
+	var req graphQLRequest
+	require.NoError(t, json.Unmarshal([]byte(body), &req))
+	return req
+}
+
+// approveTestRunner returns an ActionRunner whose GraphQL viewer-review query
+// reports viewerApproved, and counts approval POSTs.
+func approveTestRunner(t *testing.T, viewerApproved bool, posts *atomic.Int32) *ActionRunner {
+	t.Helper()
+	state := "COMMENTED"
+	if viewerApproved {
+		state = constant.ReviewApproved
+	}
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.Path {
+		case "/graphql":
+			body := githubtest.ReadBody(t, req.Body)
+			if !strings.Contains(body, "viewerReviewNodes") {
+				t.Fatalf("unexpected GraphQL call: %s", body)
+				return nil, errUnexpectedGraphQLCall
+			}
+			return githubtest.JSONResponse(
+				req,
+				http.StatusOK,
+				`{"data":{"viewer":{"login":"reviewer"},`+
+					`"viewerReviewNodes":[{"id":"PR_node","latestOpinionatedReviews":{"nodes":[`+
+					`{"author":{"login":"reviewer"},"state":"`+state+`"}]}}]}}`,
+			), nil
+		case "/repos/owner/repo/pulls/42":
+			return githubtest.JSONResponse(req, http.StatusOK, reviewTestComparison), nil
+		case "/repos/owner/repo/pulls/42/reviews":
+			posts.Add(1)
+			return githubtest.JSONResponse(req, http.StatusOK, `{}`), nil
+		default:
+			return githubtest.JSONResponse(req, http.StatusNotFound, `{"message":"not found"}`), nil
+		}
+	})
+	opts := api.ClientOptions{AuthToken: "test", Host: "github.com", Transport: transport}
+	rest, err := api.NewRESTClient(opts)
+	require.NoError(t, err)
+	gql, err := api.NewGraphQLClient(opts)
+	require.NoError(t, err)
+	return NewActionRunner(rest, gql)
+}
+
+func approveTestPR() github.PullRequest {
+	return github.PullRequest{
+		NodeID:     "PR_node",
+		Number:     42,
+		State:      constant.ValueOpen,
+		Repository: github.Repository{Name: "repo", NameWithOwner: "owner/repo"},
+	}
 }

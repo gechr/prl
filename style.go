@@ -121,6 +121,158 @@ var (
 	styledOff string
 )
 
+// prl holds shared dependencies for the application.
+type prl struct {
+	theme         *theme.Theme
+	terminalTheme string
+
+	// entityAssigner hands out stable, distinct colors per entity key.
+	entityAssigner *xpalette.Assigner
+
+	// grapheme is true when the terminal measures text in grapheme clusters
+	// (mode 2027) rather than per-codepoint wcwidth, which makes VS16 emoji
+	// sequences two cells wide instead of one.
+	grapheme bool
+}
+
+// New creates a new prl with a background-adaptive theme. theme.Auto detects
+// the terminal background (falling back to dark) and selects clib's matching
+// preset; initPalette aligns prl's own palette to the same background.
+func New() *prl { return newPRL("auto") }
+
+func newPRL(mode string) *prl {
+	detected := theme.Auto()
+	th := detected
+	switch mode {
+	case config.ThemeLight:
+		th = theme.Light()
+	case config.ThemeDark:
+		th = theme.Dark()
+	}
+	initPalette(th.Background == theme.BackgroundLight)
+
+	entityPalette := xpalette.TrueColorDark()
+	if th.Background == theme.BackgroundLight {
+		entityPalette = xpalette.TrueColorLight()
+	}
+	return &prl{
+		terminalTheme:  detected.Background.String(),
+		theme:          th.With(theme.WithEnumStyle(theme.EnumStyleHighlightBoth)),
+		entityAssigner: xpalette.NewAssigner(entityPalette...),
+		grapheme:       false,
+	}
+}
+
+// RenderBold renders text in bold using the theme.
+func (p *prl) RenderBold(s string) string { return p.theme.Bold.Render(s) }
+
+// RenderDim renders text in dim using the theme.
+func (p *prl) RenderDim(s string) string { return p.theme.Dim.Render(s) }
+
+// EntityColors returns the entity color palette. It satisfies the
+// primer/table.Theme interface consumed by the table renderer.
+func (p *prl) EntityColors() []color.Color { return p.entityAssigner.Palette() }
+
+// AssignEntityColor returns a stable, distinct color for the given key: distinct
+// keys receive distinct colors until the palette is exhausted, and a key keeps
+// its color for the session.
+func (p *prl) AssignEntityColor(key string) color.Color {
+	return p.entityAssigner.Assign(strings.ToLower(key))
+}
+
+// withGraphemeWidth returns a copy that measures text in grapheme clusters.
+// Rendering runs on background goroutines, so callers take a copy rather than
+// flipping the flag under a render in flight.
+func (p *prl) withGraphemeWidth() *prl {
+	clone := *p
+	clone.grapheme = true
+	return &clone
+}
+
+// forTerminal returns a prl that measures text the way the output terminal
+// draws it. Outside the TUI nothing negotiates mode 2027, so what the emulator
+// is known to do is the only signal available.
+func (p *prl) forTerminal(tty bool) *prl {
+	if !tty || p.grapheme || !emulator.SupportsGraphemes() {
+		return p
+	}
+	return p.withGraphemeWidth()
+}
+
+// authorStyle keeps author styling consistent between list and diff views.
+func (p *prl) authorStyle(am AuthorModel) lg.Style {
+	style := lg.NewStyle().Foreground(p.AssignEntityColor(am.Login))
+	if am.IsBot {
+		return style.Faint(true)
+	}
+	if am.IsDeparted {
+		return style.Strikethrough(true)
+	}
+	return style
+}
+
+// prMergeStyle returns the lipgloss style for an open PR based on its merge readiness.
+func (p *prl) prMergeStyle(pr github.PullRequest) lg.Style {
+	switch github.ResolveStatus(pr) {
+	case github.ResolvedClosed:
+		return *p.theme.Red
+	case github.ResolvedMerged:
+		return *p.theme.Magenta
+	case github.ResolvedDraftCIFail:
+		return styleRed.Faint(true)
+	case github.ResolvedDraft:
+		return styleDraft
+	case github.ResolvedReady:
+		return *p.theme.BoldGreen
+	case github.ResolvedCIPending:
+		return *p.theme.Yellow
+	case github.ResolvedCIFailed:
+		return p.theme.Red.Bold(true)
+	case github.ResolvedCIError:
+		return p.theme.Red.Italic(true)
+	case github.ResolvedBlocked:
+		return *p.theme.Blue
+	case github.ResolvedConflict:
+		return styleHeading
+	case github.ResolvedBehind:
+		return *p.theme.Yellow
+	case github.ResolvedUnknown:
+		return *p.theme.Dim
+	}
+	return *p.theme.Blue
+}
+
+// renderMergeStatus returns a plain text label for the PR's CI/review status.
+// Used in non-TTY output where colors are unavailable.
+func (p *prl) renderMergeStatus(pr github.PullRequest) string {
+	state := strings.ToLower(pr.State)
+	if state == constant.ValueClosed {
+		return constant.ValueClosed
+	}
+	if state == constant.ValueMerged {
+		return constant.ValueClosed
+	}
+	if state != constant.ValueOpen {
+		return constant.ValueUnknown
+	}
+	if pr.IsDraft {
+		return constant.ValueDraft
+	}
+	switch pr.MergeStatus {
+	case github.MergeStatusReady:
+		return constant.ValueReady
+	case github.MergeStatusCIPending:
+		return constant.ValueBlocked
+	case github.MergeStatusCIFailed, github.MergeStatusCIError:
+		return constant.ValueBlocked
+	case github.MergeStatusBlocked, github.MergeStatusConflict, github.MergeStatusBehind:
+		return constant.ValueBlocked
+	case github.MergeStatusUnknown:
+		return constant.ValueUnknown
+	}
+	return ""
+}
+
 // init seeds the palette with the dark variant so package-level styles are
 // always usable (e.g. in tests). New re-runs initPalette once the terminal
 // background is known.
@@ -230,156 +382,4 @@ func initPalette(isLight bool) {
 	// Pre-rendered styled strings.
 	styledOn = styleHighlight.Render("on")
 	styledOff = styleClosed.Render("off")
-}
-
-// prl holds shared dependencies for the application.
-type prl struct {
-	theme         *theme.Theme
-	terminalTheme string
-
-	// entityAssigner hands out stable, distinct colors per entity key.
-	entityAssigner *xpalette.Assigner
-
-	// grapheme is true when the terminal measures text in grapheme clusters
-	// (mode 2027) rather than per-codepoint wcwidth, which makes VS16 emoji
-	// sequences two cells wide instead of one.
-	grapheme bool
-}
-
-// New creates a new prl with a background-adaptive theme. theme.Auto detects
-// the terminal background (falling back to dark) and selects clib's matching
-// preset; initPalette aligns prl's own palette to the same background.
-func New() *prl { return newPRL("auto") }
-
-func newPRL(mode string) *prl {
-	detected := theme.Auto()
-	th := detected
-	switch mode {
-	case config.ThemeLight:
-		th = theme.Light()
-	case config.ThemeDark:
-		th = theme.Dark()
-	}
-	initPalette(th.Background == theme.BackgroundLight)
-
-	entityPalette := xpalette.TrueColorDark()
-	if th.Background == theme.BackgroundLight {
-		entityPalette = xpalette.TrueColorLight()
-	}
-	return &prl{
-		terminalTheme:  detected.Background.String(),
-		theme:          th.With(theme.WithEnumStyle(theme.EnumStyleHighlightBoth)),
-		entityAssigner: xpalette.NewAssigner(entityPalette...),
-		grapheme:       false,
-	}
-}
-
-// withGraphemeWidth returns a copy that measures text in grapheme clusters.
-// Rendering runs on background goroutines, so callers take a copy rather than
-// flipping the flag under a render in flight.
-func (p *prl) withGraphemeWidth() *prl {
-	clone := *p
-	clone.grapheme = true
-	return &clone
-}
-
-// forTerminal returns a prl that measures text the way the output terminal
-// draws it. Outside the TUI nothing negotiates mode 2027, so what the emulator
-// is known to do is the only signal available.
-func (p *prl) forTerminal(tty bool) *prl {
-	if !tty || p.grapheme || !emulator.SupportsGraphemes() {
-		return p
-	}
-	return p.withGraphemeWidth()
-}
-
-// RenderBold renders text in bold using the theme.
-func (p *prl) RenderBold(s string) string { return p.theme.Bold.Render(s) }
-
-// RenderDim renders text in dim using the theme.
-func (p *prl) RenderDim(s string) string { return p.theme.Dim.Render(s) }
-
-// EntityColors returns the entity color palette. It satisfies the
-// primer/table.Theme interface consumed by the table renderer.
-func (p *prl) EntityColors() []color.Color { return p.entityAssigner.Palette() }
-
-// AssignEntityColor returns a stable, distinct color for the given key: distinct
-// keys receive distinct colors until the palette is exhausted, and a key keeps
-// its color for the session.
-func (p *prl) AssignEntityColor(key string) color.Color {
-	return p.entityAssigner.Assign(strings.ToLower(key))
-}
-
-// authorStyle keeps author styling consistent between list and diff views.
-func (p *prl) authorStyle(am AuthorModel) lg.Style {
-	style := lg.NewStyle().Foreground(p.AssignEntityColor(am.Login))
-	if am.IsBot {
-		return style.Faint(true)
-	}
-	if am.IsDeparted {
-		return style.Strikethrough(true)
-	}
-	return style
-}
-
-// prMergeStyle returns the lipgloss style for an open PR based on its merge readiness.
-func (p *prl) prMergeStyle(pr github.PullRequest) lg.Style {
-	switch github.ResolveStatus(pr) {
-	case github.ResolvedClosed:
-		return *p.theme.Red
-	case github.ResolvedMerged:
-		return *p.theme.Magenta
-	case github.ResolvedDraftCIFail:
-		return styleRed.Faint(true)
-	case github.ResolvedDraft:
-		return styleDraft
-	case github.ResolvedReady:
-		return *p.theme.BoldGreen
-	case github.ResolvedCIPending:
-		return *p.theme.Yellow
-	case github.ResolvedCIFailed:
-		return p.theme.Red.Bold(true)
-	case github.ResolvedCIError:
-		return p.theme.Red.Italic(true)
-	case github.ResolvedBlocked:
-		return *p.theme.Blue
-	case github.ResolvedConflict:
-		return styleHeading
-	case github.ResolvedBehind:
-		return *p.theme.Yellow
-	case github.ResolvedUnknown:
-		return *p.theme.Dim
-	}
-	return *p.theme.Blue
-}
-
-// renderMergeStatus returns a plain text label for the PR's CI/review status.
-// Used in non-TTY output where colors are unavailable.
-func (p *prl) renderMergeStatus(pr github.PullRequest) string {
-	state := strings.ToLower(pr.State)
-	if state == constant.ValueClosed {
-		return constant.ValueClosed
-	}
-	if state == constant.ValueMerged {
-		return constant.ValueClosed
-	}
-	if state != constant.ValueOpen {
-		return constant.ValueUnknown
-	}
-	if pr.IsDraft {
-		return constant.ValueDraft
-	}
-	switch pr.MergeStatus {
-	case github.MergeStatusReady:
-		return constant.ValueReady
-	case github.MergeStatusCIPending:
-		return constant.ValueBlocked
-	case github.MergeStatusCIFailed, github.MergeStatusCIError:
-		return constant.ValueBlocked
-	case github.MergeStatusBlocked, github.MergeStatusConflict, github.MergeStatusBehind:
-		return constant.ValueBlocked
-	case github.MergeStatusUnknown:
-		return constant.ValueUnknown
-	}
-	return ""
 }

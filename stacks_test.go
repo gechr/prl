@@ -28,82 +28,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func stackTestPRs() []github.PullRequest {
-	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
-	repo := github.Repository{Name: "repo", NameWithOwner: "owner/repo"}
-	stack := &github.Stack{ID: "example-stack", BaseRefName: "main"}
-	prs := make([]github.PullRequest, 4)
-	for i := range prs {
-		prs[i] = github.PullRequest{
-			Number: i + 1, Title: "middle", State: constant.ValueOpen,
-			Repository: repo, HeadRepoNWO: repo.NameWithOwner,
-			HeadRefName: fmt.Sprintf("feature/layer-%d", i+1), BaseRefName: "main",
-			CreatedAt: now, UpdatedAt: now, Author: github.Author{Login: "middle"},
-			URL: fmt.Sprintf("https://github.com/owner/repo/pull/%d", i+1),
-		}
-		if i < 3 {
-			prs[i].Stack = stack
-			prs[i].StackPosition = i + 1
-		}
-	}
-	// Both children have extreme sort values, straddling the representative.
-	prs[0].Title, prs[0].Number, prs[0].Author.Login = "aardvark", 1, "aardvark"
-	prs[0].CreatedAt, prs[0].UpdatedAt = now.Add(-time.Hour), now.Add(time.Hour)
-	prs[1].Title, prs[1].Number, prs[1].Author.Login = "zulu", 99, "zulu"
-	prs[1].CreatedAt, prs[1].UpdatedAt = now.Add(time.Hour), now.Add(-time.Hour)
-	prs[2].Number = 2
-	prs[3].Title, prs[3].Number, prs[3].Author.Login = "zulu", 10, "zulu"
-	prs[3].CreatedAt, prs[3].UpdatedAt = now.Add(time.Minute), now.Add(time.Minute)
-	return prs
-}
-
-func stackRows(prs []github.PullRequest) []TableRow {
-	models := buildPRRowModels(prs, "", nil)
-	rows := make([]TableRow, len(models))
-	for i, model := range models {
-		rows[i].Item = model
-	}
-	return rows
-}
-
-func stackRowNumbers(rows []TableRow) []int {
-	result := make([]int, len(rows))
-	for i, row := range rows {
-		result[i] = row.Item.Number
-	}
-	return result
-}
-
-func newStackTestModel(t *testing.T) tuiModel {
-	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	m := tuiModel{
-		items: buildPRRowModels(stackTestPRs(), "", nil),
-		p:     testPRL,
-		cli:   testCLI(),
-		cfg: &config.Config{
-			TUI: config.TUIConfig{Stacks: config.TUIStacksConfig{Enabled: true}},
-		},
-		width:       160,
-		height:      16,
-		tty:         true,
-		styles:      newTuiStyles(),
-		filterInput: textinput.New(),
-		selected:    make(github.PRKeys),
-		sortColumn:  constant.ColNumber,
-		sortAsc:     true,
-	}
-	m.cli.Columns.Values = []string{
-		constant.ColTitle,
-		constant.ColRef,
-		constant.ColNumber,
-		constant.ValueCreated,
-		constant.ValueUpdated,
-	}
-	m.header, m.rows, m.colWidths = m.rerender()
-	return m
-}
-
 func TestStackSortUsesOnlyTopPR(t *testing.T) {
 	for _, column := range []string{constant.ColTitle, constant.ColNumber, constant.ColAuthor, constant.ValueCreated, constant.ValueUpdated} {
 		for _, asc := range []bool{true, false} {
@@ -179,13 +103,6 @@ func TestStackLegacyRejectsAmbiguousOrUnrelatedBranches(t *testing.T) {
 			}
 		})
 	}
-}
-
-func listClickAt(m tuiModel, x, y int) listRowClick {
-	m.screen.listClick = listRowClick{}
-	m.screen.root.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-	m.screen.root.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
-	return m.screen.listClick
 }
 
 func TestStackListIDsAndHitTesting(t *testing.T) {
@@ -678,4 +595,87 @@ func TestStackLabelMarksShortenedPrefixes(t *testing.T) {
 			require.Equal(t, tc.want, stackLabel(rows))
 		})
 	}
+}
+
+func stackTestPRs() []github.PullRequest {
+	now := time.Date(2026, time.January, 1, 12, 0, 0, 0, time.UTC)
+	repo := github.Repository{Name: "repo", NameWithOwner: "owner/repo"}
+	stack := &github.Stack{ID: "example-stack", BaseRefName: "main"}
+	prs := make([]github.PullRequest, 4)
+	for i := range prs {
+		prs[i] = github.PullRequest{
+			Number: i + 1, Title: "middle", State: constant.ValueOpen,
+			Repository: repo, HeadRepoNWO: repo.NameWithOwner,
+			HeadRefName: fmt.Sprintf("feature/layer-%d", i+1), BaseRefName: "main",
+			CreatedAt: now, UpdatedAt: now, Author: github.Author{Login: "middle"},
+			URL: fmt.Sprintf("https://github.com/owner/repo/pull/%d", i+1),
+		}
+		if i < 3 {
+			prs[i].Stack = stack
+			prs[i].StackPosition = i + 1
+		}
+	}
+	// Both children have extreme sort values, straddling the representative.
+	prs[0].Title, prs[0].Number, prs[0].Author.Login = "aardvark", 1, "aardvark"
+	prs[0].CreatedAt, prs[0].UpdatedAt = now.Add(-time.Hour), now.Add(time.Hour)
+	prs[1].Title, prs[1].Number, prs[1].Author.Login = "zulu", 99, "zulu"
+	prs[1].CreatedAt, prs[1].UpdatedAt = now.Add(time.Hour), now.Add(-time.Hour)
+	prs[2].Number = 2
+	prs[3].Title, prs[3].Number, prs[3].Author.Login = "zulu", 10, "zulu"
+	prs[3].CreatedAt, prs[3].UpdatedAt = now.Add(time.Minute), now.Add(time.Minute)
+	return prs
+}
+
+func stackRows(prs []github.PullRequest) []TableRow {
+	models := buildPRRowModels(prs, "", nil)
+	rows := make([]TableRow, len(models))
+	for i, model := range models {
+		rows[i].Item = model
+	}
+	return rows
+}
+
+func stackRowNumbers(rows []TableRow) []int {
+	result := make([]int, len(rows))
+	for i, row := range rows {
+		result[i] = row.Item.Number
+	}
+	return result
+}
+
+func newStackTestModel(t *testing.T) tuiModel {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := tuiModel{
+		items: buildPRRowModels(stackTestPRs(), "", nil),
+		p:     testPRL,
+		cli:   testCLI(),
+		cfg: &config.Config{
+			TUI: config.TUIConfig{Stacks: config.TUIStacksConfig{Enabled: true}},
+		},
+		width:       160,
+		height:      16,
+		tty:         true,
+		styles:      newTuiStyles(),
+		filterInput: textinput.New(),
+		selected:    make(github.PRKeys),
+		sortColumn:  constant.ColNumber,
+		sortAsc:     true,
+	}
+	m.cli.Columns.Values = []string{
+		constant.ColTitle,
+		constant.ColRef,
+		constant.ColNumber,
+		constant.ValueCreated,
+		constant.ValueUpdated,
+	}
+	m.header, m.rows, m.colWidths = m.rerender()
+	return m
+}
+
+func listClickAt(m tuiModel, x, y int) listRowClick {
+	m.screen.listClick = listRowClick{}
+	m.screen.root.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	m.screen.root.Update(tea.MouseReleaseMsg{X: x, Y: y, Button: tea.MouseLeft})
+	return m.screen.listClick
 }

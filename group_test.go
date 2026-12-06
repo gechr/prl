@@ -15,40 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func groupTestSearchParams(terms ...searchQueryTerm) *SearchParams {
-	queries := make([]string, len(terms))
-	for i, term := range terms {
-		queries[i] = term.query
-	}
-	return &SearchParams{
-		Query:      strings.Join(queries, " "),
-		queryTerms: terms,
-	}
-}
-
-func groupTestPRs() []github.PullRequest {
-	return []github.PullRequest{
-		{
-			Author:     github.Author{Login: "alice"},
-			Repository: github.Repository{Name: "api", NameWithOwner: "acme/api"},
-			State:      constant.ValueOpen,
-			IsDraft:    true,
-			Labels:     []github.Label{{Name: "bug"}, {Name: "urgent"}},
-		},
-		{
-			Author:     github.Author{Login: "alice"},
-			Repository: github.Repository{Name: "web", NameWithOwner: "acme/web"},
-			State:      constant.ValueMerged,
-			Labels:     []github.Label{{Name: "bug"}},
-		},
-		{
-			Author:     github.Author{Login: "bob"},
-			Repository: github.Repository{Name: "api", NameWithOwner: "acme/api"},
-			State:      constant.ValueMerged,
-		},
-	}
-}
-
 func TestParseGroupKey(t *testing.T) {
 	tests := []struct {
 		input string
@@ -749,4 +715,38 @@ func TestRenderGroup_Empty(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Empty(t, out)
+}
+
+func groupTestSearchParams(terms ...searchQueryTerm) *SearchParams {
+	queries := make([]string, len(terms))
+	for i, term := range terms {
+		queries[i] = term.query
+	}
+	return &SearchParams{
+		Query:      strings.Join(queries, " "),
+		queryTerms: terms,
+	}
+}
+
+func groupTestPRs() []github.PullRequest {
+	return []github.PullRequest{
+		{
+			Author:     github.Author{Login: "alice"},
+			Repository: github.Repository{Name: "api", NameWithOwner: "acme/api"},
+			State:      constant.ValueOpen,
+			IsDraft:    true,
+			Labels:     []github.Label{{Name: "bug"}, {Name: "urgent"}},
+		},
+		{
+			Author:     github.Author{Login: "alice"},
+			Repository: github.Repository{Name: "web", NameWithOwner: "acme/web"},
+			State:      constant.ValueMerged,
+			Labels:     []github.Label{{Name: "bug"}},
+		},
+		{
+			Author:     github.Author{Login: "bob"},
+			Repository: github.Repository{Name: "api", NameWithOwner: "acme/api"},
+			State:      constant.ValueMerged,
+		},
+	}
 }

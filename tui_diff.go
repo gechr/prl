@@ -145,8 +145,6 @@ func (m *tuiModel) openDiff(key github.PRKey, from fx.Direction) tea.Cmd {
 	return m.fetchDiffCmd(key)
 }
 
-func diffPRCount(count int) string { return fmt.Sprintf("%d PRs", count) }
-
 func (m *tuiModel) clearDiffLoading() {
 	m.dismissToast(m.diffToast)
 	m.diffToast = 0
@@ -329,20 +327,6 @@ func (m *tuiModel) refreshVisibleDiff(msg diffFetchedMsg) {
 	m.setDiffContent(msg)
 }
 
-// advanceDiffQueue pops the next PR from the diff queue and opens it. It
-// returns false when the queue is exhausted.
-func advanceDiffQueue(m *tuiModel, from fx.Direction) (bool, tea.Cmd) {
-	for len(m.diffQueue) > 0 {
-		key := m.diffQueue[0]
-		m.diffQueue = m.diffQueue[1:]
-		if m.resolveIndex(key, -1) < 0 {
-			continue
-		}
-		return true, m.openDiff(key, from)
-	}
-	return false, nil
-}
-
 // advanceDiff moves to the next queued diff, recording the current one in
 // history so it can be revisited.
 func (m *tuiModel) advanceDiff(from fx.Direction) (bool, tea.Cmd) {
@@ -361,4 +345,20 @@ func (m *tuiModel) advanceOrExitDiff() tea.Cmd {
 		return cmd
 	}
 	return m.exitDiffView()
+}
+
+func diffPRCount(count int) string { return fmt.Sprintf("%d PRs", count) }
+
+// advanceDiffQueue pops the next PR from the diff queue and opens it. It
+// returns false when the queue is exhausted.
+func advanceDiffQueue(m *tuiModel, from fx.Direction) (bool, tea.Cmd) {
+	for len(m.diffQueue) > 0 {
+		key := m.diffQueue[0]
+		m.diffQueue = m.diffQueue[1:]
+		if m.resolveIndex(key, -1) < 0 {
+			continue
+		}
+		return true, m.openDiff(key, from)
+	}
+	return false, nil
 }

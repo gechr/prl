@@ -50,22 +50,6 @@ func (m tuiModel) threadFoldPath(key github.PRKey) string {
 	return filepath.Join(m.threadFoldDir, hashString(strings.ToLower(string(key)))+".json")
 }
 
-func readThreadFolds(path string) (threadFolds, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return threadFolds{}, nil
-	}
-	if err != nil {
-		return threadFolds{}, err
-	}
-	var folds threadFolds
-	if err := json.Unmarshal(data, &folds); err != nil {
-		clog.Warn().Err(err).Msg("Ignoring invalid thread fold state")
-		return threadFolds{}, nil
-	}
-	return folds, nil
-}
-
 func (m tuiModel) loadThreadFolds(key github.PRKey) threadFolds {
 	if m.threadFoldDir != "" {
 		folds, err := readThreadFolds(m.threadFoldPath(key))
@@ -98,4 +82,20 @@ func (m tuiModel) saveThreadFold(key github.PRKey, id string, collapsed bool) er
 		return err
 	}
 	return xos.AtomicWrite(path, data, inlineStateFileMode, xos.WithNoSync())
+}
+
+func readThreadFolds(path string) (threadFolds, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return threadFolds{}, nil
+	}
+	if err != nil {
+		return threadFolds{}, err
+	}
+	var folds threadFolds
+	if err := json.Unmarshal(data, &folds); err != nil {
+		clog.Warn().Err(err).Msg("Ignoring invalid thread fold state")
+		return threadFolds{}, nil
+	}
+	return folds, nil
 }

@@ -12,31 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func testCacheCLI() *cli.CLI {
-	output := constant.ValueTable
-	draft := false
-	return &cli.CLI{
-		ClosedBy: cli.CSVFlag{Values: []string{"alice"}},
-		CI:       github.CIStatusSuccess,
-		Draft:    &draft,
-		NoBot:    true,
-		Output:   &output,
-		Quick:    true,
-		Review:   constant.ReviewFilterSelfRequired,
-		State:    constant.ValueOpen,
-	}
-}
-
-func testCacheParams() *SearchParams {
-	return &SearchParams{
-		Query:      "is:pr archived:false author:@me",
-		Sort:       constant.ValueUpdated,
-		Order:      valueDesc,
-		PerPage:    30,
-		TotalLimit: 30,
-	}
-}
-
 func TestListResultCacheRoundTrip(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv(github.EnvKeyToken, "cache-test-token")
@@ -171,4 +146,29 @@ func TestListResultCacheAcceptsFreshResult(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, prs, got)
+}
+
+func testCacheCLI() *cli.CLI {
+	output := constant.ValueTable
+	draft := false
+	return &cli.CLI{
+		ClosedBy: cli.CSVFlag{Values: []string{"alice"}},
+		CI:       github.CIStatusSuccess,
+		Draft:    &draft,
+		NoBot:    true,
+		Output:   &output,
+		Quick:    true,
+		Review:   constant.ReviewFilterSelfRequired,
+		State:    constant.ValueOpen,
+	}
+}
+
+func testCacheParams() *SearchParams {
+	return &SearchParams{
+		Query:      "is:pr archived:false author:@me",
+		Sort:       constant.ValueUpdated,
+		Order:      valueDesc,
+		PerPage:    30,
+		TotalLimit: 30,
+	}
 }

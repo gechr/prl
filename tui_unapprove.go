@@ -7,13 +7,6 @@ import (
 
 const defaultUnapproveMessage = "Approval withdrawn by reviewer."
 
-func approvalHelp(remove bool) string {
-	if remove {
-		return tuiHelpUnapprove
-	}
-	return tuiHelpApprove
-}
-
 // approvalToggleTargets approves a mixed selection, or removes approvals when
 // every eligible target is already approved. Pending targets are always skipped.
 func (m tuiModel) approvalToggleTargets(targets []targetPR) ([]targetPR, []targetPR, bool) {
@@ -30,6 +23,38 @@ func (m tuiModel) approvalToggleTargets(targets []targetPR) ([]targetPR, []targe
 		}
 	}
 	return remove, pending, true
+}
+
+func (m *tuiModel) confirmApprovalChange(
+	targets []targetPR,
+	remove bool,
+	cmd tea.Cmd,
+	revision *reviewedRevision,
+) {
+	action, verb := tuiActionApprove, "Approve"
+	if remove {
+		action, verb = tuiActionUnapprove, "Unapprove"
+	}
+	setupConfirmPrompt(m, targets, action, verb)
+	m.confirmCmd = cmd
+	if remove {
+		m.confirmHasInput = true
+		m.confirmInputLabel = "Reason"
+		m.confirmInputValue = defaultUnapproveMessage
+		actions := m.actions
+		batch := append([]targetPR(nil), targets...)
+		m.confirmCmdFn = func(submission confirmSubmission) tea.Cmd {
+			return unapproveTargetsCmd(actions, batch, submission.Input)
+		}
+	}
+	m.confirmOnAccept = func(m *tuiModel) { m.beginApprovalTargets(targets, remove, revision) }
+}
+
+func approvalHelp(remove bool) string {
+	if remove {
+		return tuiHelpUnapprove
+	}
+	return tuiHelpApprove
 }
 
 func approvalChangeCmd(
@@ -75,29 +100,4 @@ func unapproveTargetsCmd(actions *ActionRunner, targets []targetPR, message stri
 			return msg
 		}
 	}
-}
-
-func (m *tuiModel) confirmApprovalChange(
-	targets []targetPR,
-	remove bool,
-	cmd tea.Cmd,
-	revision *reviewedRevision,
-) {
-	action, verb := tuiActionApprove, "Approve"
-	if remove {
-		action, verb = tuiActionUnapprove, "Unapprove"
-	}
-	setupConfirmPrompt(m, targets, action, verb)
-	m.confirmCmd = cmd
-	if remove {
-		m.confirmHasInput = true
-		m.confirmInputLabel = "Reason"
-		m.confirmInputValue = defaultUnapproveMessage
-		actions := m.actions
-		batch := append([]targetPR(nil), targets...)
-		m.confirmCmdFn = func(submission confirmSubmission) tea.Cmd {
-			return unapproveTargetsCmd(actions, batch, submission.Input)
-		}
-	}
-	m.confirmOnAccept = func(m *tuiModel) { m.beginApprovalTargets(targets, remove, revision) }
 }

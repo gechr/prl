@@ -71,104 +71,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// testPRs returns 3 PRs ordered oldest to newest by CreatedAt.
-func testPRs() []github.PullRequest {
-	now := time.Now().UTC()
-	return []github.PullRequest{
-		{
-			Number:     1,
-			Title:      "oldest PR",
-			URL:        "https://github.com/owner/alpha/pull/1",
-			State:      "open",
-			Repository: github.Repository{Name: "alpha", NameWithOwner: "owner/alpha"},
-			Author:     github.Author{Login: "alice"},
-			CreatedAt:  now.Add(-3 * time.Hour),
-			UpdatedAt:  now.Add(-1 * time.Hour),
-		},
-		{
-			Number:     2,
-			Title:      "middle PR",
-			URL:        "https://github.com/owner/bravo/pull/2",
-			State:      "merged",
-			Repository: github.Repository{Name: "bravo", NameWithOwner: "owner/bravo"},
-			Author:     github.Author{Login: "bob"},
-			CreatedAt:  now.Add(-2 * time.Hour),
-			UpdatedAt:  now.Add(-2 * time.Hour),
-		},
-		{
-			Number:     3,
-			Title:      "newest PR",
-			URL:        "https://github.com/owner/charlie/pull/3",
-			State:      "closed",
-			Repository: github.Repository{Name: "charlie", NameWithOwner: "owner/charlie"},
-			Author:     github.Author{Login: "carol"},
-			CreatedAt:  now.Add(-1 * time.Hour),
-			UpdatedAt:  now.Add(-3 * time.Hour),
-		},
-	}
-}
-
-// testModels builds PRRowModels from testPRs with the given ownerFilter.
-func testModels(ownerFilter string) []PRRowModel {
-	return buildPRRowModels(testPRs(), ownerFilter, nil)
-}
-
-// testModelsFrom builds PRRowModels from the given PRs with the given ownerFilter.
-func testModelsFrom(prs []github.PullRequest, ownerFilter string) []PRRowModel {
-	return buildPRRowModels(prs, ownerFilter, nil)
-}
-
-// newTestRenderer creates a table.Renderer with tty=true and prl's default reverse
-// (newest at top). Extra options override the defaults.
-func newTestRenderer(columns []Column, opts ...table.Option) *table.Renderer[PRRowModel] {
-	return newTestRendererWithTTY(columns, true, opts...)
-}
-
-func newTestRendererWithTTY(
-	columns []Column, tty bool, opts ...table.Option,
-) *table.Renderer[PRRowModel] {
-	ansiOpts := []ansi.Option{ansi.WithTerminal(tty)}
-	if !tty {
-		ansiOpts = append(ansiOpts, ansi.WithHyperlinkFallback(ansi.HyperlinkFallbackURL))
-	}
-	ctx := table.NewRenderContext(testPRL, ansi.New(ansiOpts...))
-	// prl default: newest at top -> clib WithReverse(true).
-	allOpts := []table.Option{table.WithReverse(true)}
-	allOpts = append(allOpts, opts...)
-	return table.NewRenderer[PRRowModel](columns, ctx, allOpts...)
-}
-
-// simpleColumns returns minimal columns (repo, number) for testing ordering/indexing.
-func simpleColumns() []Column {
-	defs := testPRL.allColumnDefs(tableLayout{})
-	return []Column{defs["repo"], defs["number"]}
-}
-
-// extractVisibleColumn extracts the visible text of a given column index from aligned output.
-// Strips ANSI for field splitting only. Skips header (line 0). Returns values in display order.
-func extractVisibleColumn(output string, col int) []string {
-	lines := strings.Split(output, constant.Newline)
-	var vals []string
-	for i, line := range lines {
-		if i == 0 { // skip header
-			continue
-		}
-		fields := strings.Fields(ansi.Strip(line))
-		if col < len(fields) {
-			vals = append(vals, fields[col])
-		}
-	}
-	return vals
-}
-
-func visibleIndex(s, substr string) int {
-	before, _, ok := strings.Cut(s, substr)
-	if !ok {
-		return -1
-	}
-	return lipgloss.Width(before)
-}
-
 func TestRender_Empty(t *testing.T) {
 	r := newTestRenderer(simpleColumns())
 	rt := r.Render(nil)
@@ -972,20 +874,6 @@ func TestCompactTimestampsKeepBothDatesAtExactFit(t *testing.T) {
 	)
 }
 
-func testCLI() *cli.CLI {
-	cli := &cli.CLI{}
-	cli.Normalize(&config.Config{
-		Default: config.Defaults{
-			Limit:  constant.DefaultLimit,
-			State:  constant.ValueOpen,
-			Output: constant.ValueTable,
-			Sort:   constant.ValueName,
-			Match:  "title",
-		},
-	})
-	return cli
-}
-
 func TestRender_NarrowTerminal_CompactTime(t *testing.T) {
 	// Render with a narrow terminal width: time columns should use compact format.
 	models := testModels("owner")[:1]
@@ -1331,4 +1219,116 @@ func TestRenderedTable_String(t *testing.T) {
 func TestRenderedTable_String_Empty(t *testing.T) {
 	rt := table.RenderedTable[PRRowModel]{}
 	require.Empty(t, rt.String())
+}
+
+// testPRs returns 3 PRs ordered oldest to newest by CreatedAt.
+func testPRs() []github.PullRequest {
+	now := time.Now().UTC()
+	return []github.PullRequest{
+		{
+			Number:     1,
+			Title:      "oldest PR",
+			URL:        "https://github.com/owner/alpha/pull/1",
+			State:      "open",
+			Repository: github.Repository{Name: "alpha", NameWithOwner: "owner/alpha"},
+			Author:     github.Author{Login: "alice"},
+			CreatedAt:  now.Add(-3 * time.Hour),
+			UpdatedAt:  now.Add(-1 * time.Hour),
+		},
+		{
+			Number:     2,
+			Title:      "middle PR",
+			URL:        "https://github.com/owner/bravo/pull/2",
+			State:      "merged",
+			Repository: github.Repository{Name: "bravo", NameWithOwner: "owner/bravo"},
+			Author:     github.Author{Login: "bob"},
+			CreatedAt:  now.Add(-2 * time.Hour),
+			UpdatedAt:  now.Add(-2 * time.Hour),
+		},
+		{
+			Number:     3,
+			Title:      "newest PR",
+			URL:        "https://github.com/owner/charlie/pull/3",
+			State:      "closed",
+			Repository: github.Repository{Name: "charlie", NameWithOwner: "owner/charlie"},
+			Author:     github.Author{Login: "carol"},
+			CreatedAt:  now.Add(-1 * time.Hour),
+			UpdatedAt:  now.Add(-3 * time.Hour),
+		},
+	}
+}
+
+// testModels builds PRRowModels from testPRs with the given ownerFilter.
+func testModels(ownerFilter string) []PRRowModel {
+	return buildPRRowModels(testPRs(), ownerFilter, nil)
+}
+
+// testModelsFrom builds PRRowModels from the given PRs with the given ownerFilter.
+func testModelsFrom(prs []github.PullRequest, ownerFilter string) []PRRowModel {
+	return buildPRRowModels(prs, ownerFilter, nil)
+}
+
+// newTestRenderer creates a table.Renderer with tty=true and prl's default reverse
+// (newest at top). Extra options override the defaults.
+func newTestRenderer(columns []Column, opts ...table.Option) *table.Renderer[PRRowModel] {
+	return newTestRendererWithTTY(columns, true, opts...)
+}
+
+func newTestRendererWithTTY(
+	columns []Column, tty bool, opts ...table.Option,
+) *table.Renderer[PRRowModel] {
+	ansiOpts := []ansi.Option{ansi.WithTerminal(tty)}
+	if !tty {
+		ansiOpts = append(ansiOpts, ansi.WithHyperlinkFallback(ansi.HyperlinkFallbackURL))
+	}
+	ctx := table.NewRenderContext(testPRL, ansi.New(ansiOpts...))
+	// prl default: newest at top -> clib WithReverse(true).
+	allOpts := []table.Option{table.WithReverse(true)}
+	allOpts = append(allOpts, opts...)
+	return table.NewRenderer[PRRowModel](columns, ctx, allOpts...)
+}
+
+// simpleColumns returns minimal columns (repo, number) for testing ordering/indexing.
+func simpleColumns() []Column {
+	defs := testPRL.allColumnDefs(tableLayout{})
+	return []Column{defs["repo"], defs["number"]}
+}
+
+// extractVisibleColumn extracts the visible text of a given column index from aligned output.
+// Strips ANSI for field splitting only. Skips header (line 0). Returns values in display order.
+func extractVisibleColumn(output string, col int) []string {
+	lines := strings.Split(output, constant.Newline)
+	var vals []string
+	for i, line := range lines {
+		if i == 0 { // skip header
+			continue
+		}
+		fields := strings.Fields(ansi.Strip(line))
+		if col < len(fields) {
+			vals = append(vals, fields[col])
+		}
+	}
+	return vals
+}
+
+func visibleIndex(s, substr string) int {
+	before, _, ok := strings.Cut(s, substr)
+	if !ok {
+		return -1
+	}
+	return lipgloss.Width(before)
+}
+
+func testCLI() *cli.CLI {
+	cli := &cli.CLI{}
+	cli.Normalize(&config.Config{
+		Default: config.Defaults{
+			Limit:  constant.DefaultLimit,
+			State:  constant.ValueOpen,
+			Output: constant.ValueTable,
+			Sort:   constant.ValueName,
+			Match:  "title",
+		},
+	})
+	return cli
 }

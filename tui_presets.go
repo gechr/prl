@@ -26,6 +26,33 @@ const (
 	presetIndicatorSuffix = " ├─"
 )
 
+const presetMenuBorders = 2
+
+type presetMenuState struct {
+	open       bool
+	timeFilter bool
+	cursor     int
+	offset     int
+}
+
+func (p presetMenuState) rowPrefix() string {
+	if p.timeFilter {
+		return "time-preset-row/"
+	}
+	return "pr-preset-row/"
+}
+
+type presetControls struct {
+	pr, time string
+}
+
+func (p presetControls) anchor(timeFilter bool) (bloom.ID, string) {
+	if timeFilter {
+		return timePresetID, p.time
+	}
+	return prPresetID, p.pr
+}
+
 func (m tuiModel) renderPresetControl(name string, style lg.Style, width int) string {
 	if width <= 0 {
 		return ""
@@ -41,13 +68,6 @@ func (m tuiModel) renderPresetControl(name string, style lg.Style, width int) st
 		name = method.Truncate(name, labelWidth, valueEllipsis)
 	}
 	return style.Bold(true).Render(name) + caret
-}
-
-type presetMenuState struct {
-	open       bool
-	timeFilter bool
-	cursor     int
-	offset     int
 }
 
 // Both separator menus share navigation, scrolling, rendering and dismissal.
@@ -95,17 +115,6 @@ func (m tuiModel) listHeaderAndFilterRows() int {
 		rows++
 	}
 	return rows
-}
-
-type presetControls struct {
-	pr, time string
-}
-
-func (p presetControls) anchor(timeFilter bool) (bloom.ID, string) {
-	if timeFilter {
-		return timePresetID, p.time
-	}
-	return prPresetID, p.pr
 }
 
 func (m tuiModel) presetControls() presetControls {
@@ -183,8 +192,6 @@ func (m *tuiModel) openFilterPresetMenu(timeFilter bool) {
 	m.movePresetMenu(0)
 }
 
-const presetMenuBorders = 2
-
 func (m tuiModel) presetMenuRows(count int) int {
 	return min(count, max(0, m.listSeparatorY()-presetMenuBorders))
 }
@@ -197,13 +204,6 @@ func (m *tuiModel) movePresetMenu(delta int) {
 		m.presetMenu.cursor-rows+1,
 		min(m.presetMenu.offset, m.presetMenu.cursor, count-rows),
 	)
-}
-
-func (p presetMenuState) rowPrefix() string {
-	if p.timeFilter {
-		return "time-preset-row/"
-	}
-	return "pr-preset-row/"
 }
 
 func (m tuiModel) presetMenuIndex(id bloom.ID) (int, bool) {

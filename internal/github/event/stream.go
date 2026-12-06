@@ -35,8 +35,6 @@ const (
 	eventHead       = "com.github.pull_request.head.changed.v1"
 )
 
-type Scope uint8
-
 const (
 	ScopeStatus Scope = 1 << iota
 	ScopeReviews
@@ -46,6 +44,13 @@ const (
 	ScopeStatusAndReviews = ScopeStatus | ScopeReviews
 )
 
+var (
+	prStatusEvents    = []string{EventCheckSuite, eventHead, eventConflict, eventState}
+	PullRequestEvents = slices.Concat(prStatusEvents, []string{eventReview})
+)
+
+type Scope uint8
+
 type Changes map[github.PRKey]Scope
 
 type Targets map[github.PRKey]string
@@ -54,18 +59,6 @@ func (targets Targets) Add(pr github.PullRequest) {
 	if strings.HasPrefix(pr.URL, "https://github.com/") {
 		targets[github.MakePRKey(pr)] = pr.URL
 	}
-}
-
-var (
-	prStatusEvents    = []string{EventCheckSuite, eventHead, eventConflict, eventState}
-	PullRequestEvents = slices.Concat(prStatusEvents, []string{eventReview})
-)
-
-func DiffTypes(c config.TUIDiffConfig) []string {
-	if c.ReviewCommentsEnabled() {
-		return PullRequestEvents
-	}
-	return prStatusEvents
 }
 
 type Streams struct {
@@ -221,22 +214,6 @@ func (s *Streams) FollowUpHead(pr github.PullRequest, scope Scope) {
 	s.enqueue(key, next)
 }
 
-// Caller holds mu. Combine scopes so pushes and follow-up probes share a single read.
-func (s *Streams) enqueue(key github.PRKey, scope Scope) {
-	if len(s.Pending) == 0 && s.timer == nil {
-		s.timer = time.AfterFunc(max(BatchDelay, time.Until(s.nextRead)), func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			s.timer = nil
-			select {
-			case s.Wake <- struct{}{}:
-			default:
-			}
-		})
-	}
-	s.Pending[key] |= scope
-}
-
 // RetryRead retries a failed watch read alongside any events received while it
 // was in flight.
 func (s *Streams) RetryRead(changed Changes, err error) time.Time {
@@ -286,11 +263,6 @@ func (s *Streams) TakeChanges() Changes {
 	return changed
 }
 
-type (
-	ChangesMsg struct{}
-	FailureMsg struct{}
-)
-
 func (s *Streams) Wait() tea.Msg {
 	select {
 	case <-s.stopped:
@@ -300,6 +272,34 @@ func (s *Streams) Wait() tea.Msg {
 	case <-s.Failed:
 		return FailureMsg{}
 	}
+}
+
+// Caller holds mu. Combine scopes so pushes and follow-up probes share a single read.
+func (s *Streams) enqueue(key github.PRKey, scope Scope) {
+	if len(s.Pending) == 0 && s.timer == nil {
+		s.timer = time.AfterFunc(max(BatchDelay, time.Until(s.nextRead)), func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.timer = nil
+			select {
+			case s.Wake <- struct{}{}:
+			default:
+			}
+		})
+	}
+	s.Pending[key] |= scope
+}
+
+type (
+	ChangesMsg struct{}
+	FailureMsg struct{}
+)
+
+func DiffTypes(c config.TUIDiffConfig) []string {
+	if c.ReviewCommentsEnabled() {
+		return PullRequestEvents
+	}
+	return prStatusEvents
 }
 
 // ReadRetryDelay returns how long to wait before retrying a failed read. Event

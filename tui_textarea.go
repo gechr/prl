@@ -19,6 +19,11 @@ const (
 	textFieldBarID   bloom.ID = "text-field-scrollbar"
 )
 
+const (
+	confirmTextRows    = 3
+	confirmTextBorders = 2
+)
+
 // Let the textarea measure its wrapped content. A separate viewport lets the
 // pointer scroll away from the caret without moving the insertion point.
 type scrollableInput struct {
@@ -33,7 +38,18 @@ type scrollableInput struct {
 	dragTick        bool
 }
 
-type textDragTick struct{ field *scrollableInput }
+func newConfirmTextField(placeholder, value string) *scrollableInput {
+	input := textarea.New()
+	input.Prompt = ""
+	input.ShowLineNumbers = false
+	input.EndOfBufferCharacter = ' '
+	input.MaxWidth = 0
+	input.MaxHeight = 0
+	input.DynamicHeight = true
+	input.Placeholder = placeholder
+	input.SetValue(value)
+	return &scrollableInput{input: input}
+}
 
 func (f *scrollableInput) scrollTo(offset int) tea.Cmd {
 	offset = min(max(0, f.input.Height()-f.visible), max(0, offset))
@@ -133,6 +149,8 @@ func (f *scrollableInput) continueDrag() tea.Cmd {
 	return f.scheduleDrag()
 }
 
+type textDragTick struct{ field *scrollableInput }
+
 func (m tuiModel) activeTextField() *scrollableInput {
 	if m.help != nil || m.showOptions || m.presetMenu.open {
 		return nil
@@ -147,38 +165,6 @@ func (m tuiModel) activeTextField() *scrollableInput {
 		return &m.inline.scrollableInput
 	}
 	return nil
-}
-
-// Coalescing by view loses the wheel coordinates. Keep them until Update can
-// hit-test the painted frame whenever a multiline field is on screen.
-func textFieldWheelFilter(next func(tea.Model, tea.Msg) tea.Msg) func(tea.Model, tea.Msg) tea.Msg {
-	return func(model tea.Model, msg tea.Msg) tea.Msg {
-		if wheel, ok := msg.(tea.MouseWheelMsg); ok &&
-			(wheel.Button == tea.MouseWheelUp || wheel.Button == tea.MouseWheelDown) {
-			if m, ok := model.(tuiModel); ok && m.activeTextField() != nil {
-				return msg
-			}
-		}
-		return next(model, msg)
-	}
-}
-
-const (
-	confirmTextRows    = 3
-	confirmTextBorders = 2
-)
-
-func newConfirmTextField(placeholder, value string) *scrollableInput {
-	input := textarea.New()
-	input.Prompt = ""
-	input.ShowLineNumbers = false
-	input.EndOfBufferCharacter = ' '
-	input.MaxWidth = 0
-	input.MaxHeight = 0
-	input.DynamicHeight = true
-	input.Placeholder = placeholder
-	input.SetValue(value)
-	return &scrollableInput{input: input}
 }
 
 func (d *confirmDialog) textFieldFocused() bool {
@@ -220,4 +206,18 @@ func (m *tuiModel) scrollTextFieldWheel(wheel tea.MouseWheelMsg, reader *reviewV
 		m.applyWheelScroll(target, delta)
 	}
 	return true
+}
+
+// Coalescing by view loses the wheel coordinates. Keep them until Update can
+// hit-test the painted frame whenever a multiline field is on screen.
+func textFieldWheelFilter(next func(tea.Model, tea.Msg) tea.Msg) func(tea.Model, tea.Msg) tea.Msg {
+	return func(model tea.Model, msg tea.Msg) tea.Msg {
+		if wheel, ok := msg.(tea.MouseWheelMsg); ok &&
+			(wheel.Button == tea.MouseWheelUp || wheel.Button == tea.MouseWheelDown) {
+			if m, ok := model.(tuiModel); ok && m.activeTextField() != nil {
+				return msg
+			}
+		}
+		return next(model, msg)
+	}
 }

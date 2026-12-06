@@ -20,8 +20,19 @@ type prSlide struct {
 	progress anim.Value
 }
 
-func navigationMotion() anim.Value {
-	return anim.NewValue(0, anim.Duration(prSlideDuration), anim.Ease(anim.InOutQuad))
+func (s prSlide) layout(width, height int, current bloom.Child) bloom.Child {
+	// Both layers must share a cell boundary, including at half-cell positions.
+	cells := float64(width)
+	t := math.Round(s.progress.Float()*cells) / cells
+	exit := fx.Left
+	if s.from == fx.Left {
+		exit = fx.Right
+	}
+	outgoing := bloom.Layer(bloom.Text(s.previous).NoWrap()).Size(width, height).
+		Transition(1-t, fx.Slide{From: exit})
+	incoming := bloom.Layer(current).Size(width, height).
+		Transition(t, fx.Slide{From: s.from})
+	return bloom.Overlay(bloom.Text(""), outgoing, incoming)
 }
 
 func (m *tuiModel) interruptNavigation(msg tea.Msg) {
@@ -79,21 +90,6 @@ func (m *tuiModel) startPRSlide(from fx.Direction, vp *reviewViewport) tea.Cmd {
 	return m.slide.progress.To(1)
 }
 
-func (s prSlide) layout(width, height int, current bloom.Child) bloom.Child {
-	// Both layers must share a cell boundary, including at half-cell positions.
-	cells := float64(width)
-	t := math.Round(s.progress.Float()*cells) / cells
-	exit := fx.Left
-	if s.from == fx.Left {
-		exit = fx.Right
-	}
-	outgoing := bloom.Layer(bloom.Text(s.previous).NoWrap()).Size(width, height).
-		Transition(1-t, fx.Slide{From: exit})
-	incoming := bloom.Layer(current).Size(width, height).
-		Transition(t, fx.Slide{From: s.from})
-	return bloom.Overlay(bloom.Text(""), outgoing, incoming)
-}
-
 // detailNeighbors follows the current list order and skips folded stack headers.
 func (m tuiModel) detailNeighbors() (int, int) {
 	idx := m.resolveIndex(m.detailKey, -1)
@@ -113,4 +109,8 @@ func (m tuiModel) detailNeighbors() (int, int) {
 		}
 	}
 	return prev, -1
+}
+
+func navigationMotion() anim.Value {
+	return anim.NewValue(0, anim.Duration(prSlideDuration), anim.Ease(anim.InOutQuad))
 }

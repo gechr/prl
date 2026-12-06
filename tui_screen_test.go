@@ -17,15 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func screenRegressionModel(t *testing.T, width, height int) tuiModel {
-	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	m := numberedListTestModel(40)
-	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: width, Height: height})
-	m.View()
-	return m
-}
-
 func TestFilterFieldTracksCaretAcrossResize(t *testing.T) {
 	m := screenRegressionModel(t, 10, 22)
 	m.filterInput.Prompt = ""
@@ -245,4 +236,13 @@ func TestEmptyPanelEllipsizesLongUnbrokenQuery(t *testing.T) {
 	screen := ansi.Strip(bloom.Render(m.width, 3, panel))
 	require.Regexp(t, `x+…`, screen)
 	require.Regexp(t, `clear the filter`, screen)
+}
+
+func screenRegressionModel(t *testing.T, width, height int) tuiModel {
+	t.Helper()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	m := numberedListTestModel(40)
+	m, _ = updateModel(t, m, tea.WindowSizeMsg{Width: width, Height: height})
+	m.View()
+	return m
 }

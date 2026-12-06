@@ -33,6 +33,15 @@ type PRRowModel struct {
 	StackHeader string
 }
 
+// setPR projects mutable status fields after a read or a local action.
+func (item *PRRowModel) setPR(pr github.PullRequest) {
+	item.PR = pr
+	item.State = pr.State
+	item.MergeStatus = pr.MergeStatus
+	item.MergeReason = github.MergeReason(pr)
+	item.Review = github.ReviewStatus(pr)
+}
+
 // AuthorModel holds resolved author information for display.
 type AuthorModel struct {
 	Login      string
@@ -77,15 +86,6 @@ func buildPRRowModels(
 		models[i].setPR(pr)
 	}
 	return models
-}
-
-// setPR projects mutable status fields after a read or a local action.
-func (item *PRRowModel) setPR(pr github.PullRequest) {
-	item.PR = pr
-	item.State = pr.State
-	item.MergeStatus = pr.MergeStatus
-	item.MergeReason = github.MergeReason(pr)
-	item.Review = github.ReviewStatus(pr)
 }
 
 // buildAuthorModel resolves the display name and account status for a GitHub login.

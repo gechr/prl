@@ -24,6 +24,74 @@ func (s *threadSnapshot) allCollapsed() bool {
 	})
 }
 
+func (s *threadSnapshot) withoutComment(req deleteCommentRequest) *threadSnapshot {
+	for i, thread := range s.threads {
+		if thread.ID != req.thread {
+			continue
+		}
+		j := slices.IndexFunc(thread.Comments, func(c diff.Comment) bool { return c.ID == req.id })
+		if j < 0 {
+			break
+		}
+		next := *s
+		next.threads = slices.Clone(s.threads)
+		if len(thread.Comments) == 1 {
+			next.threads = slices.Delete(next.threads, i, i+1)
+		} else {
+			thread.Comments = slices.Delete(slices.Clone(thread.Comments), j, j+1)
+			if thread.RootID == req.id {
+				// Wait for GitHub to report the new reply target.
+				thread.RootID, thread.CanReply = 0, false
+			}
+			next.threads[i] = thread
+		}
+		return &next
+	}
+	return s
+}
+
+type threadCacheEntry struct {
+	snapshot      *threadSnapshot
+	readAt        time.Time
+	requestedHead string
+	loading       bool
+	gen           int
+}
+
+type inlineThreadsMsg struct {
+	key           github.PRKey
+	head          string
+	requestedHead string
+	gen           int
+	threads       []diff.Thread
+	err           error
+}
+
+type deleteCommentRequest struct {
+	key    github.PRKey
+	thread string
+	id     int64
+}
+
+type deleteCommentResult struct {
+	deleteCommentRequest
+
+	err error
+}
+
+type threadResolutionRequest struct {
+	key      github.PRKey
+	thread   string
+	resolved bool
+}
+
+type threadResolutionResult struct {
+	threadResolutionRequest
+
+	canChange bool
+	err       error
+}
+
 func (m *tuiModel) toggleThreadFold(id string) tea.Cmd {
 	s := m.threadSnapshot(m.diffKey)
 	if s == nil || m.diffView == nil || m.diffView.threads != s || m.diffLoading {
@@ -55,23 +123,6 @@ func (m *tuiModel) toggleThreadFold(id string) tea.Cmd {
 		notice = tuiFlashMessage(m, "Could not save thread folds: "+err.Error(), true)
 	}
 	return notice
-}
-
-type threadCacheEntry struct {
-	snapshot      *threadSnapshot
-	readAt        time.Time
-	requestedHead string
-	loading       bool
-	gen           int
-}
-
-type inlineThreadsMsg struct {
-	key           github.PRKey
-	head          string
-	requestedHead string
-	gen           int
-	threads       []diff.Thread
-	err           error
 }
 
 func (m *tuiModel) invalidateRetargetedThreads(d diffFetchedMsg) {
@@ -269,18 +320,6 @@ func (m *tuiModel) updateCachedComment(target inlineTarget, body string) {
 	}
 }
 
-type deleteCommentRequest struct {
-	key    github.PRKey
-	thread string
-	id     int64
-}
-
-type deleteCommentResult struct {
-	deleteCommentRequest
-
-	err error
-}
-
 func (m *tuiModel) confirmDeleteComment(req deleteCommentRequest) {
 	if m.view != tuiViewDiff || m.diffKey != req.key || !m.inlineAvailable() ||
 		m.confirmUsesDialog() || m.help != nil || m.deletingComments[req.id] {
@@ -348,45 +387,6 @@ func (m *tuiModel) finishDeleteComment(msg deleteCommentResult) tea.Cmd {
 		status += " (saved draft could not be cleared)"
 	}
 	return tea.Batch(tuiFlashMessage(m, status, cleanupErr != nil), m.refreshThreads())
-}
-
-func (s *threadSnapshot) withoutComment(req deleteCommentRequest) *threadSnapshot {
-	for i, thread := range s.threads {
-		if thread.ID != req.thread {
-			continue
-		}
-		j := slices.IndexFunc(thread.Comments, func(c diff.Comment) bool { return c.ID == req.id })
-		if j < 0 {
-			break
-		}
-		next := *s
-		next.threads = slices.Clone(s.threads)
-		if len(thread.Comments) == 1 {
-			next.threads = slices.Delete(next.threads, i, i+1)
-		} else {
-			thread.Comments = slices.Delete(slices.Clone(thread.Comments), j, j+1)
-			if thread.RootID == req.id {
-				// Wait for GitHub to report the new reply target.
-				thread.RootID, thread.CanReply = 0, false
-			}
-			next.threads[i] = thread
-		}
-		return &next
-	}
-	return s
-}
-
-type threadResolutionRequest struct {
-	key      github.PRKey
-	thread   string
-	resolved bool
-}
-
-type threadResolutionResult struct {
-	threadResolutionRequest
-
-	canChange bool
-	err       error
 }
 
 func (m *tuiModel) setThreadResolution(req threadResolutionRequest) tea.Cmd {

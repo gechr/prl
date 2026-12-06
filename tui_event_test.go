@@ -21,6 +21,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const mergedEventNode = `{"id":"PR_node","state":"MERGED","updatedAt":"2025-08-11T10:00:00Z","headRefOid":"new-head"}`
+
+const eventStatusFields = "id headRefOid mergeStateStatus reviewDecision " +
+	"commits(last:1){nodes{commit{id statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}} " +
+	"state isDraft updatedAt baseRefName"
+
 func TestTUIQueuesEventsDuringRefresh(t *testing.T) {
 	m := approvalTestModel("", prtest.PR(1), prtest.PR(2))
 	m.gql = eventTestClient(t, mergedEventNode, event.ScopeStatus)
@@ -343,32 +349,6 @@ func TestTUIKeepsListeningAfterStreamFailure(t *testing.T) {
 	}
 }
 
-func eventTestClient(t *testing.T, node string, scope event.Scope) *api.GraphQLClient {
-	t.Helper()
-	gql, err := api.NewGraphQLClient(api.ClientOptions{
-		Host: "github.com", AuthToken: "test",
-		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-			body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
-			require.Equal(t, []any{"PR_node"}, body.Variables["mergeIDs"])
-			vars := "$mergeIDs: [ID!]!"
-			fields := "mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{" + eventStatusFields + " autoMergeRequest{enabledAt}}}"
-			if scope&event.ScopeReviews != 0 {
-				require.Equal(t, []any{"PR_node"}, body.Variables["viewerReviewIDs"])
-				vars += ", $viewerReviewIDs: [ID!]!"
-				fields += " viewer{login} viewerReviewNodes:nodes(ids:$viewerReviewIDs){... on PullRequest{id latestOpinionatedReviews(last:100){nodes{author{login} state}}}}"
-			}
-			require.Equal(t, "query ListMetadata("+vars+"){"+fields+"}", body.Query)
-			return githubtest.JSONResponse(
-				req,
-				http.StatusOK,
-				`{"data":{"mergeNodes":[`+node+`]}}`,
-			), nil
-		}),
-	})
-	require.NoError(t, err)
-	return gql
-}
-
 func TestWatchEventReadsOnlyChangedStatus(t *testing.T) {
 	pr := prtest.PR(1)
 	pr.Title = "Original title"
@@ -495,8 +475,28 @@ func TestTUIDeferredEventReadsObserveMinimumInterval(t *testing.T) {
 	})
 }
 
-const mergedEventNode = `{"id":"PR_node","state":"MERGED","updatedAt":"2025-08-11T10:00:00Z","headRefOid":"new-head"}`
-
-const eventStatusFields = "id headRefOid mergeStateStatus reviewDecision " +
-	"commits(last:1){nodes{commit{id statusCheckRollup{state contexts(first:1){totalCount}} checkSuites(first:50){totalCount pageInfo{hasNextPage endCursor} nodes{conclusion checkRuns(first:1){totalCount}}}}}} " +
-	"state isDraft updatedAt baseRefName"
+func eventTestClient(t *testing.T, node string, scope event.Scope) *api.GraphQLClient {
+	t.Helper()
+	gql, err := api.NewGraphQLClient(api.ClientOptions{
+		Host: "github.com", AuthToken: "test",
+		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+			require.Equal(t, []any{"PR_node"}, body.Variables["mergeIDs"])
+			vars := "$mergeIDs: [ID!]!"
+			fields := "mergeNodes:nodes(ids:$mergeIDs){... on PullRequest{" + eventStatusFields + " autoMergeRequest{enabledAt}}}"
+			if scope&event.ScopeReviews != 0 {
+				require.Equal(t, []any{"PR_node"}, body.Variables["viewerReviewIDs"])
+				vars += ", $viewerReviewIDs: [ID!]!"
+				fields += " viewer{login} viewerReviewNodes:nodes(ids:$viewerReviewIDs){... on PullRequest{id latestOpinionatedReviews(last:100){nodes{author{login} state}}}}"
+			}
+			require.Equal(t, "query ListMetadata("+vars+"){"+fields+"}", body.Query)
+			return githubtest.JSONResponse(
+				req,
+				http.StatusOK,
+				`{"data":{"mergeNodes":[`+node+`]}}`,
+			), nil
+		}),
+	})
+	require.NoError(t, err)
+	return gql
+}

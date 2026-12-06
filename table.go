@@ -17,6 +17,28 @@ import (
 	xterminal "github.com/gechr/x/terminal"
 )
 
+// Estimated column widths for layout decisions (compact mode, column hiding).
+// These are rough estimates - actual truncation is handled by the grid's flex
+// column support, which uses real measured widths.
+//
+//nolint:mnd // width estimates are inherently magic numbers
+var columnWidthEstimate = map[string]int{
+	constant.ColIndex: 3, constant.ColIdx: 3, constant.ColI: 3,
+	constant.ColRef: 20, constant.ValueRepo: 15, constant.ColOwner: 25,
+	constant.ColNumber: 5, constant.ColAuthor: 12, constant.ColState: 6, constant.ColLabels: 15,
+	constant.ColStatus: 8, constant.ColReason: 12, constant.ColReview: 17, constant.ValueURL: 50,
+	constant.ValueCreated: 14, constant.ValueUpdated: 14,
+	constant.ColTitle: 30,
+}
+
+//nolint:mnd // width estimates are inherently magic numbers
+var columnWidthEstimateCompact = map[string]int{
+	constant.ValueCreated: 7, constant.ValueUpdated: 7,
+}
+
+// Optional columns in the order they disappear as the terminal narrows.
+var collapsibleColumns = []string{constant.ValueCreated, constant.ValueUpdated, constant.ColTitle}
+
 // tableLayout holds width-aware rendering decisions.
 type tableLayout struct {
 	compact bool            // use compact time format
@@ -228,6 +250,24 @@ func (p *prl) renderTimeAgo(stamp time.Time, compact, tty bool) string {
 	return p.theme.RenderTimeAgo(stamp, tty)
 }
 
+// widthMethod returns the display-width measurement that matches how the
+// terminal draws text.
+func (p *prl) widthMethod() ansi.Method {
+	if p.grapheme {
+		return ansi.GraphemeWidth
+	}
+	return ansi.WcWidth
+}
+
+// displayText prepares text for display, compensating for variation-selector
+// sequences only where the measurement calls for it.
+func (p *prl) displayText(text string) string {
+	if p.grapheme {
+		return text
+	}
+	return normalizeTUIDisplayText(text)
+}
+
 // defaultColumns returns the default column names for standard mode.
 func defaultColumns() []string {
 	return []string{
@@ -259,24 +299,6 @@ func truncateTitle(title string) string {
 	return title
 }
 
-// widthMethod returns the display-width measurement that matches how the
-// terminal draws text.
-func (p *prl) widthMethod() ansi.Method {
-	if p.grapheme {
-		return ansi.GraphemeWidth
-	}
-	return ansi.WcWidth
-}
-
-// displayText prepares text for display, compensating for variation-selector
-// sequences only where the measurement calls for it.
-func (p *prl) displayText(text string) string {
-	if p.grapheme {
-		return text
-	}
-	return normalizeTUIDisplayText(text)
-}
-
 // normalizeTUIDisplayText preserves emoji presentation while compensating for
 // variation-selector sequences that some TUI renderers/font combinations draw
 // a cell wider than their measured width, visually eating the following space.
@@ -286,28 +308,6 @@ func (p *prl) displayText(text string) string {
 func normalizeTUIDisplayText(text string) string {
 	return strings.ReplaceAll(text, "\ufe0f ", "\ufe0f  ")
 }
-
-// Estimated column widths for layout decisions (compact mode, column hiding).
-// These are rough estimates - actual truncation is handled by the grid's flex
-// column support, which uses real measured widths.
-//
-//nolint:mnd // width estimates are inherently magic numbers
-var columnWidthEstimate = map[string]int{
-	constant.ColIndex: 3, constant.ColIdx: 3, constant.ColI: 3,
-	constant.ColRef: 20, constant.ValueRepo: 15, constant.ColOwner: 25,
-	constant.ColNumber: 5, constant.ColAuthor: 12, constant.ColState: 6, constant.ColLabels: 15,
-	constant.ColStatus: 8, constant.ColReason: 12, constant.ColReview: 17, constant.ValueURL: 50,
-	constant.ValueCreated: 14, constant.ValueUpdated: 14,
-	constant.ColTitle: 30,
-}
-
-//nolint:mnd // width estimates are inherently magic numbers
-var columnWidthEstimateCompact = map[string]int{
-	constant.ValueCreated: 7, constant.ValueUpdated: 7,
-}
-
-// Optional columns in the order they disappear as the terminal narrows.
-var collapsibleColumns = []string{constant.ValueCreated, constant.ValueUpdated, constant.ColTitle}
 
 func compactTimeAtWidth(width int) bool {
 	return width > 0 && width < compactTimeThreshold

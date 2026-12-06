@@ -20,10 +20,6 @@ import (
 
 const reviewTestComparison = `{"head":{"sha":"reviewed"},"base":{"sha":"parent","ref":"main"}}`
 
-func reviewTestBase() diffBase {
-	return diffBase{Ref: "main", SHA: "parent"}
-}
-
 func TestDetailReviewWaitsForCurrentContent(t *testing.T) {
 	old := prtest.PR(1)
 	old.HeadSHA = "before"
@@ -391,4 +387,8 @@ func TestDirectReopenSupersedesPendingClose(t *testing.T) {
 	stale.State = constant.ValueClosed
 	m, _ = updateModel(t, m, refreshResultMsg{items: []PRRowModel{{PR: stale}}})
 	require.Equal(t, constant.ValueOpen, m.prForKey(key).State)
+}
+
+func reviewTestBase() diffBase {
+	return diffBase{Ref: "main", SHA: "parent"}
 }

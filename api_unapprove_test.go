@@ -12,13 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func testActionRunner(t *testing.T, transport githubtest.RoundTripFunc) *ActionRunner {
-	t.Helper()
-	rest, err := api.NewRESTClient(githubtest.ClientOptions(transport))
-	require.NoError(t, err)
-	return NewActionRunner(rest, nil)
-}
-
 func TestUnapproveOnlyDismissesOwnApprovalsAcrossPages(t *testing.T) {
 	var dismissed []string
 	var pages []string
@@ -136,4 +129,11 @@ func TestUnapproveFailsWithoutWriting(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testActionRunner(t *testing.T, transport githubtest.RoundTripFunc) *ActionRunner {
+	t.Helper()
+	rest, err := api.NewRESTClient(githubtest.ClientOptions(transport))
+	require.NoError(t, err)
+	return NewActionRunner(rest, nil)
 }

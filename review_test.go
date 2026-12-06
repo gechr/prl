@@ -719,29 +719,6 @@ func TestSafeReviewPathComponentRejectsTraversal(t *testing.T) {
 	require.Equal(t, "fallback", safeReviewPathComponent("owner/repo", "fallback"))
 }
 
-func expectedAIReviewBaseCommand(pr github.PullRequest) string {
-	const promptFile = "/tmp/prl-prompt.txt"
-	reviewDir := aiReviewDir(pr, promptFile)
-	headGuard := ""
-	if pr.HeadSHA != "" {
-		headGuard = fmt.Sprintf(
-			`test "$(git rev-parse HEAD)" = %s && `,
-			shell.Quote(pr.HeadSHA),
-		)
-	}
-	return fmt.Sprintf(
-		"/usr/bin/trash %s 2>/dev/null; /bin/mkdir -p %s && cd %s && git clone --quiet --depth 1 %s . && git fetch origin refs/pull/%d/head:pr-%d --no-tags && git checkout pr-%d && %s",
-		shell.Quote(reviewDir),
-		shell.Quote(reviewDir),
-		shell.Quote(reviewDir),
-		shell.Quote("git@github.com:"+pr.Repository.NameWithOwner),
-		pr.Number,
-		pr.Number,
-		pr.Number,
-		headGuard,
-	)
-}
-
 func TestWriteReviewPromptFilePreservesContent(t *testing.T) {
 	prompt := "line one\n\nline two\nwith 'single quotes' and \"doubles\""
 	path, err := writeReviewPromptFile(prompt)
@@ -1289,4 +1266,27 @@ func TestCodexUltraEffortCommands(t *testing.T) {
 			),
 		)
 	}
+}
+
+func expectedAIReviewBaseCommand(pr github.PullRequest) string {
+	const promptFile = "/tmp/prl-prompt.txt"
+	reviewDir := aiReviewDir(pr, promptFile)
+	headGuard := ""
+	if pr.HeadSHA != "" {
+		headGuard = fmt.Sprintf(
+			`test "$(git rev-parse HEAD)" = %s && `,
+			shell.Quote(pr.HeadSHA),
+		)
+	}
+	return fmt.Sprintf(
+		"/usr/bin/trash %s 2>/dev/null; /bin/mkdir -p %s && cd %s && git clone --quiet --depth 1 %s . && git fetch origin refs/pull/%d/head:pr-%d --no-tags && git checkout pr-%d && %s",
+		shell.Quote(reviewDir),
+		shell.Quote(reviewDir),
+		shell.Quote(reviewDir),
+		shell.Quote("git@github.com:"+pr.Repository.NameWithOwner),
+		pr.Number,
+		pr.Number,
+		pr.Number,
+		headGuard,
+	)
 }

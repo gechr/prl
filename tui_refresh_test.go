@@ -23,67 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
-	t.Helper()
-	calls := 0
-	gql, err := api.NewGraphQLClient(api.ClientOptions{
-		AuthToken: "test",
-		Host:      "github.com",
-		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
-			calls++
-			body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
-			operation, _, _ := strings.Cut(body.Query, "(")
-			data := map[string]any{}
-			if calls == 1 {
-				require.Equal(t, "query PullRequestsByRef", operation)
-				require.Len(t, body.Variables, len(numbers)*3)
-				for i, number := range numbers {
-					require.InDelta(t, number, body.Variables[fmt.Sprintf("n%d", i)], 0)
-					data[fmt.Sprintf("pr%d", i)] = map[string]any{"pullRequest": map[string]any{
-						"id":     fmt.Sprintf("PR_%d", number),
-						"number": number,
-						"state":  "OPEN",
-						"title":  "Updated title",
-						"repository": map[string]string{
-							"name":          "repo",
-							"nameWithOwner": "owner/repo",
-						},
-					}}
-				}
-			} else {
-				require.Equal(t, 2, calls)
-				require.Equal(t, "query ListMetadata", operation)
-				var ids []any
-				var mergeNodes, reviewNodes []any
-				for _, number := range numbers {
-					id := fmt.Sprintf("PR_%d", number)
-					ids = append(ids, id)
-					mergeNodes = append(mergeNodes, map[string]any{
-						"id": id, "mergeStateStatus": "CLEAN", "reviewDecision": "APPROVED",
-						"headRefOid": "replacement",
-					})
-					reviewNodes = append(reviewNodes, map[string]any{
-						"id": id, "latestOpinionatedReviews": map[string]any{
-							"nodes": []any{map[string]any{
-								"author": map[string]string{"login": "viewer"}, "state": "APPROVED",
-							}},
-						},
-					})
-				}
-				require.Equal(t, ids, body.Variables["mergeIDs"])
-				require.Equal(t, ids, body.Variables["viewerReviewIDs"])
-				data["mergeNodes"], data["viewerReviewNodes"] = mergeNodes, reviewNodes
-				data["viewer"] = map[string]string{"login": "viewer"}
-			}
-			response, marshalErr := json.Marshal(map[string]any{"data": data})
-			require.NoError(t, marshalErr)
-			return githubtest.JSONResponse(req, http.StatusOK, string(response)), nil
-		}),
-	})
-	require.NoError(t, err)
-	return NewActionRunner(nil, gql), &calls
-}
-
 func TestReviewExitRefreshesOnlyChangedPRs(t *testing.T) {
 	for _, view := range []tuiView{tuiViewDiff, tuiViewDetail} {
 		t.Run(fmt.Sprint(view), func(t *testing.T) {
@@ -483,4 +422,65 @@ func TestEventPreservesInFlightMutationRead(t *testing.T) {
 	require.Equal(t, pr.Title, m.prForKey(key).Title)
 	require.Empty(t, m.changedPRs)
 	require.Equal(t, event.ScopeReviews, m.pendingEvents[key])
+}
+
+func changedPRTestClient(t *testing.T, numbers []int) (*ActionRunner, *int) {
+	t.Helper()
+	calls := 0
+	gql, err := api.NewGraphQLClient(api.ClientOptions{
+		AuthToken: "test",
+		Host:      "github.com",
+		Transport: githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			calls++
+			body := decodeGraphQLBody(t, githubtest.ReadBody(t, req.Body))
+			operation, _, _ := strings.Cut(body.Query, "(")
+			data := map[string]any{}
+			if calls == 1 {
+				require.Equal(t, "query PullRequestsByRef", operation)
+				require.Len(t, body.Variables, len(numbers)*3)
+				for i, number := range numbers {
+					require.InDelta(t, number, body.Variables[fmt.Sprintf("n%d", i)], 0)
+					data[fmt.Sprintf("pr%d", i)] = map[string]any{"pullRequest": map[string]any{
+						"id":     fmt.Sprintf("PR_%d", number),
+						"number": number,
+						"state":  "OPEN",
+						"title":  "Updated title",
+						"repository": map[string]string{
+							"name":          "repo",
+							"nameWithOwner": "owner/repo",
+						},
+					}}
+				}
+			} else {
+				require.Equal(t, 2, calls)
+				require.Equal(t, "query ListMetadata", operation)
+				var ids []any
+				var mergeNodes, reviewNodes []any
+				for _, number := range numbers {
+					id := fmt.Sprintf("PR_%d", number)
+					ids = append(ids, id)
+					mergeNodes = append(mergeNodes, map[string]any{
+						"id": id, "mergeStateStatus": "CLEAN", "reviewDecision": "APPROVED",
+						"headRefOid": "replacement",
+					})
+					reviewNodes = append(reviewNodes, map[string]any{
+						"id": id, "latestOpinionatedReviews": map[string]any{
+							"nodes": []any{map[string]any{
+								"author": map[string]string{"login": "viewer"}, "state": "APPROVED",
+							}},
+						},
+					})
+				}
+				require.Equal(t, ids, body.Variables["mergeIDs"])
+				require.Equal(t, ids, body.Variables["viewerReviewIDs"])
+				data["mergeNodes"], data["viewerReviewNodes"] = mergeNodes, reviewNodes
+				data["viewer"] = map[string]string{"login": "viewer"}
+			}
+			response, marshalErr := json.Marshal(map[string]any{"data": data})
+			require.NoError(t, marshalErr)
+			return githubtest.JSONResponse(req, http.StatusOK, string(response)), nil
+		}),
+	})
+	require.NoError(t, err)
+	return NewActionRunner(nil, gql), &calls
 }

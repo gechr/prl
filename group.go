@@ -24,6 +24,42 @@ import (
 // (e.g. an unlabelled PR when grouping by label).
 const groupNoneValue = "(none)"
 
+// groupColGap is the number of spaces between grid columns.
+const groupColGap = 2
+
+// Tree guide glyphs prefixed to nested buckets; dimmed on a TTY.
+const (
+	groupTreeBranch = "├─ "
+	groupTreeLast   = "└─ "
+	groupTreePipe   = "│  "
+	groupTreeSpace  = "   "
+)
+
+// groupStateOrder is the tie-break order for state and draft bucket values;
+// unknown values sort after all of these.
+var groupStateOrder = []string{
+	constant.ValueMerged,
+	constant.ValueOpen,
+	constant.ValueReady,
+	constant.ValueClosed,
+	constant.ValueDraft,
+}
+
+// groupNode is one bucket in a (possibly nested) breakdown.
+type groupNode struct {
+	Value    string      `json:"value"`
+	Count    int         `json:"count"`
+	Children []groupNode `json:"children,omitempty"`
+	colorKey string
+	url      string
+}
+
+type groupSearchFilter struct {
+	key   cli.GroupKey
+	query string
+	repo  string
+}
+
 // groupAuthorResolver lazily creates an author resolver only when an author
 // appears in the requested grouping keys.
 func groupAuthorResolver(keys []cli.GroupKey, cfg *config.Config) *author.Resolver {
@@ -108,21 +144,6 @@ func orNone(s string) string {
 		return groupNoneValue
 	}
 	return s
-}
-
-// groupNode is one bucket in a (possibly nested) breakdown.
-type groupNode struct {
-	Value    string      `json:"value"`
-	Count    int         `json:"count"`
-	Children []groupNode `json:"children,omitempty"`
-	colorKey string
-	url      string
-}
-
-type groupSearchFilter struct {
-	key   cli.GroupKey
-	query string
-	repo  string
 }
 
 // buildGroupNodes buckets prs by the first key, recursing into the rest to
@@ -335,16 +356,6 @@ func sortGroupNodes(nodes []groupNode, key cli.GroupKey) {
 	})
 }
 
-// groupStateOrder is the tie-break order for state and draft bucket values;
-// unknown values sort after all of these.
-var groupStateOrder = []string{
-	constant.ValueMerged,
-	constant.ValueOpen,
-	constant.ValueReady,
-	constant.ValueClosed,
-	constant.ValueDraft,
-}
-
 // groupStateRank returns a value's position in groupStateOrder.
 func groupStateRank(value string) int {
 	if i := slices.Index(groupStateOrder, value); i >= 0 {
@@ -352,17 +363,6 @@ func groupStateRank(value string) int {
 	}
 	return len(groupStateOrder)
 }
-
-// groupColGap is the number of spaces between grid columns.
-const groupColGap = 2
-
-// Tree guide glyphs prefixed to nested buckets; dimmed on a TTY.
-const (
-	groupTreeBranch = "├─ "
-	groupTreeLast   = "└─ "
-	groupTreePipe   = "│  "
-	groupTreeSpace  = "   "
-)
 
 // renderGroup renders a breakdown of prs bucketed by keys. When asJSON is true
 // it emits the nested node tree as JSON. Otherwise each top-level group becomes

@@ -41,36 +41,6 @@ func (p *prl) helpPrinter(cfg *config.Config) kong.HelpPrinter {
 	)
 }
 
-func buildExamplesSection() help.Section {
-	return help.Section{
-		Title: "Examples",
-		Content: []help.Content{
-			help.Examples{
-				{
-					Comment: "List your open PRs",
-					Command: app.Name,
-				},
-				{
-					Comment: "List all your PRs (open + closed + merged)",
-					Command: "prl -s all",
-				},
-				{
-					Comment: "List your open PRs in a specific repo",
-					Command: "prl --repo owner/repo",
-				},
-				{
-					Comment: "Search your open PRs matching 'golangci-lint'",
-					Command: "prl golangci-lint",
-				},
-				{
-					Comment: "List PRs from every team except one (prefix a value with ! or - to exclude it)",
-					Command: "prl -t !team-name -s all",
-				},
-			},
-		},
-	}
-}
-
 func (p *prl) buildConfigurationSection(cfg *config.Config) help.Section {
 	pluginName := cfg.Plugin
 	if pluginName == "" {
@@ -97,6 +67,36 @@ func (p *prl) buildConfigurationSection(cfg *config.Config) help.Section {
 				{
 					Long: "topic",
 					Desc: "Resolve repo topics via plugin",
+				},
+			},
+		},
+	}
+}
+
+func buildExamplesSection() help.Section {
+	return help.Section{
+		Title: "Examples",
+		Content: []help.Content{
+			help.Examples{
+				{
+					Comment: "List your open PRs",
+					Command: app.Name,
+				},
+				{
+					Comment: "List all your PRs (open + closed + merged)",
+					Command: "prl -s all",
+				},
+				{
+					Comment: "List your open PRs in a specific repo",
+					Command: "prl --repo owner/repo",
+				},
+				{
+					Comment: "Search your open PRs matching 'golangci-lint'",
+					Command: "prl golangci-lint",
+				},
+				{
+					Comment: "List PRs from every team except one (prefix a value with ! or - to exclude it)",
+					Command: "prl -t !team-name -s all",
 				},
 			},
 		},

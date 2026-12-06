@@ -21,6 +21,14 @@ import (
 	xslices "github.com/gechr/x/slices"
 )
 
+const listMetadataCacheMaxAge = 30 * time.Second
+
+// Number of PRs per list-metadata GraphQL query. Each node in the query pulls a
+// check-suite rollup, so batches beyond this start tripping GitHub's timeout.
+// Repositories with many check suites per PR blow the budget sooner, which is
+// what hydrateListMetadataChunk's halving retry is for.
+const hydrateChunkSize = 15
+
 type timelineActors struct {
 	closed map[string]string
 	merged map[string]string
@@ -32,8 +40,6 @@ func newTimelineActors() timelineActors {
 		merged: map[string]string{},
 	}
 }
-
-const listMetadataCacheMaxAge = 30 * time.Second
 
 type listMetadataCacheKey struct {
 	nodeID    string
@@ -68,13 +74,6 @@ type listMetadataCache struct {
 
 func newListMetadataCache() *listMetadataCache {
 	return &listMetadataCache{entries: make(map[listMetadataCacheKey]listMetadataCacheEntry)}
-}
-
-func listMetadataKey(pr github.PullRequest) (listMetadataCacheKey, bool) {
-	if pr.NodeID == "" {
-		return listMetadataCacheKey{}, false
-	}
-	return listMetadataCacheKey{nodeID: pr.NodeID, updatedAt: pr.UpdatedAt}, true
 }
 
 func (c *listMetadataCache) apply(
@@ -290,6 +289,181 @@ func (c *listMetadataCache) store(
 	}
 
 	c.entries[key] = entry
+}
+
+type listMetadataRequest struct {
+	automerge      bool
+	mergeStatus    bool
+	timelineClosed bool
+	timelineMerged bool
+	viewerApproval bool
+}
+
+type listTimelineNode struct {
+	ID     string `json:"id"`
+	Closed struct {
+		Nodes []struct {
+			Actor struct {
+				Login string `json:"login"`
+			} `json:"actor"`
+		} `json:"nodes"`
+	} `json:"closed"`
+	Merged struct {
+		Nodes []struct {
+			Actor struct {
+				Login string `json:"login"`
+			} `json:"actor"`
+		} `json:"nodes"`
+	} `json:"merged"`
+}
+
+type listAutomergeNode struct {
+	ID               string `json:"id"`
+	AutomergeRequest *struct {
+		EnabledAt string `json:"enabledAt"`
+	} `json:"autoMergeRequest"`
+}
+
+type listMergeStatusNode struct {
+	State            string    `json:"state"`
+	IsDraft          bool      `json:"isDraft"`
+	UpdatedAt        time.Time `json:"updatedAt"`
+	ID               string    `json:"id"`
+	HeadRefOID       string    `json:"headRefOid"`
+	BaseRefName      string    `json:"baseRefName"`
+	MergeStateStatus string    `json:"mergeStateStatus"`
+	ReviewDecision   *string   `json:"reviewDecision"`
+	AutomergeRequest *struct {
+		EnabledAt string `json:"enabledAt"`
+	} `json:"autoMergeRequest"`
+	Commits struct {
+		Nodes []struct {
+			Commit checkStatusCommit `json:"commit"`
+		} `json:"nodes"`
+	} `json:"commits"`
+}
+
+type listViewerReviewNode struct {
+	ID                       string `json:"id"`
+	LatestOpinionatedReviews struct {
+		Nodes []struct {
+			Author *struct {
+				Login string `json:"login"`
+			} `json:"author"`
+			State string `json:"state"`
+		} `json:"nodes"`
+	} `json:"latestOpinionatedReviews"`
+}
+
+// listMetadataResult is the combined response of the list-metadata query.
+type listMetadataResult struct {
+	TimelineNodes  []listTimelineNode    `json:"timelineNodes"`
+	AutomergeNodes []listAutomergeNode   `json:"automergeNodes"`
+	MergeNodes     []listMergeStatusNode `json:"mergeNodes"`
+	Viewer         struct {
+		Login string `json:"login"`
+	} `json:"viewer"`
+	ViewerReviewNodes []listViewerReviewNode `json:"viewerReviewNodes"`
+}
+
+type listCheckSuites struct {
+	remainingUnreadable bool
+	PageInfo            detailPageInfo `json:"pageInfo"`
+	TotalCount          int            `json:"totalCount"`
+	// Nullable: GitHub nulls out individual suites the token cannot read, and a
+	// value type would decode those into zero-value suites indistinguishable
+	// from real ones.
+	Nodes []*listCheckSuite `json:"nodes"`
+}
+
+type listCheckSuite struct {
+	CheckRuns *struct {
+		TotalCount int `json:"totalCount"`
+	} `json:"checkRuns"`
+	Conclusion *string `json:"conclusion"`
+}
+
+type checkStatusCommit struct {
+	ID                string              `json:"id"`
+	CheckSuites       listCheckSuites     `json:"checkSuites"`
+	StatusCheckRollup *commitStatusRollup `json:"statusCheckRollup"`
+}
+
+// The rollup includes legacy commit statuses. Suites can expose startup failures
+// and pending runs that the rollup has not picked up yet.
+func (c checkStatusCommit) ciState() string {
+	suites, readable := checkSuitesCIState(c.CheckSuites, c.StatusCheckRollup)
+	if c.StatusCheckRollup == nil ||
+		readable && suites == "" && c.StatusCheckRollup.Contexts.TotalCount == 0 {
+		return suites
+	}
+	rollup := c.StatusCheckRollup.State
+	switch {
+	case rollup == valueCIFailure || rollup == valueCIError:
+		return rollup
+	case suites == valueCIFailure || suites == valueCIStartupFailed:
+		return suites
+	case rollup == valueCIPending || rollup == valueCIExpected:
+		return rollup
+	case suites != "":
+		return suites
+	default:
+		return rollup
+	}
+}
+
+type commitStatusRollup struct {
+	State    string `json:"state"`
+	Contexts struct {
+		TotalCount int               `json:"totalCount"`
+		PageInfo   detailPageInfo    `json:"pageInfo"`
+		Nodes      []detailCheckNode `json:"nodes"`
+	} `json:"contexts"`
+}
+
+// requestedRoots records which roots a list-metadata query asked for, so a
+// partial response can be checked for the ones that matter.
+type requestedRoots struct {
+	timeline  bool
+	automerge bool
+	merge     bool
+	viewer    bool
+}
+
+// satisfiedBy reports whether every requested root came back usable. Length
+// alone proves nothing: a JSON null element decodes into a zero-value node, so
+// `mergeNodes: [null]` would otherwise pass as data and hydration would report
+// success having applied nothing.
+func (r requestedRoots) satisfiedBy(result *listMetadataResult) bool {
+	if r.timeline && !hasIdentifiedNodes(result.TimelineNodes, func(n listTimelineNode) string {
+		return n.ID
+	}) {
+		return false
+	}
+	if r.automerge && !hasIdentifiedNodes(result.AutomergeNodes, func(n listAutomergeNode) string {
+		return n.ID
+	}) {
+		return false
+	}
+	if r.merge && !hasIdentifiedNodes(result.MergeNodes, func(n listMergeStatusNode) string {
+		return n.ID
+	}) {
+		return false
+	}
+	if r.viewer &&
+		!hasIdentifiedNodes(result.ViewerReviewNodes, func(n listViewerReviewNode) string {
+			return n.ID
+		}) {
+		return false
+	}
+	return true
+}
+
+func listMetadataKey(pr github.PullRequest) (listMetadataCacheKey, bool) {
+	if pr.NodeID == "" {
+		return listMetadataCacheKey{}, false
+	}
+	return listMetadataCacheKey{nodeID: pr.NodeID, updatedAt: pr.UpdatedAt}, true
 }
 
 // applyFilters applies local filters (bots, drift) and sorts PRs.
@@ -590,14 +764,6 @@ func resolveTimelineLogins(rest *api.RESTClient, logins []string) (map[string]bo
 	return resolved, nil
 }
 
-type listMetadataRequest struct {
-	automerge      bool
-	mergeStatus    bool
-	timelineClosed bool
-	timelineMerged bool
-	viewerApproval bool
-}
-
 func buildTimelineRoot(req listMetadataRequest) string {
 	var fields []string
 	if req.timelineClosed {
@@ -644,90 +810,6 @@ func buildMergeStatusRoot(req listMetadataRequest, includeState bool) string {
 
 func buildViewerApprovalRoot() string {
 	return `viewer{login} viewerReviewNodes:nodes(ids:$viewerReviewIDs){... on PullRequest{id latestOpinionatedReviews(last:100){nodes{author{login} state}}}}`
-}
-
-type listTimelineNode struct {
-	ID     string `json:"id"`
-	Closed struct {
-		Nodes []struct {
-			Actor struct {
-				Login string `json:"login"`
-			} `json:"actor"`
-		} `json:"nodes"`
-	} `json:"closed"`
-	Merged struct {
-		Nodes []struct {
-			Actor struct {
-				Login string `json:"login"`
-			} `json:"actor"`
-		} `json:"nodes"`
-	} `json:"merged"`
-}
-
-type listAutomergeNode struct {
-	ID               string `json:"id"`
-	AutomergeRequest *struct {
-		EnabledAt string `json:"enabledAt"`
-	} `json:"autoMergeRequest"`
-}
-
-type listMergeStatusNode struct {
-	State            string    `json:"state"`
-	IsDraft          bool      `json:"isDraft"`
-	UpdatedAt        time.Time `json:"updatedAt"`
-	ID               string    `json:"id"`
-	HeadRefOID       string    `json:"headRefOid"`
-	BaseRefName      string    `json:"baseRefName"`
-	MergeStateStatus string    `json:"mergeStateStatus"`
-	ReviewDecision   *string   `json:"reviewDecision"`
-	AutomergeRequest *struct {
-		EnabledAt string `json:"enabledAt"`
-	} `json:"autoMergeRequest"`
-	Commits struct {
-		Nodes []struct {
-			Commit checkStatusCommit `json:"commit"`
-		} `json:"nodes"`
-	} `json:"commits"`
-}
-
-type listViewerReviewNode struct {
-	ID                       string `json:"id"`
-	LatestOpinionatedReviews struct {
-		Nodes []struct {
-			Author *struct {
-				Login string `json:"login"`
-			} `json:"author"`
-			State string `json:"state"`
-		} `json:"nodes"`
-	} `json:"latestOpinionatedReviews"`
-}
-
-// listMetadataResult is the combined response of the list-metadata query.
-type listMetadataResult struct {
-	TimelineNodes  []listTimelineNode    `json:"timelineNodes"`
-	AutomergeNodes []listAutomergeNode   `json:"automergeNodes"`
-	MergeNodes     []listMergeStatusNode `json:"mergeNodes"`
-	Viewer         struct {
-		Login string `json:"login"`
-	} `json:"viewer"`
-	ViewerReviewNodes []listViewerReviewNode `json:"viewerReviewNodes"`
-}
-
-type listCheckSuites struct {
-	remainingUnreadable bool
-	PageInfo            detailPageInfo `json:"pageInfo"`
-	TotalCount          int            `json:"totalCount"`
-	// Nullable: GitHub nulls out individual suites the token cannot read, and a
-	// value type would decode those into zero-value suites indistinguishable
-	// from real ones.
-	Nodes []*listCheckSuite `json:"nodes"`
-}
-
-type listCheckSuite struct {
-	CheckRuns *struct {
-		TotalCount int `json:"totalCount"`
-	} `json:"checkRuns"`
-	Conclusion *string `json:"conclusion"`
 }
 
 func collectPRNodeIDs(prs []github.PullRequest) []string {
@@ -782,44 +864,6 @@ func resolveMergeStatus(
 		return github.MergeStatusReady
 	default:
 		return github.MergeStatusBlocked
-	}
-}
-
-type checkStatusCommit struct {
-	ID                string              `json:"id"`
-	CheckSuites       listCheckSuites     `json:"checkSuites"`
-	StatusCheckRollup *commitStatusRollup `json:"statusCheckRollup"`
-}
-
-type commitStatusRollup struct {
-	State    string `json:"state"`
-	Contexts struct {
-		TotalCount int               `json:"totalCount"`
-		PageInfo   detailPageInfo    `json:"pageInfo"`
-		Nodes      []detailCheckNode `json:"nodes"`
-	} `json:"contexts"`
-}
-
-// The rollup includes legacy commit statuses. Suites can expose startup failures
-// and pending runs that the rollup has not picked up yet.
-func (c checkStatusCommit) ciState() string {
-	suites, readable := checkSuitesCIState(c.CheckSuites, c.StatusCheckRollup)
-	if c.StatusCheckRollup == nil ||
-		readable && suites == "" && c.StatusCheckRollup.Contexts.TotalCount == 0 {
-		return suites
-	}
-	rollup := c.StatusCheckRollup.State
-	switch {
-	case rollup == valueCIFailure || rollup == valueCIError:
-		return rollup
-	case suites == valueCIFailure || suites == valueCIStartupFailed:
-		return suites
-	case rollup == valueCIPending || rollup == valueCIExpected:
-		return rollup
-	case suites != "":
-		return suites
-	default:
-		return rollup
 	}
 }
 
@@ -1026,44 +1070,6 @@ func applyConflictNode(
 		prs[idx].ReviewDecision = decision
 		prs[idx].ReviewDecisionLoaded = true
 	}
-}
-
-// requestedRoots records which roots a list-metadata query asked for, so a
-// partial response can be checked for the ones that matter.
-type requestedRoots struct {
-	timeline  bool
-	automerge bool
-	merge     bool
-	viewer    bool
-}
-
-// satisfiedBy reports whether every requested root came back usable. Length
-// alone proves nothing: a JSON null element decodes into a zero-value node, so
-// `mergeNodes: [null]` would otherwise pass as data and hydration would report
-// success having applied nothing.
-func (r requestedRoots) satisfiedBy(result *listMetadataResult) bool {
-	if r.timeline && !hasIdentifiedNodes(result.TimelineNodes, func(n listTimelineNode) string {
-		return n.ID
-	}) {
-		return false
-	}
-	if r.automerge && !hasIdentifiedNodes(result.AutomergeNodes, func(n listAutomergeNode) string {
-		return n.ID
-	}) {
-		return false
-	}
-	if r.merge && !hasIdentifiedNodes(result.MergeNodes, func(n listMergeStatusNode) string {
-		return n.ID
-	}) {
-		return false
-	}
-	if r.viewer &&
-		!hasIdentifiedNodes(result.ViewerReviewNodes, func(n listViewerReviewNode) string {
-			return n.ID
-		}) {
-		return false
-	}
-	return true
 }
 
 func hasIdentifiedNodes[T any](nodes []T, id func(T) string) bool {
@@ -1547,12 +1553,6 @@ func filterByViewerApproval(prs []github.PullRequest) []github.PullRequest {
 	}
 	return filtered
 }
-
-// Number of PRs per list-metadata GraphQL query. Each node in the query pulls a
-// check-suite rollup, so batches beyond this start tripping GitHub's timeout.
-// Repositories with many check suites per PR blow the budget sooner, which is
-// what hydrateListMetadataChunk's halving retry is for.
-const hydrateChunkSize = 15
 
 // filterByCI keeps only PRs whose enriched MergeStatus satisfies the CI filter.
 func filterByCI(prs []github.PullRequest, ci github.CIFilter) []github.PullRequest {

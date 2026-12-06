@@ -16,12 +16,6 @@ type listLoader struct {
 	browse  bool // TUI rows need viewer approval and keep CI filtering local.
 }
 
-type listResult struct {
-	prs        []github.PullRequest
-	rawFetched int  // before local filters, for the GitHub search cap
-	matched    bool // before enrichment, for the one-shot empty-result exit code
-}
-
 func (l listLoader) load(cli *cli.CLI, params *SearchParams) (listResult, error) {
 	needStatus := l.browse || needsListMergeStatus(cli)
 	prs, err := executeListSearch(l.rest, l.graphQL, params, needStatus)
@@ -120,4 +114,10 @@ func (l listLoader) enrich(
 		prs = filterByViewerApproval(prs)
 	}
 	return prs, nil
+}
+
+type listResult struct {
+	prs        []github.PullRequest
+	rawFetched int  // before local filters, for the GitHub search cap
+	matched    bool // before enrichment, for the one-shot empty-result exit code
 }

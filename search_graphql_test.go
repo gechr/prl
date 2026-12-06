@@ -12,12 +12,39 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func mustTime(t *testing.T, value string) time.Time {
-	t.Helper()
-	parsed, err := time.Parse(time.RFC3339, value)
-	require.NoError(t, err)
-	return parsed
-}
+// searchPRsGoldenQuery is the exact document executeSearchGraphQL sends. It is
+// pinned deliberately: adding per-node mergeability or check-suite fields here
+// makes a full page of search results expensive enough for GitHub to time the
+// query out, which is what hydrateListMetadata's chunked node queries exist to
+// avoid.
+const searchPRsGoldenQuery = `query SearchPullRequests($query: String!, $first: Int!, $after: String) {
+				search(type: ISSUE, query: $query, first: $first, after: $after) {
+					nodes {
+						... on PullRequest {
+							id
+							number
+							title
+							url
+							state
+							isDraft
+							createdAt
+							updatedAt
+							mergedAt
+							headRefOid
+							headRefName
+							baseRefName
+							headRepository { name nameWithOwner }
+							stack { id baseRefName }
+							stackEntry { position }
+							autoMergeRequest { enabledAt }
+							author { login }
+							repository { name nameWithOwner }
+							labels(first: 100) { nodes { name } }
+						}
+					}
+					pageInfo { hasNextPage endCursor }
+				}
+			}`
 
 func TestGraphQLSearchQueryCarriesSort(t *testing.T) {
 	params := &SearchParams{
@@ -139,40 +166,6 @@ func TestToPullRequestGraphQLLeavesEnrichmentUnloaded(t *testing.T) {
 	require.True(t, pr.Automerge)
 }
 
-// searchPRsGoldenQuery is the exact document executeSearchGraphQL sends. It is
-// pinned deliberately: adding per-node mergeability or check-suite fields here
-// makes a full page of search results expensive enough for GitHub to time the
-// query out, which is what hydrateListMetadata's chunked node queries exist to
-// avoid.
-const searchPRsGoldenQuery = `query SearchPullRequests($query: String!, $first: Int!, $after: String) {
-				search(type: ISSUE, query: $query, first: $first, after: $after) {
-					nodes {
-						... on PullRequest {
-							id
-							number
-							title
-							url
-							state
-							isDraft
-							createdAt
-							updatedAt
-							mergedAt
-							headRefOid
-							headRefName
-							baseRefName
-							headRepository { name nameWithOwner }
-							stack { id baseRefName }
-							stackEntry { position }
-							autoMergeRequest { enabledAt }
-							author { login }
-							repository { name nameWithOwner }
-							labels(first: 100) { nodes { name } }
-						}
-					}
-					pageInfo { hasNextPage endCursor }
-				}
-			}`
-
 func TestExecuteSearchGraphQLSendsPinnedQuery(t *testing.T) {
 	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		require.Equal(t, "/graphql", req.URL.Path)
@@ -200,4 +193,11 @@ func TestExecuteSearchGraphQLSendsPinnedQuery(t *testing.T) {
 		TotalLimit: 100,
 	})
 	require.NoError(t, err)
+}
+
+func mustTime(t *testing.T, value string) time.Time {
+	t.Helper()
+	parsed, err := time.Parse(time.RFC3339, value)
+	require.NoError(t, err)
+	return parsed
 }
