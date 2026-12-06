@@ -1,4 +1,4 @@
-package main
+package command_test
 
 import (
 	"testing"

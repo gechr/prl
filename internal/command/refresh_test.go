@@ -1,10 +1,11 @@
-package main
+package command_test
 
 import (
 	"testing"
 	"time"
 
 	"github.com/gechr/prl/internal/cli"
+	"github.com/gechr/prl/internal/command"
 	"github.com/gechr/prl/internal/github"
 	"github.com/gechr/prl/internal/tui"
 	"github.com/stretchr/testify/require"
@@ -49,10 +50,14 @@ func TestRefreshDelayDoesNotShrinkLargeOverrideOnIdle(t *testing.T) {
 
 func TestWatchRefreshBaseDelayRespectsOverrideFloor(t *testing.T) {
 	override := 10 * time.Second
-	require.Equal(t, cli.WatchInterval(100), watchRefreshBaseDelay(100, &override))
+	require.Equal(t, cli.WatchInterval(100), command.WatchRefreshBaseDelay(100, &override))
 }
 
 func TestWatchRefreshBaseDelayUsesLargerOverride(t *testing.T) {
 	override := 90 * time.Second
-	require.Equal(t, github.RefreshCooldownDelay(override), watchRefreshBaseDelay(5, &override))
+	require.Equal(
+		t,
+		github.RefreshCooldownDelay(override),
+		command.WatchRefreshBaseDelay(5, &override),
+	)
 }

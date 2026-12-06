@@ -1,9 +1,10 @@
-package main
+package command_test
 
 import (
 	"os"
 	"testing"
 
+	"github.com/gechr/prl/internal/command"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/plugin/plugintest"
 	"github.com/stretchr/testify/require"
@@ -21,7 +22,7 @@ exit 0
 	plugintest.ResetCache(t)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	results := completeAuthors(&config.Config{
+	results := command.CompleteAuthors(&config.Config{
 		Authors: map[string]string{
 			"alice": "Alice Example",
 		},
@@ -46,7 +47,7 @@ printf '@me\tCurrent user\nall\tAll authors\n'
 
 	plugintest.ResetCache(t)
 
-	results := completeAuthors(&config.Config{
+	results := command.CompleteAuthors(&config.Config{
 		Plugin: pluginPath,
 		Authors: map[string]string{
 			"alice": "Alice Example",
@@ -80,7 +81,7 @@ exit 1
 
 	plugintest.ResetCache(t)
 
-	results := completeAuthors(&config.Config{Plugin: pluginPath})
+	results := command.CompleteAuthors(&config.Config{Plugin: pluginPath})
 	require.Equal(t, []string{
 		"@me\tCurrent user",
 		"all\tAll authors",
