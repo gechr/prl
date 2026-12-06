@@ -249,7 +249,7 @@ func TestChangedPRRefreshFailureDoesNotLoop(t *testing.T) {
 	m, _ = updateModel(t, m, changedPRsMsg{err: errors.New("read failed")})
 	require.False(t, m.changedRefreshInFlight)
 	require.Empty(t, m.changedPRs)
-	require.Equal(t, "PR refresh failed: read failed", m.flash.Msg)
+	require.Equal(t, "PR refresh failed: read failed", m.toasts.latest().text)
 }
 
 func TestBatchRefreshIncludesOnlySuccessfulMutations(t *testing.T) {

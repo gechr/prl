@@ -235,18 +235,16 @@ func (m tuiModel) confirmAcceptWithSubmission(submission confirmSubmission) (tea
 	} else {
 		cmd = m.confirmCmd
 	}
-	cmd = m.trackAction(cmd)
+	var toast toastID
+	if verb := confirmActionVerb[m.confirmAction]; cmd != nil && verb != "" {
+		toast = m.setPendingToast(verb, m.confirmSubject, m.confirmURL)
+	}
+	cmd = m.trackActionWithToast(cmd, toast)
 	if m.confirmOnAccept != nil {
 		m.confirmOnAccept(&m)
 	}
-	verb := confirmActionVerb[m.confirmAction]
-	subject := m.confirmSubject
-	url := m.confirmURL
 	m = m.forgetConfirmDraft()
 	m = m.clearConfirm()
-	if verb != "" {
-		m.setPendingToast(verb, subject, url)
-	}
 	return m, cmd
 }
 

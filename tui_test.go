@@ -1858,7 +1858,7 @@ func TestRefreshResultCompletesSilently(t *testing.T) {
 	bm, ok := model.(tuiModel)
 	require.True(t, ok)
 	require.False(t, bm.refreshing)
-	require.False(t, bm.flash.Active())
+	require.Zero(t, bm.toasts.count)
 }
 
 func TestHeadValidationMsgStartsRefreshWhenChanged(t *testing.T) {

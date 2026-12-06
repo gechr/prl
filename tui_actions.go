@@ -594,6 +594,8 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 						index:  t.index,
 						key:    makePRKey(t.pr),
 						action: tuiActionClosed,
+						ref:    t.pr.Ref(),
+						url:    t.pr.URL,
 						err:    err,
 					}
 				}
@@ -631,8 +633,8 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		idx := m.cursor
 		prCopy := *pr
 		if pr.IsDraft {
-			flashPending(&m, statusMarkingReady, pr)
-			actionCmd := m.trackAction(func() tea.Msg {
+			toast := flashPending(&m, statusMarkingReady, pr)
+			actionCmd := m.trackActionWithToast(func() tea.Msg {
 				err := actions.markReady(prCopy.NodeID)
 				return actionMsg{
 					index:  idx,
@@ -640,11 +642,11 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					action: tuiActionMarkedReady,
 					err:    err,
 				}
-			})
+			}, toast)
 			return m, actionCmd, true
 		}
-		flashPending(&m, statusMarkingDraft, pr)
-		actionCmd := m.trackAction(func() tea.Msg {
+		toast := flashPending(&m, statusMarkingDraft, pr)
+		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			err := actions.markDraft(prCopy.NodeID)
 			return actionMsg{
 				index:  idx,
@@ -652,7 +654,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				action: tuiActionMarkedDraft,
 				err:    err,
 			}
-		})
+		}, toast)
 		return m, actionCmd, true
 
 	case tuiKeybindComment:
@@ -759,17 +761,18 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			prs[i] = t.pr
 		}
 		count := len(prs)
+		var toast toastID
 		if count == 1 {
-			flashPending(&m, statusSlacking, &prs[0])
+			toast = flashPending(&m, statusSlacking, &prs[0])
 		} else {
-			m.setPendingToast(fmt.Sprintf("Sending %d PRs", count), "", "")
+			toast = m.setPendingToast(fmt.Sprintf("Sending %d PRs", count), "", "")
 		}
 		cfg := m.cfg
 		cli := m.cli
-		actionCmd := m.trackAction(func() tea.Msg {
+		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			err := pluginSlackSend(cfg, cli.SendTo, prs)
 			return slackSentMsg{count: count, err: err}
-		})
+		}, toast)
 		return m, actionCmd, true
 
 	case tuiKeybindOpen:
@@ -940,8 +943,8 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		actions := m.actions
 		if len(targets) == 1 {
 			t := targets[0]
-			flashPending(&m, statusCopilotReview, &t.pr)
-			actionCmd := m.trackAction(func() tea.Msg {
+			toast := flashPending(&m, statusCopilotReview, &t.pr)
+			actionCmd := m.trackActionWithToast(func() tea.Msg {
 				owner, repo := prOwnerRepo(t.pr)
 				err := actions.requestReview(
 					owner,
@@ -955,7 +958,7 @@ func (m tuiModel) updateListActions(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					action: tuiActionReviewRequested,
 					err:    err,
 				}
-			})
+			}, toast)
 			return m, actionCmd, true
 		}
 		setupConfirmBatch(
@@ -1038,13 +1041,13 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			return m, nil, true
 		}
 		pr := ctx.pr
-		flashPending(&m, statusSlacking, &pr)
+		toast := flashPending(&m, statusSlacking, &pr)
 		cfg := m.cfg
 		cli := m.cli
-		actionCmd := m.trackAction(func() tea.Msg {
+		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			err := pluginSlackSend(cfg, cli.SendTo, []PullRequest{pr})
 			return slackSentMsg{count: 1, err: err}
-		})
+		}, toast)
 		return m, actionCmd, true
 	case tuiKeybindUpdateBranch:
 		if !ctx.actionable {
@@ -1078,8 +1081,8 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 			exitCmd = m.exitDetailView()
 		}
 		if pr.IsDraft {
-			flashPending(&m, statusMarkingReady, &pr)
-			actionCmd := m.trackAction(func() tea.Msg {
+			toast := flashPending(&m, statusMarkingReady, &pr)
+			actionCmd := m.trackActionWithToast(func() tea.Msg {
 				err := actions.markReady(pr.NodeID)
 				return actionMsg{
 					index:  ctx.idx,
@@ -1087,14 +1090,14 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 					action: tuiActionMarkedReady,
 					err:    err,
 				}
-			})
+			}, toast)
 			return m, tea.Batch(exitCmd, actionCmd), true
 		}
-		flashPending(&m, statusMarkingDraft, &pr)
-		actionCmd := m.trackAction(func() tea.Msg {
+		toast := flashPending(&m, statusMarkingDraft, &pr)
+		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			err := actions.markDraft(pr.NodeID)
 			return actionMsg{index: ctx.idx, key: ctx.key, action: tuiActionMarkedDraft, err: err}
-		})
+		}, toast)
 		return m, tea.Batch(exitCmd, actionCmd), true
 	case tuiKeybindComment:
 		pr := ctx.pr
@@ -1141,9 +1144,9 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 		return m, exitCmd, true
 	case tuiKeybindCopilotReview:
 		pr := ctx.pr
-		flashPending(&m, statusCopilotReview, &pr)
+		toast := flashPending(&m, statusCopilotReview, &pr)
 		actions := m.actions
-		actionCmd := m.trackAction(func() tea.Msg {
+		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			owner, repo := prOwnerRepo(pr)
 			err := actions.requestReview(owner, repo, pr.Number, copilotReviewer)
 			return actionMsg{
@@ -1152,7 +1155,7 @@ func (m tuiModel) handleViewAction(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 				action: tuiActionReviewRequested,
 				err:    err,
 			}
-		})
+		}, toast)
 		return m, actionCmd, true
 	case tuiKeybindSlack:
 		if !ctx.actionable {
@@ -1184,7 +1187,6 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.diffLoading {
 		switch msg.String() {
 		case tuiKeybindQuit, key.Esc, tuiKeybindDiff:
-			m.clearToast()
 			return m, m.exitDiffView()
 		}
 		return m, nil
@@ -1285,8 +1287,8 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if state == valueClosed {
 			actions := m.actions
-			flashPending(&m, statusReopening, &pr)
-			actionCmd := m.trackAction(func() tea.Msg {
+			toast := flashPending(&m, statusReopening, &pr)
+			actionCmd := m.trackActionWithToast(func() tea.Msg {
 				owner, repo := prOwnerRepo(pr)
 				err := actions.reopenPR(owner, repo, pr.Number)
 				return actionMsg{
@@ -1295,7 +1297,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 					action: tuiActionReopened,
 					err:    err,
 				}
-			})
+			}, toast)
 			return m, actionCmd
 		}
 		actions := m.actions
@@ -1311,7 +1313,14 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return func() tea.Msg {
 				owner, repo := prOwnerRepo(pr)
 				err := actions.closePR(owner, repo, pr.Number, comment, false)
-				return actionMsg{index: idx, key: makePRKey(pr), action: tuiActionClosed, err: err}
+				return actionMsg{
+					index:  idx,
+					key:    makePRKey(pr),
+					action: tuiActionClosed,
+					ref:    pr.Ref(),
+					url:    pr.URL,
+					err:    err,
+				}
 			}
 		}
 		return m, nil
@@ -1325,10 +1334,10 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.isCurrentUserPR(pr) || state == valueMerged || state == valueClosed {
 			return m, nil
 		}
-		flashPending(&m, statusUnsubscribing, &pr)
+		toast := flashPending(&m, statusUnsubscribing, &pr)
 		actions := m.actions
 		login := m.login
-		actionCmd := m.trackAction(func() tea.Msg {
+		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			owner, repo := prOwnerRepo(pr)
 			err := actions.removeReviewRequest(owner, repo, pr.Number, login, pr.NodeID)
 			return actionMsg{
@@ -1337,7 +1346,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				action: tuiActionUnsubscribed,
 				err:    err,
 			}
-		})
+		}, toast)
 		return m, actionCmd
 	case tuiKeybindMerge:
 		idx := m.resolveIndex(m.diffKey, -1)
@@ -1353,10 +1362,10 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if pr.MergeStatus == MergeStatusReady {
 			flash = statusMerging
 		}
-		flashPending(&m, flash, &pr)
+		toast := flashPending(&m, flash, &pr)
 		actions := m.actions
 		revision := m.reviewedRevision()
-		actionCmd := m.trackAction(func() tea.Msg {
+		actionCmd := m.trackActionWithToast(func() tea.Msg {
 			result, err := revision.merge(actions, pr)
 			return actionMsg{
 				index:  idx,
@@ -1364,7 +1373,7 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				action: parseMergeResult(result),
 				err:    err,
 			}
-		})
+		}, toast)
 		return m, actionCmd
 	case tuiKeybindApproveMerge:
 		idx := m.resolveIndex(m.diffKey, -1)
@@ -1379,10 +1388,10 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.approvalBlockReason(makePRKey(pr), pr) == resultApprovalPending {
 			return m, flashResult(&m, resultApprovalPending, pr.Ref(), pr.URL, false)
 		}
-		flashPending(&m, statusApproveMerging, &pr)
+		toast := flashPending(&m, statusApproveMerging, &pr)
 		targets := []targetPR{{idx, pr}}
 		revision := m.reviewedRevision()
-		cmd := m.trackAction(approveMergeTargetsCmd(m.actions, targets, revision))
+		cmd := m.trackActionWithToast(approveMergeTargetsCmd(m.actions, targets, revision), toast)
 		m.beginApprovalTargets(targets, false, revision)
 		return m, cmd
 	}
@@ -1393,7 +1402,6 @@ func (m tuiModel) updateDetailView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.detailLoading || m.diffLoading {
 		switch msg.String() {
 		case tuiKeybindQuit, key.Esc, key.Enter:
-			m.clearToast()
 			m.clearDiffState()
 			return m, m.exitDetailView()
 		}

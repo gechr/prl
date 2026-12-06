@@ -125,7 +125,7 @@ func TestThreadFoldsSurviveRestart(t *testing.T) {
 	require.Equal(
 		t,
 		"Could not save thread folds: another session is updating inline review state",
-		resumed.flash.Msg,
+		resumed.toasts.latest().text,
 	)
 }
 

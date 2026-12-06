@@ -10,7 +10,6 @@ import (
 	"charm.land/huh/v2"
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
-	"github.com/gechr/primer/flash"
 	"github.com/gechr/primer/pick"
 	"github.com/stretchr/testify/require"
 )
@@ -39,6 +38,8 @@ func TestCompletedProgramState(t *testing.T) {
 }
 
 func TestTUIProgramStatus(t *testing.T) {
+	var failed toastStack
+	failed.push("Action failed", true, false)
 	for _, tt := range []struct {
 		name  string
 		model tuiModel
@@ -49,16 +50,16 @@ func TestTUIProgramStatus(t *testing.T) {
 		{name: "refresh", model: tuiModel{refreshing: true}, state: clog.ProgramStateWorking},
 		{name: "changed PR refresh", model: tuiModel{changedRefreshInFlight: true}, state: clog.ProgramStateWorking},
 		{name: "queued changes", model: tuiModel{changedPRs: prKeys{"example/repo#1": true}}, state: clog.ProgramStateIdle},
-		{name: "error during changed PR refresh", model: tuiModel{flash: flash.State{Err: true}, changedRefreshInFlight: true}, state: clog.ProgramStateError},
+		{name: "error during changed PR refresh", model: tuiModel{toasts: failed, changedRefreshInFlight: true}, state: clog.ProgramStateError},
 		{name: "prompt during changed PR refresh", model: tuiModel{confirmAction: tuiActionInfo, changedRefreshInFlight: true}, state: clog.ProgramStateBlocked, kind: clog.ProgramStatusKindQuestion},
 		{name: "diff", model: tuiModel{diffLoading: true}, state: clog.ProgramStateWorking},
 		{name: "detail", model: tuiModel{detailLoading: true}, state: clog.ProgramStateWorking},
 		{name: "approval", model: tuiModel{pendingApprovals: map[prKey]pendingApproval{"example/repo#1": {}}}, state: clog.ProgramStateWorking},
 		{name: "action", model: tuiModel{actionsInFlight: 1}, state: clog.ProgramStateWorking},
 		{name: "background read", model: tuiModel{readsInFlight: 1}, state: clog.ProgramStateWorking},
-		{name: "error", model: tuiModel{flash: flash.State{Err: true}}, state: clog.ProgramStateError},
-		{name: "error during refresh", model: tuiModel{flash: flash.State{Err: true}, refreshing: true}, state: clog.ProgramStateError},
-		{name: "failure summary", model: tuiModel{confirmAction: tuiActionInfo, flash: flash.State{Err: true}}, state: clog.ProgramStateError},
+		{name: "error", model: tuiModel{toasts: failed}, state: clog.ProgramStateError},
+		{name: "error during refresh", model: tuiModel{toasts: failed, refreshing: true}, state: clog.ProgramStateError},
+		{name: "failure summary", model: tuiModel{confirmAction: tuiActionInfo, toasts: failed}, state: clog.ProgramStateError},
 		{name: "permission", model: tuiModel{confirmAction: tuiActionClose, confirmCmd: func() tea.Msg { return nil }}, state: clog.ProgramStateBlocked, kind: clog.ProgramStatusKindPermission},
 		{name: "input", model: tuiModel{confirmAction: tuiActionComment, confirmHasInput: true}, state: clog.ProgramStateBlocked, kind: clog.ProgramStatusKindQuestion},
 		{name: "information", model: tuiModel{confirmAction: tuiActionInfo}, state: clog.ProgramStateBlocked, kind: clog.ProgramStatusKindQuestion},

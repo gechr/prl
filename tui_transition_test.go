@@ -24,15 +24,15 @@ func TestStartInDiff(t *testing.T) {
 		m := approvalTestModel("", first, hidden, last)
 		m.cli.Diff, m.cli.Interactive = true, interactive
 		m.filterHidden = prKeys{makePRKey(hidden): true}
-		prior := m.flash.Set("Previous result", false)
+		prior := m.toasts.push("Previous result", false, false)
 		require.True(t, m.startInDiff())
-		m.flash.Clear(prior)
+		m.dismissToast(prior)
 		require.Equal(t, tuiViewDiff, m.view)
 		require.Equal(t, makePRKey(first), m.diffAwaitKey)
 		require.Equal(t, []prKey{makePRKey(last)}, m.diffQueue)
 		require.Empty(t, m.selected)
 		want := statusDiffing + " " + first.Ref()
-		require.Equal(t, want, ansi.Strip(m.flash.Msg))
+		require.Equal(t, want, ansi.Strip(m.toasts.latest().text))
 		screen := strings.Split(ansi.Strip(m.View().Content), nl)
 		label := "│ " + want + " │"
 		x := (m.width - ansi.StringWidth(label)) / 2
@@ -126,16 +126,18 @@ func TestStartInDiffSkipsFailedFetches(t *testing.T) {
 		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(first), err: failure})
 		require.Equal(t, makePRKey(last), m.diffAwaitKey)
 		want := "Diff failed: " + failure.Error()
-		require.Equal(t, want, ansi.Strip(m.flash.Msg))
-		require.True(t, m.flash.Err)
-		screen := strings.Split(ansi.Strip(m.View().Content), nl)
-		label := "│ " + want + " │"
-		x := (m.width - ansi.StringWidth(label)) / 2
-		require.Equal(t, label, ansi.Cut(screen[(m.height-1)/2], x, x+ansi.StringWidth(label)))
+		require.Equal(t, want, ansi.Strip(m.toasts.latest().text))
+		require.True(t, m.toasts.latest().isErr)
+		pending := statusDiffing + " " + last.Ref()
+		require.Equal(
+			t,
+			[]string{"│ " + pending + " │", "│ " + want + " │"},
+			toastLabels(m.View().Content),
+		)
 		m, _ = updateModel(t, m, diffFetchedMsg{key: makePRKey(last), err: failure})
 		if interactive {
 			require.Equal(t, tuiViewList, m.view)
-			require.True(t, m.flash.Err)
+			require.True(t, m.toasts.latest().isErr)
 		} else {
 			require.True(t, m.quitting)
 			require.ErrorIs(t, m.exitErr, failure)
@@ -253,7 +255,7 @@ func TestDismissedDetailNavigationIgnoresLateReply(t *testing.T) {
 	m, _ = updateModel(t, m, late)
 	require.Equal(t, tuiViewList, m.view)
 	require.False(t, m.detailLoading)
-	require.Empty(t, m.flash.Msg)
+	require.Empty(t, m.toasts.latest().text)
 	require.False(t, m.slide.progress.Animating())
 }
 
@@ -335,10 +337,11 @@ func TestActionCompletionPreservesPendingPreviousDiff(t *testing.T) {
 func TestMissingAwaitedDiffClearsLoadingStatus(t *testing.T) {
 	m := diffTestModel(approvalTestPR(1))
 	key := makePRKey(approvalTestPR(2))
-	m.diffLoading, m.diffAwaitKey, m.flash.Msg = true, key, "Loading"
+	m.diffLoading, m.diffAwaitKey = true, key
+	m.diffToast = m.setPendingToast("Loading", "", "")
 	m, _ = updateModel(t, m, diffFetchedMsg{key: key, index: -1})
 	require.False(t, m.diffLoading)
-	require.Empty(t, m.flash.Msg)
+	require.Empty(t, m.toasts.latest().text)
 	require.False(t, m.slide.progress.Animating())
 }
 

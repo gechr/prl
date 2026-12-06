@@ -23,7 +23,6 @@ import (
 	"github.com/cli/go-gh/v2/pkg/api"
 	"github.com/gechr/clog"
 	"github.com/gechr/primer/filter"
-	"github.com/gechr/primer/flash"
 	"github.com/gechr/primer/key"
 	"github.com/gechr/primer/layout"
 	"github.com/gechr/primer/scrollbar"
@@ -473,7 +472,11 @@ type tuiModel struct {
 	detailAwaitFrom      fx.Direction
 	detailCache          map[prKey]detailFetchedMsg
 	detailInFlight       prKeys
-	flash                flash.State
+	toasts               toastStack
+	completingToast      toastID
+	detailToast          toastID
+	diffToast            toastID
+	refreshToast         toastID
 	toastBorder          *anim.Sequence
 	actions              *ActionRunner
 	width                int
@@ -894,6 +897,8 @@ func (m tuiModel) isStaleDetailRefresh(id int, key prKey) bool {
 }
 
 func (m *tuiModel) stopDetailRefresh(clearKey bool) {
+	m.dismissToast(m.detailToast)
+	m.detailToast = 0
 	m.detailRefreshID++
 	m.detailAwaitKey, m.detailAwaitFrom = "", 0
 	if clearKey {
@@ -907,12 +912,10 @@ func (m *tuiModel) clearDiffState() {
 	m.closeInlineEditor(true)
 	m.diffQueue = nil
 	m.diffHistory = nil
-	m.diffAwaitFrom = 0
 	m.diffQueueTotal = 0
 	m.diffQueuePos = 0
-	m.diffLoading = false
 	m.diffKey = ""
-	m.diffAwaitKey = ""
+	m.clearDiffLoading()
 }
 
 func (m *tuiModel) startRefresh(showStatus bool) tea.Cmd {
@@ -925,8 +928,10 @@ func (m *tuiModel) startRefreshWithPolicy(showStatus bool, policy *listRefreshPo
 	m.showRefreshStatus = showStatus
 	m.spinnerTick = 0
 	m.queryGen++
+	m.dismissToast(m.refreshToast)
+	m.refreshToast = 0
 	if showStatus {
-		m.setPendingToast("Filtering", "", "")
+		m.refreshToast = m.setPendingToast("Filtering", "", "")
 	}
 	snapshot := newRefreshSnapshot(*m)
 	snapshot.policy = policy
@@ -1003,6 +1008,7 @@ func (m *tuiModel) exitDetailView() tea.Cmd {
 
 func (m *tuiModel) exitDiffView() tea.Cmd {
 	if m.cli.diffOnly() {
+		m.clearDiffLoading()
 		if m.actionsInFlight > 0 {
 			m.quitAfterActions = true
 			return nil
@@ -1082,8 +1088,8 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !ok {
 		return model, cmd
 	}
-	if _, done := msg.(actionDoneMsg); done && tm.quitAfterActions {
-		if tm.flash.Err {
+	if done, ok := msg.(actionDoneMsg); ok && tm.quitAfterActions {
+		if tm.toasts.failed(done.toast) || done.toast == 0 && tm.toasts.latest().isErr {
 			tm.quitAfterActions = false
 		} else if tm.actionsInFlight == 0 {
 			return tm, tm.quit()
@@ -1145,9 +1151,17 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if done, ok := msg.(actionDoneMsg); ok {
 		m.actionsInFlight = max(m.actionsInFlight-1, 0)
 		if done.msg == nil {
+			m.dismissToast(done.toast)
 			return m, nil
 		}
-		return m.update(done.msg)
+		m.completingToast = done.toast
+		model, cmd := m.update(done.msg)
+		if updated, ok := model.(tuiModel); ok && updated.completingToast != 0 {
+			updated.dismissToast(updated.completingToast)
+			updated.completingToast = 0
+			model = updated
+		}
+		return model, cmd
 	}
 	switch msg.(type) {
 	case tea.KeyReleaseMsg:
@@ -1354,8 +1368,8 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			flashResult(&m, msg.action.String(), status+" PRs", "", false),
 		)
 
-	case flash.ClearMsg:
-		m.flash.Clear(msg)
+	case toastExpiredMsg:
+		m.dismissToast(toastID(msg))
 		return m, nil
 
 	case inlineEditMsg:
@@ -1575,16 +1589,14 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.refreshing = false
+		m.showRefreshStatus = false
+		m.dismissToast(m.refreshToast)
+		m.refreshToast = 0
 		if msg.err != nil {
-			m.showRefreshStatus = false
 			return m, tea.Batch(
 				tuiFlashMessage(&m, "Refresh failed: "+msg.err.Error(), true),
 				m.rescheduleRefresh(),
 			)
-		}
-		if m.showRefreshStatus {
-			m.showRefreshStatus = false
-			m.clearToast()
 		}
 		m.lastRefreshAt = time.Now()
 		m.resumeTimeCutoff = nil
@@ -1656,6 +1668,9 @@ func (m tuiModel) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 	idx := m.resolveIndex(msg.key, msg.index)
 	if idx < 0 {
+		if msg.action == tuiActionClosed && msg.ref != "" {
+			return m, m.actionFlash(msg)
+		}
 		return m, nil // PR no longer in list (removed by refresh)
 	}
 	pr := m.rows[idx].Item.PR
@@ -1696,10 +1711,14 @@ func (m *tuiModel) actionFlash(msg actionMsg) tea.Cmd {
 		return m.approvalFlash(msg)
 	}
 	if msg.err != nil {
+		detail := fmt.Sprint(withGitHubErrorDetail(msg.err))
+		if msg.action == tuiActionClosed && msg.ref != "" {
+			return flashResult(m, "Close failed:", msg.ref+": "+detail, "", true)
+		}
 		return flashResult(
 			m,
 			msg.action.String()+" failed:",
-			fmt.Sprintf("%v", withGitHubErrorDetail(msg.err)),
+			detail,
 			"",
 			true,
 		)
@@ -2180,7 +2199,7 @@ func (m tuiModel) viewList() tea.View {
 			bloom.Fixed(tuiScrollbarWidth, verticalScrollbar(screen.listScrollbar())),
 		)
 	}
-	if len(visible) == 0 && !m.dismissedEmpty && m.flash.Msg == "" && m.help == nil &&
+	if len(visible) == 0 && !m.dismissedEmpty && m.toasts.count == 0 && m.help == nil &&
 		!m.showOptions && !m.confirmUsesDialog() {
 		body = bloom.Overlay(body, m.emptyLayer(viewport))
 	}

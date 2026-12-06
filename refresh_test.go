@@ -294,10 +294,10 @@ func TestFocusCatchupKeepsToastQuiet(t *testing.T) {
 	m.lastRefreshAt = time.Now()
 	m.items[0].PR.statusFetchedAt = time.Now().Add(-2*time.Minute - time.Second)
 	m.rows[0].Item = m.items[0]
-	require.Empty(t, m.flash.Msg)
+	require.Empty(t, m.toasts.latest().text)
 	m.lastRefreshAt = time.Now().Add(-4*time.Minute - time.Second)
 	m.refreshing = true
-	require.Empty(t, m.flash.Msg)
+	require.Empty(t, m.toasts.latest().text)
 }
 
 func TestGraphQLQueriesPreserveConditionalResponses(t *testing.T) {

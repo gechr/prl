@@ -71,7 +71,7 @@ func (m *tuiModel) openDetail(idx int, from fx.Direction) tea.Cmd {
 	}
 	m.detailLoading = true
 	m.detailAwaitKey, m.detailAwaitFrom = key, from
-	flashPending(m, "Fetching", &pr)
+	m.detailToast = flashPending(m, "Fetching", &pr)
 	return m.fetchDetailCmd(idx)
 }
 
@@ -117,6 +117,8 @@ func (m *tuiModel) handleDetailFetched(msg detailFetchedMsg) tea.Cmd {
 	}
 	from := m.detailAwaitFrom
 	if awaited {
+		m.dismissToast(m.detailToast)
+		m.detailToast = 0
 		m.detailLoading = false
 		m.detailAwaitKey, m.detailAwaitFrom = "", 0
 	}
@@ -132,7 +134,6 @@ func (m *tuiModel) handleDetailFetched(msg detailFetchedMsg) tea.Cmd {
 	}
 	if idx < 0 {
 		if awaited {
-			m.clearToast()
 			return m.resumeOpenReview()
 		}
 		return nil
@@ -179,7 +180,6 @@ func (m *tuiModel) showDetail(key prKey, detail PRDetail, idx int, from fx.Direc
 	m.detailKey, m.view = key, tuiViewDetail
 	m.setDetailContent(detail)
 	m.detailView.setOffset(0)
-	m.clearToast()
 	var prefetch tea.Cmd
 	if _, next := m.detailNeighbors(); next >= 0 {
 		pr := m.rows[next].Item.PR

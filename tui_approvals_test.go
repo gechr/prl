@@ -181,7 +181,11 @@ func TestApprovalFailureRestoresRow(t *testing.T) {
 	require.Empty(t, m.pendingApprovals)
 	require.False(t, m.rows[0].Item.PR.viewerApproved)
 	require.True(t, m.rows[0].Item.PR.viewerApprovalLoaded)
-	require.Equal(t, "Approve failed: owner/repo#1: approve failed", ansi.Strip(m.flash.Msg))
+	require.Equal(
+		t,
+		"Approve failed: owner/repo#1: approve failed",
+		ansi.Strip(m.toasts.latest().text),
+	)
 }
 
 func TestApprovalFailureKeepsRowHiddenWhenNewFilterExcludesIt(t *testing.T) {
@@ -208,7 +212,11 @@ func TestApprovalFailureAfterRowLeftListRefreshes(t *testing.T) {
 	require.NotNil(t, cmd)
 	require.True(t, m.refreshing)
 	require.Empty(t, m.pendingApprovals)
-	require.Equal(t, "Approve failed: owner/repo#1: approve failed", ansi.Strip(m.flash.Msg))
+	require.Equal(
+		t,
+		"Approve failed: owner/repo#1: approve failed",
+		ansi.Strip(m.toasts.latest().text),
+	)
 }
 
 func TestApprovalSuccessAfterRowLeftListSettles(t *testing.T) {
@@ -222,7 +230,7 @@ func TestApprovalSuccessAfterRowLeftListSettles(t *testing.T) {
 
 	require.Empty(t, m.pendingApprovals)
 	require.False(t, m.refreshing)
-	require.Equal(t, "Approved owner/repo#1", ansi.Strip(m.flash.Msg))
+	require.Equal(t, "Approved owner/repo#1", ansi.Strip(m.toasts.latest().text))
 	require.Equal(t, 2, m.items[0].PR.Number)
 	require.Equal(t, 2, m.rows[0].Item.PR.Number)
 }
@@ -509,7 +517,7 @@ func TestApproveMergeFailureKeepsSuccessfulApproval(t *testing.T) {
 	require.Empty(t, m.pendingApprovals)
 	require.True(t, isViewerApproved(m.rows[0].Item.PR))
 	require.False(t, isShown(m, key))
-	require.True(t, m.flash.Err)
+	require.True(t, m.toasts.latest().isErr)
 }
 
 func TestApproveMergeBatchSettlesApprovalAndMergeFailures(t *testing.T) {
@@ -534,7 +542,7 @@ func TestApproveMergeBatchSettlesApprovalAndMergeFailures(t *testing.T) {
 	require.False(t, isViewerApproved(m.rows[1].Item.PR))
 	require.False(t, isShown(m, k1))
 	require.True(t, isShown(m, k2))
-	require.True(t, m.flash.Err)
+	require.True(t, m.toasts.latest().isErr)
 }
 
 // diffTestModel shows the first PR's diff with the rest queued.

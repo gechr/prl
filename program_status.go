@@ -65,16 +65,23 @@ func completedProgramState(err error) clog.ProgramState {
 }
 
 // actionDoneMsg carries a tracked action's result back to the TUI.
-type actionDoneMsg struct{ msg tea.Msg }
+type actionDoneMsg struct {
+	msg   tea.Msg
+	toast toastID
+}
 
 // trackAction counts cmd as running until its result arrives. cmd must be a
 // single action, not a batch, so its result marks the action as finished.
 func (m *tuiModel) trackAction(cmd tea.Cmd) tea.Cmd {
+	return m.trackActionWithToast(cmd, 0)
+}
+
+func (m *tuiModel) trackActionWithToast(cmd tea.Cmd, toast toastID) tea.Cmd {
 	if cmd == nil {
 		return nil
 	}
 	m.actionsInFlight++
-	return func() tea.Msg { return actionDoneMsg{msg: cmd()} }
+	return func() tea.Msg { return actionDoneMsg{msg: cmd(), toast: toast} }
 }
 
 // readDoneMsg settles a background read even if its result is stale.
@@ -102,14 +109,14 @@ func watchProgramStatus(fetching bool, validating int, failed bool) clog.Program
 
 func (m tuiModel) programStatus() (clog.ProgramState, clog.ProgramStatusKind) {
 	switch {
-	case m.confirmAction == tuiActionInfo && m.flash.Err:
+	case m.confirmAction == tuiActionInfo && m.toasts.hasError():
 		return clog.ProgramStateError, ""
 	case m.confirmAction != "":
 		if m.confirmHasInput || (m.confirmCmd == nil && m.confirmCmdFn == nil) {
 			return clog.ProgramStateBlocked, clog.ProgramStatusKindQuestion
 		}
 		return clog.ProgramStateBlocked, clog.ProgramStatusKindPermission
-	case m.flash.Err:
+	case m.toasts.hasError():
 		return clog.ProgramStateError, ""
 	case m.refreshing || m.changedRefreshInFlight || m.diffLoading || m.detailLoading ||
 		len(m.pendingApprovals) > 0 || m.actionsInFlight > 0 || m.readsInFlight > 0:

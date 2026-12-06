@@ -38,12 +38,25 @@ func openPlainConfirm(t *testing.T, m tuiModel) tuiModel {
 	return m
 }
 
+func holdPlainConfirm(m *tuiModel) func() {
+	pending, release := holdTUIRequest()
+	cmd := m.confirmCmd
+	m.confirmCmd = func() tea.Msg {
+		msg := cmd()
+		<-pending
+		return msg
+	}
+	return release
+}
+
 func TestPlainConfirmDialogYAccepts(t *testing.T) {
 	m := plainConfirmModel()
 	started := make(chan int, 1)
 	m.confirmOnAccept = func(m *tuiModel) { started <- m.actionsInFlight }
 	ran := make(chan struct{})
 	m.confirmCmd = func() tea.Msg { close(ran); return confirmDoneMsg{} }
+	release := holdPlainConfirm(&m)
+	defer release()
 	h := newTUIHarness(t, openPlainConfirm(t, m))
 	screen := h.Wait(m.confirmPrompt).Key("y").Wait("Approving").AssertNot(m.confirmPrompt).View()
 	require.Equal(t, 1, strings.Count(screen, "Approving"))
@@ -72,6 +85,8 @@ func TestPlainConfirmDialogClickButtons(t *testing.T) {
 	for _, button := range []string{"Yes", "No"} {
 		t.Run(button, func(t *testing.T) {
 			m := openPlainConfirm(t, plainConfirmModel())
+			release := holdPlainConfirm(&m)
+			defer release()
 			h := newTUIHarness(t, m)
 			h.Locate(reel.Contains(m.confirmPrompt)).LeftClick()
 			h.Locate(reel.Contains(button)).Offset(1, 0).LeftClick().WaitNot(m.confirmPrompt)
@@ -96,7 +111,7 @@ func TestConfirmButtonReleaseUsesRetainedRoot(t *testing.T) {
 	press := tea.MouseClickMsg{X: no.Min.X, Y: no.Min.Y, Button: tea.MouseLeft}
 	painted.OnMouse(press)
 	m, _ = updateModel(t, m, press)
-	m.flash.Msg = "Updated"
+	m.toasts.push("Updated", false, false)
 	require.NotEqual(t, painted.Content, m.View().Content)
 	release := tea.MouseReleaseMsg(press)
 	painted.OnMouse(release)
@@ -184,6 +199,8 @@ func TestLongConfirmPromptsWrapInSplitPane(t *testing.T) {
 	pr.Repository.NameWithOwner = "example/" + pr.Repository.Name
 	m.confirmPrompt = "Approve " + styledRef(&pr) + "?"
 	m.confirmSubject = pr.Ref()
+	release := holdPlainConfirm(&m)
+	defer release()
 	h := newTUIHarness(t, openPlainConfirm(t, m))
 	h.Wait("name#42?").Assert("Approve").Assert(" No ")
 	h.Locate(reel.Contains(" Yes ")).LeftClick().Wait("Approving")
@@ -374,9 +391,14 @@ func TestInputConfirmDialogSubmitsTrimmedText(t *testing.T) {
 	m.confirmHasInput = true
 	m.confirmCmd = nil
 	submitted := make(chan string, 1)
+	pending, release := holdTUIRequest()
+	defer release()
 	m.confirmCmdFn = func(s confirmSubmission) tea.Cmd {
 		submitted <- s.Input
-		return func() tea.Msg { return confirmDoneMsg{} }
+		return func() tea.Msg {
+			<-pending
+			return confirmDoneMsg{}
+		}
 	}
 	m.syncConfirmDialog()
 	h := newTUIHarness(t, m)

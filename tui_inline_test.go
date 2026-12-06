@@ -473,9 +473,9 @@ func TestInlinePostKeepsScrollPosition(t *testing.T) {
 		require.Positive(t, top)
 
 		m, _ = updateModel(t, m, inlinePostedMsg{editor: m.inline})
-		require.Equal(t, "Comment posted", m.flash.Msg)
+		require.Equal(t, "Comment posted", m.toasts.latest().text)
 		m.View()
-		panel, ok := m.diffView.root.Frame().Rect(statusToastID)
+		panel, ok := m.diffView.root.Frame().Rect(m.toasts.latest().layerID())
 		require.True(t, ok)
 		require.Equal(t, m.width-2, panel.Max.X)
 		require.Equal(t, top, m.diffView.offset())

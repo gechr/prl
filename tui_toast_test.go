@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -12,13 +14,87 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestPRCloseToastsStackAndCompleteIndependently(t *testing.T) {
+	prs := []PullRequest{approvalTestPR(1), approvalTestPR(2), approvalTestPR(3)}
+	m := listTUIModel(prs...)
+	m.actions = testActionRunner(t, func(req *http.Request) (*http.Response, error) {
+		require.Equal(t, http.MethodPatch, req.Method)
+		return jsonResponse(req, http.StatusOK, "{}"), nil
+	})
+	var done []actionDoneMsg
+	for _, pr := range prs {
+		m.cursor = m.resolveIndex(makePRKey(pr), -1)
+		require.NotEqual(t, -1, m.cursor)
+		m, _ = pressKey(t, m, tuiKeybindClose)
+		model, cmd := m.confirmAccept()
+		var ok bool
+		m, ok = model.(tuiModel)
+		require.True(t, ok)
+		require.NotNil(t, cmd)
+		msg, ok := cmd().(actionDoneMsg)
+		require.True(t, ok)
+		done = append(done, msg)
+	}
+
+	render := func(m tuiModel) []string {
+		return toastLabels(
+			bloom.Render(m.width, m.height, m.withStatusToast(bloom.Space(), m.height)),
+		)
+	}
+	third := "│ Closing " + prs[2].Ref() + " │"
+	require.Equal(
+		t,
+		[]string{"│ Closing " + prs[0].Ref() + " │", "│ Closing " + prs[1].Ref() + " │", third},
+		render(m),
+	)
+
+	m, _ = updateModel(t, m, done[1])
+	m, _ = updateModel(t, m, done[0])
+	first := "│ Closed " + prs[0].Ref() + " │"
+	second := "│ Closed " + prs[1].Ref() + " │"
+	require.Equal(t, []string{first, second, third}, render(m))
+
+	m, _ = updateModel(t, m, toastExpiredMsg(done[1].toast))
+	require.Equal(t, []string{first, third}, render(m))
+}
+
+func TestStatusToastStackFitsViewport(t *testing.T) {
+	m := listTUIModel(approvalTestPR(1))
+	for i := 1; i <= 6; i++ {
+		tuiFlashMessage(&m, fmt.Sprintf("Operation %d complete", i), false)
+	}
+	m, _ = updateModel(t, m, toastExpiredMsg(1))
+	require.Equal(t, maxStatusToasts, m.toasts.count)
+
+	for height, want := range map[int]int{3: 1, 8: 2, 20: 5} {
+		body := m.withStatusToast(bloom.Space(), height)
+		got := toastLabels(bloom.Render(m.width, height, body))
+		var labels []string
+		for i := 7 - want; i <= 6; i++ {
+			labels = append(labels, fmt.Sprintf("│ Operation %d complete │", i))
+		}
+		require.Equal(t, labels, got)
+	}
+}
+
+func toastLabels(screen string) []string {
+	var labels []string
+	for line := range strings.SplitSeq(ansi.Strip(screen), nl) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "│ ") {
+			labels = append(labels, line)
+		}
+	}
+	return labels
+}
+
 func TestStatusToastUsesFormBackground(t *testing.T) {
 	for name, background := range map[string]string{"dark": "#17212b", "light": "#f1f4f7"} {
 		t.Run(name, func(t *testing.T) {
 			m := nativeDiffModel(t, 90, TUIDiffConfig{})
 			bg := lg.Color(background)
 			m, _ = updateModel(t, m, tea.BackgroundColorMsg{Color: bg})
-			m.flash.Set("Saved draft", false)
+			m.toasts.push("Saved draft", false, false)
 			h := newTUIHarness(t, m)
 			label := h.Locate(reel.Contains("│ Saved draft │"))
 			for dy := -1; dy <= 1; dy++ {
@@ -66,7 +142,7 @@ func TestStatusToastEllipsisMarksTruncation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m := listTUIModel(approvalTestPR(1))
 			m.width = 24
-			m.flash.Msg = tc.msg
+			m.toasts.push(tc.msg, false, false)
 			toast := m.withStatusToast(bloom.Space(), tc.height)
 			got := strings.Split(ansi.Strip(bloom.Render(m.width, tc.height, toast)), nl)
 			require.Equal(t, tc.want, got)

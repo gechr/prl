@@ -66,12 +66,14 @@ func (m tuiModel) renderViewWithDiffBanner() tea.View {
 }
 
 func (m tuiModel) diffBannerMarker() string {
-	if m.view != tuiViewDiff || m.diffKey != "" || !m.diffLoading || m.flash.Err || m.quitting {
+	if m.view != tuiViewDiff || m.diffKey != "" || !m.diffLoading || m.toasts.count != 1 ||
+		m.quitting {
 		return ""
 	}
-	message := m.flash.Msg
+	toast := m.toasts.latest()
+	message := toast.text
 	label := ansi.Strip(message)
-	if !strings.HasPrefix(label, statusDiffing+" ") ||
+	if !toast.pending || !strings.HasPrefix(label, statusDiffing+" ") ||
 		strings.ContainsFunc(label, func(r rune) bool {
 			return r < ' ' || r > '~'
 		}) {
@@ -85,7 +87,11 @@ func (m tuiModel) diffBannerMarker() string {
 		return ""
 	}
 	text := bloom.Text(message).NoWrap().Style(m.styles.statusOK)
-	panel := bloom.Render(width, box.GetVerticalFrameSize()+1, m.statusToastPanel(box, text))
+	panel := bloom.Render(
+		width,
+		box.GetVerticalFrameSize()+1,
+		m.statusToastPanel(box, text, toast.pending),
+	)
 	if !m.tty {
 		panel = ansi.Strip(panel)
 	}

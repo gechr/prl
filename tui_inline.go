@@ -123,7 +123,10 @@ func (m *tuiModel) inlineMouse(reader *reviewViewport, mouse tea.MouseMsg) (tea.
 		return nil, false
 	}
 	frame := m.screen.inputFrame(reader.root)
-	if at := mouse.Mouse(); frameHit(frame, at.X, at.Y) == statusToastID {
+	if at := mouse.Mouse(); strings.HasPrefix(
+		string(frameHit(frame, at.X, at.Y)),
+		statusToastPrefix,
+	) {
 		// The gutter handles raw coordinates. Treat the toast like a point outside the diff.
 		frame = nil
 	}

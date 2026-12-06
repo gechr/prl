@@ -223,7 +223,7 @@ func TestInlinePostFinishesAfterNavigation(t *testing.T) {
 			case "edited elsewhere":
 				require.Equal(t, "Newer text", m.inlineDrafts[e.target].body)
 			case "failed":
-				require.True(t, m.flash.Err)
+				require.True(t, m.toasts.latest().isErr)
 				require.Equal(t, "Pending text", m.inlineDrafts[e.target].body)
 			}
 		})
