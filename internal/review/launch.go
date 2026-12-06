@@ -19,16 +19,6 @@ import (
 )
 
 const (
-	aiReviewLauncherNone            aiReviewLauncher = ""
-	aiReviewLauncherGhostty         aiReviewLauncher = emulator.Ghostty
-	aiReviewLauncherHerdr           aiReviewLauncher = emulator.Herdr
-	aiReviewLauncherITerm2          aiReviewLauncher = emulator.ITerm2
-	aiReviewLauncherKitty           aiReviewLauncher = emulator.Kitty
-	aiReviewLauncherRex             aiReviewLauncher = emulator.Rex
-	aiReviewLauncherWindowsTerminal aiReviewLauncher = emulator.WindowsTerminal
-)
-
-const (
 	ProviderOptionLabel = "Provider"
 	ModelOptionLabel    = "Model"
 	EffortOptionLabel   = "Effort"
@@ -36,6 +26,16 @@ const (
 
 	YoloNo  = "no"
 	YoloYes = "yes"
+)
+
+const (
+	aiReviewLauncherNone            aiReviewLauncher = ""
+	aiReviewLauncherGhostty         aiReviewLauncher = emulator.Ghostty
+	aiReviewLauncherHerdr           aiReviewLauncher = emulator.Herdr
+	aiReviewLauncherITerm2          aiReviewLauncher = emulator.ITerm2
+	aiReviewLauncherKitty           aiReviewLauncher = emulator.Kitty
+	aiReviewLauncherRex             aiReviewLauncher = emulator.Rex
+	aiReviewLauncherWindowsTerminal aiReviewLauncher = emulator.WindowsTerminal
 )
 
 // rexReviewShellScript runs the launch file, then replaces itself with the
@@ -67,39 +67,6 @@ type herdrTabCreateResponse struct {
 			PaneID string `json:"pane_id"`
 		} `json:"root_pane"`
 	} `json:"result"`
-}
-
-func currentAIReviewLauncher() aiReviewLauncher {
-	// Herdr runs on top of a host emulator, so it wins: in a Herdr session the
-	// review belongs in a Herdr tab.
-	detected := emulator.Detect()
-	if detected == emulator.Herdr {
-		if _, err := exec.LookPath("herdr"); err == nil {
-			return aiReviewLauncherHerdr
-		}
-	}
-	if detected == emulator.Rex {
-		if _, err := exec.LookPath("rex"); err == nil {
-			return aiReviewLauncherRex
-		}
-	}
-	if xos.IsLinux() && os.Getenv("WSL_DISTRO_NAME") != "" && os.Getenv("WT_SESSION") != "" {
-		return aiReviewLauncherWindowsTerminal
-	}
-	if !xos.IsDarwin() {
-		return aiReviewLauncherNone
-	}
-	switch detected {
-	case emulator.Kitty:
-		if _, err := exec.LookPath("kitty"); err == nil {
-			return aiReviewLauncherKitty
-		}
-	case emulator.Ghostty:
-		return aiReviewLauncherGhostty
-	case emulator.ITerm2:
-		return aiReviewLauncherITerm2
-	}
-	return aiReviewLauncherNone
 }
 
 func HasLauncher() bool { return currentAIReviewLauncher() != aiReviewLauncherNone }
@@ -196,6 +163,39 @@ func Launch(
 	}
 	dispatched = true
 	return nil
+}
+
+func currentAIReviewLauncher() aiReviewLauncher {
+	// Herdr runs on top of a host emulator, so it wins: in a Herdr session the
+	// review belongs in a Herdr tab.
+	detected := emulator.Detect()
+	if detected == emulator.Herdr {
+		if _, err := exec.LookPath("herdr"); err == nil {
+			return aiReviewLauncherHerdr
+		}
+	}
+	if detected == emulator.Rex {
+		if _, err := exec.LookPath("rex"); err == nil {
+			return aiReviewLauncherRex
+		}
+	}
+	if xos.IsLinux() && os.Getenv("WSL_DISTRO_NAME") != "" && os.Getenv("WT_SESSION") != "" {
+		return aiReviewLauncherWindowsTerminal
+	}
+	if !xos.IsDarwin() {
+		return aiReviewLauncherNone
+	}
+	switch detected {
+	case emulator.Kitty:
+		if _, err := exec.LookPath("kitty"); err == nil {
+			return aiReviewLauncherKitty
+		}
+	case emulator.Ghostty:
+		return aiReviewLauncherGhostty
+	case emulator.ITerm2:
+		return aiReviewLauncherITerm2
+	}
+	return aiReviewLauncherNone
 }
 
 // buildWSLReviewCommand loads the user's interactive login environment, then
