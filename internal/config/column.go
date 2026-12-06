@@ -29,11 +29,6 @@ var ColumnNames = []string{
 	constant.ValueURL,
 }
 
-// knownColumn reports whether name is a recognised column.
-func knownColumn(name string) bool {
-	return slices.Contains(ColumnNames, name)
-}
-
 // NormalizeColumns lowercases and trims column names.
 func NormalizeColumns(values []string) []string {
 	var cols []string
@@ -44,4 +39,9 @@ func NormalizeColumns(values []string) []string {
 		}
 	}
 	return cols
+}
+
+// knownColumn reports whether name is a recognised column.
+func knownColumn(name string) bool {
+	return slices.Contains(ColumnNames, name)
 }

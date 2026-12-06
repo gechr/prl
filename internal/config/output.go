@@ -2,25 +2,16 @@ package config
 
 import "github.com/gechr/prl/internal/constant"
 
+const (
+	OutputTable OutputFormat = iota
+	OutputBullet
+	OutputJSON
+	OutputRepo
+	OutputURL
+)
+
 // OutputFormat determines how results are rendered.
 type OutputFormat int
-
-func ParseOutputFormat(s string) (OutputFormat, bool) {
-	switch s {
-	case constant.ValueTable, "t":
-		return OutputTable, true
-	case constant.ValueURL, "u":
-		return OutputURL, true
-	case constant.ValueBullet, "b":
-		return OutputBullet, true
-	case constant.OutputJSON, "j":
-		return OutputJSON, true
-	case constant.ValueRepo, "r":
-		return OutputRepo, true
-	default:
-		return 0, false
-	}
-}
 
 func (f OutputFormat) String() string {
 	switch f {
@@ -39,10 +30,19 @@ func (f OutputFormat) String() string {
 	}
 }
 
-const (
-	OutputTable OutputFormat = iota
-	OutputBullet
-	OutputJSON
-	OutputRepo
-	OutputURL
-)
+func ParseOutputFormat(s string) (OutputFormat, bool) {
+	switch s {
+	case constant.ValueTable, "t":
+		return OutputTable, true
+	case constant.ValueURL, "u":
+		return OutputURL, true
+	case constant.ValueBullet, "b":
+		return OutputBullet, true
+	case constant.OutputJSON, "j":
+		return OutputJSON, true
+	case constant.ValueRepo, "r":
+		return OutputRepo, true
+	default:
+		return 0, false
+	}
+}

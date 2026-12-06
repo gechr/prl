@@ -1,5 +1,10 @@
 package config
 
+const (
+	KeyTUISortKey   = keyTUISortKey
+	KeyTUISortOrder = keyTUISortOrder
+)
+
 // Exposed for black-box tests.
 var (
 	ConfiguredPresets    = configuredPresets
@@ -9,9 +14,4 @@ var (
 	StatePath            = statePath
 	ValidatePresets      = validatePresets
 	ValidateTimePresets  = validateTimePresets
-)
-
-const (
-	KeyTUISortKey   = keyTUISortKey
-	KeyTUISortOrder = keyTUISortOrder
 )

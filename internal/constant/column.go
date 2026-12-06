@@ -1,5 +1,6 @@
 package constant
 
+// Column names accepted by --columns and default.columns.
 const (
 	ColAuthor = "author"
 	ColI      = "i"

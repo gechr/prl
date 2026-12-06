@@ -7,15 +7,60 @@ import (
 	xslices "github.com/gechr/x/slices"
 )
 
+const (
+	ClaudeReviewModelSonnet    = "sonnet"
+	ClaudeReviewModelOpus      = "opus"
+	ClaudeReviewModelFable     = "fable"
+	CodexReviewModel62Sol      = "gpt-6.2-sol"
+	CodexReviewModel62Astra    = "gpt-6.2-astra"
+	CodexReviewModel61Terra    = "gpt-6.1-terra"
+	CodexReviewModel61Sol      = "gpt-6.1-sol"
+	CodexReviewModel6Astra     = "gpt-6-astra"
+	CodexReviewModel6Sol       = "gpt-6-sol"
+	CodexReviewModel6Luna      = "gpt-6-luna"
+	CodexReviewModel56Sol      = "gpt-5.6-sol"
+	CodexReviewModel56Terra    = "gpt-5.6-terra"
+	CodexReviewModel56Luna     = "gpt-5.6-luna"
+	ClaudeReviewEffortLow      = "low"
+	ClaudeReviewEffortMedium   = "medium"
+	ClaudeReviewEffortHigh     = "high"
+	ClaudeReviewEffortXHigh    = "xhigh"
+	ClaudeReviewEffortMax      = "max"
+	ClaudeReviewEffortAuto     = "auto"
+	CodexReviewEffortLow       = "low"
+	CodexReviewEffortMedium    = "medium"
+	CodexReviewEffortHigh      = "high"
+	CodexReviewEffortXHigh     = "xhigh"
+	CodexReviewEffortMax       = "max"
+	CodexReviewEffortUltra     = "ultra"
+	GeminiReviewEffortLow      = "low"
+	GeminiReviewEffortMedium   = "medium"
+	GeminiReviewEffortHigh     = "high"
+	geminiReviewEffortXHigh    = "xhigh"
+	GeminiReviewModel31Pro     = "gemini-3.1-pro"
+	GeminiReviewModel36Flash   = "gemini-3.6-flash"
+	GeminiReviewModel37Flash   = "gemini-3.7-flash"
+	GeminiReviewModel38Flash   = "gemini-3.8-flash"
+	GeminiReviewModel4Argon    = "gemini-4-argon"
+	GeminiReviewModel4Neon     = "gemini-4-neon"
+	GeminiReviewModel4Carbon   = "gemini-4-carbon"
+	GeminiReviewModel4Hydrogen = "gemini-4-hydrogen"
+	geminiModelPattern31Pro    = "gemini-3.1-pro*"
+	geminiModelPatternAll      = "*"
+)
+
+var GeminiReviewConfig = reviewProviderConfig{
+	Models: ReviewChoices([]string{
+		GeminiReviewModel4Neon, GeminiReviewModel4Carbon, GeminiReviewModel4Hydrogen,
+		GeminiReviewModel37Flash, GeminiReviewModel36Flash, GeminiReviewModel31Pro,
+	}),
+	defaultModel: GeminiReviewModel4Neon,
+}
+
 var builtInReviewProviderChoices = []Choice{
 	{Label: string(ReviewProviderClaude), Value: string(ReviewProviderClaude)},
 	{Label: string(ReviewProviderCodex), Value: string(ReviewProviderCodex)},
 	{Label: string(ReviewProviderGemini), Value: string(ReviewProviderGemini)},
-}
-
-type reviewProviderConfig struct {
-	Models       []Choice `json:"-"`
-	defaultModel string
 }
 
 var claudeReviewConfig = reviewProviderConfig{
@@ -41,134 +86,6 @@ var codexReviewConfig = reviewProviderConfig{
 		{Label: CodexReviewModel56Luna, Value: CodexReviewModel56Luna},
 	},
 	defaultModel: CodexReviewModel62Astra,
-}
-
-var GeminiReviewConfig = reviewProviderConfig{
-	Models: ReviewChoices([]string{
-		GeminiReviewModel4Neon, GeminiReviewModel4Carbon, GeminiReviewModel4Hydrogen,
-		GeminiReviewModel37Flash, GeminiReviewModel36Flash, GeminiReviewModel31Pro,
-	}),
-	defaultModel: GeminiReviewModel4Neon,
-}
-
-func reviewConfig(cfg *Config, provider ReviewProvider) reviewProviderConfig {
-	base := builtInReviewConfig(provider)
-	if cfg == nil {
-		return base
-	}
-
-	override := cfg.TUI.Review.providerConfig(provider)
-	if len(override.Models) > 0 {
-		base.Models = ReviewChoices(override.Models)
-	}
-
-	if !IsChoiceValue(base.Models, base.defaultModel) && len(base.Models) > 0 {
-		base.defaultModel = base.Models[0].Value
-	}
-
-	return base
-}
-
-func builtInReviewConfig(provider ReviewProvider) reviewProviderConfig {
-	switch provider {
-	case ReviewProviderCodex:
-		return codexReviewConfig
-	case ReviewProviderGemini:
-		return GeminiReviewConfig
-	case ReviewProviderClaude, ReviewProviderUnknown:
-		return claudeReviewConfig
-	}
-	return claudeReviewConfig
-}
-
-func ReviewChoices(values []string) []Choice {
-	return xslices.Map(values, func(value string) Choice {
-		return Choice{Label: value, Value: value}
-	})
-}
-
-func IsChoiceValue(choices []Choice, value string) bool {
-	for _, choice := range choices {
-		if choice.Value == value {
-			return true
-		}
-	}
-	return false
-}
-
-func ReviewProviderChoices(cfg *Config) []Choice {
-	if cfg == nil || len(cfg.TUI.Review.Enabled) == 0 {
-		return builtInReviewProviderChoices
-	}
-	return ReviewChoices(cfg.TUI.Review.Enabled)
-}
-
-func ReviewModelChoices(cfg *Config, provider ReviewProvider) []Choice {
-	return reviewConfig(cfg, provider).Models
-}
-
-func DefaultReviewModel(cfg *Config, provider ReviewProvider) string {
-	return reviewConfig(cfg, provider).defaultModel
-}
-
-func ReviewEffortChoices(cfg *Config, provider ReviewProvider, model string) []Choice {
-	if model == "" {
-		model = DefaultReviewModel(cfg, provider)
-	}
-	return ReviewEffortChoicesForModel(cfg, provider, model)
-}
-
-func DefaultReviewEffort(cfg *Config, provider ReviewProvider, model string) string {
-	if model == "" {
-		model = DefaultReviewModel(cfg, provider)
-	}
-	return defaultReviewEffortForModel(cfg, provider, model)
-}
-
-func ReviewEffortChoicesForModel(
-	cfg *Config,
-	provider ReviewProvider,
-	model string,
-) []Choice {
-	if cfg != nil {
-		override := cfg.TUI.Review.providerConfig(provider)
-		if len(override.Efforts) > 0 {
-			return ReviewChoices(override.Efforts)
-		}
-	}
-	switch provider {
-	case ReviewProviderCodex:
-		return matchingReviewEffortRule(codexEffortRules, model).choices
-	case ReviewProviderGemini:
-		return matchingReviewEffortRule(geminiEffortRules, model).choices
-	case ReviewProviderClaude, ReviewProviderUnknown:
-		return matchingReviewEffortRule(claudeEffortRules, model).choices
-	}
-	return nil
-}
-
-func defaultReviewEffortForModel(cfg *Config, provider ReviewProvider, model string) string {
-	if cfg != nil {
-		override := cfg.TUI.Review.providerConfig(provider)
-		if len(override.Efforts) > 0 {
-			return override.Efforts[0]
-		}
-	}
-	switch provider {
-	case ReviewProviderCodex:
-		return matchingReviewEffortRule(codexEffortRules, model).def
-	case ReviewProviderGemini:
-		return matchingReviewEffortRule(geminiEffortRules, model).def
-	case ReviewProviderClaude, ReviewProviderUnknown:
-		return matchingReviewEffortRule(claudeEffortRules, model).def
-	}
-	return ""
-}
-
-type reviewEffortRule struct {
-	pattern string
-	choices []Choice
-	def     string
 }
 
 var claudeEffortRules = []reviewEffortRule{
@@ -321,13 +238,81 @@ var geminiEffortRules = []reviewEffortRule{
 	},
 }
 
-func matchingReviewEffortRule(rules []reviewEffortRule, model string) reviewEffortRule {
-	for _, rule := range rules {
-		if MatchesPattern(rule.pattern, model) {
-			return rule
+type reviewProviderConfig struct {
+	Models       []Choice `json:"-"`
+	defaultModel string
+}
+
+type reviewEffortRule struct {
+	pattern string
+	choices []Choice
+	def     string
+}
+
+func ReviewChoices(values []string) []Choice {
+	return xslices.Map(values, func(value string) Choice {
+		return Choice{Label: value, Value: value}
+	})
+}
+
+func IsChoiceValue(choices []Choice, value string) bool {
+	for _, choice := range choices {
+		if choice.Value == value {
+			return true
 		}
 	}
-	return reviewEffortRule{}
+	return false
+}
+
+func ReviewProviderChoices(cfg *Config) []Choice {
+	if cfg == nil || len(cfg.TUI.Review.Enabled) == 0 {
+		return builtInReviewProviderChoices
+	}
+	return ReviewChoices(cfg.TUI.Review.Enabled)
+}
+
+func ReviewModelChoices(cfg *Config, provider ReviewProvider) []Choice {
+	return reviewConfig(cfg, provider).Models
+}
+
+func DefaultReviewModel(cfg *Config, provider ReviewProvider) string {
+	return reviewConfig(cfg, provider).defaultModel
+}
+
+func ReviewEffortChoices(cfg *Config, provider ReviewProvider, model string) []Choice {
+	if model == "" {
+		model = DefaultReviewModel(cfg, provider)
+	}
+	return ReviewEffortChoicesForModel(cfg, provider, model)
+}
+
+func DefaultReviewEffort(cfg *Config, provider ReviewProvider, model string) string {
+	if model == "" {
+		model = DefaultReviewModel(cfg, provider)
+	}
+	return defaultReviewEffortForModel(cfg, provider, model)
+}
+
+func ReviewEffortChoicesForModel(
+	cfg *Config,
+	provider ReviewProvider,
+	model string,
+) []Choice {
+	if cfg != nil {
+		override := cfg.TUI.Review.providerConfig(provider)
+		if len(override.Efforts) > 0 {
+			return ReviewChoices(override.Efforts)
+		}
+	}
+	switch provider {
+	case ReviewProviderCodex:
+		return matchingReviewEffortRule(codexEffortRules, model).choices
+	case ReviewProviderGemini:
+		return matchingReviewEffortRule(geminiEffortRules, model).choices
+	case ReviewProviderClaude, ReviewProviderUnknown:
+		return matchingReviewEffortRule(claudeEffortRules, model).choices
+	}
+	return nil
 }
 
 func MatchesPattern(pattern, value string) bool {
@@ -411,48 +396,63 @@ func ReviewProviderHasEffort(cfg *Config, provider ReviewProvider, model string)
 	return len(ReviewEffortChoicesForModel(cfg, provider, model)) > 0
 }
 
-const (
-	ClaudeReviewModelSonnet    = "sonnet"
-	ClaudeReviewModelOpus      = "opus"
-	ClaudeReviewModelFable     = "fable"
-	CodexReviewModel62Sol      = "gpt-6.2-sol"
-	CodexReviewModel62Astra    = "gpt-6.2-astra"
-	CodexReviewModel61Terra    = "gpt-6.1-terra"
-	CodexReviewModel61Sol      = "gpt-6.1-sol"
-	CodexReviewModel6Astra     = "gpt-6-astra"
-	CodexReviewModel6Sol       = "gpt-6-sol"
-	CodexReviewModel6Luna      = "gpt-6-luna"
-	CodexReviewModel56Sol      = "gpt-5.6-sol"
-	CodexReviewModel56Terra    = "gpt-5.6-terra"
-	CodexReviewModel56Luna     = "gpt-5.6-luna"
-	ClaudeReviewEffortLow      = "low"
-	ClaudeReviewEffortMedium   = "medium"
-	ClaudeReviewEffortHigh     = "high"
-	ClaudeReviewEffortXHigh    = "xhigh"
-	ClaudeReviewEffortMax      = "max"
-	ClaudeReviewEffortAuto     = "auto"
-	CodexReviewEffortLow       = "low"
-	CodexReviewEffortMedium    = "medium"
-	CodexReviewEffortHigh      = "high"
-	CodexReviewEffortXHigh     = "xhigh"
-	CodexReviewEffortMax       = "max"
-	CodexReviewEffortUltra     = "ultra"
-	GeminiReviewEffortLow      = "low"
-	GeminiReviewEffortMedium   = "medium"
-	GeminiReviewEffortHigh     = "high"
-	geminiReviewEffortXHigh    = "xhigh"
-	GeminiReviewModel31Pro     = "gemini-3.1-pro"
-	GeminiReviewModel36Flash   = "gemini-3.6-flash"
-	GeminiReviewModel37Flash   = "gemini-3.7-flash"
-	GeminiReviewModel38Flash   = "gemini-3.8-flash"
-	GeminiReviewModel4Argon    = "gemini-4-argon"
-	GeminiReviewModel4Neon     = "gemini-4-neon"
-	GeminiReviewModel4Carbon   = "gemini-4-carbon"
-	GeminiReviewModel4Hydrogen = "gemini-4-hydrogen"
-	geminiModelPattern31Pro    = "gemini-3.1-pro*"
-	geminiModelPatternAll      = "*"
-)
-
 func NormalizeReviewFilterValue(value string) string {
 	return strings.ReplaceAll(strings.ToLower(value), "-", "_")
+}
+
+func reviewConfig(cfg *Config, provider ReviewProvider) reviewProviderConfig {
+	base := builtInReviewConfig(provider)
+	if cfg == nil {
+		return base
+	}
+
+	override := cfg.TUI.Review.providerConfig(provider)
+	if len(override.Models) > 0 {
+		base.Models = ReviewChoices(override.Models)
+	}
+
+	if !IsChoiceValue(base.Models, base.defaultModel) && len(base.Models) > 0 {
+		base.defaultModel = base.Models[0].Value
+	}
+
+	return base
+}
+
+func builtInReviewConfig(provider ReviewProvider) reviewProviderConfig {
+	switch provider {
+	case ReviewProviderCodex:
+		return codexReviewConfig
+	case ReviewProviderGemini:
+		return GeminiReviewConfig
+	case ReviewProviderClaude, ReviewProviderUnknown:
+		return claudeReviewConfig
+	}
+	return claudeReviewConfig
+}
+
+func defaultReviewEffortForModel(cfg *Config, provider ReviewProvider, model string) string {
+	if cfg != nil {
+		override := cfg.TUI.Review.providerConfig(provider)
+		if len(override.Efforts) > 0 {
+			return override.Efforts[0]
+		}
+	}
+	switch provider {
+	case ReviewProviderCodex:
+		return matchingReviewEffortRule(codexEffortRules, model).def
+	case ReviewProviderGemini:
+		return matchingReviewEffortRule(geminiEffortRules, model).def
+	case ReviewProviderClaude, ReviewProviderUnknown:
+		return matchingReviewEffortRule(claudeEffortRules, model).def
+	}
+	return ""
+}
+
+func matchingReviewEffortRule(rules []reviewEffortRule, model string) reviewEffortRule {
+	for _, rule := range rules {
+		if MatchesPattern(rule.pattern, model) {
+			return rule
+		}
+	}
+	return reviewEffortRule{}
 }

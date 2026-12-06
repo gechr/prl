@@ -24,10 +24,15 @@ type TUIDiffConfig struct {
 	Light          TUIDiffPalette `koanf:"light"`
 }
 
-type TUIDiffPalette struct {
-	SyntaxTheme string `koanf:"syntax_theme"`
-	AddedBG     string `koanf:"added_bg"`
-	RemovedBG   string `koanf:"removed_bg"`
+func (c TUIDiffConfig) ReviewCommentsEnabled() bool {
+	return c.ReviewComments == nil || *c.ReviewComments
+}
+
+func (c TUIDiffConfig) WrapMode() bloom.WrapMode {
+	if c.WordWrap != nil && !*c.WordWrap {
+		return bloom.WrapNone
+	}
+	return bloom.WrapChars
 }
 
 func (c TUIDiffConfig) validate() error {
@@ -62,13 +67,8 @@ func (c TUIDiffConfig) validate() error {
 	return nil
 }
 
-func (c TUIDiffConfig) ReviewCommentsEnabled() bool {
-	return c.ReviewComments == nil || *c.ReviewComments
-}
-
-func (c TUIDiffConfig) WrapMode() bloom.WrapMode {
-	if c.WordWrap != nil && !*c.WordWrap {
-		return bloom.WrapNone
-	}
-	return bloom.WrapChars
+type TUIDiffPalette struct {
+	SyntaxTheme string `koanf:"syntax_theme"`
+	AddedBG     string `koanf:"added_bg"`
+	RemovedBG   string `koanf:"removed_bg"`
 }

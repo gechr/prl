@@ -9,18 +9,6 @@ import (
 	"github.com/gechr/x/human"
 )
 
-// TUITimePresetsConfig controls the independent time filter beside the PR preset.
-type TUITimePresetsConfig struct {
-	Field   string                `koanf:"field"   yaml:"field"`
-	Filters []TUITimePresetConfig `koanf:"filters" yaml:"filters"`
-}
-
-type TUITimePresetConfig struct {
-	Name   string `koanf:"name"    yaml:"name"`
-	MaxAge string `koanf:"max_age" yaml:"max_age"`
-	Color  string `koanf:"color"   yaml:"color,omitempty"`
-}
-
 const AllTimeLabel = "All Time"
 
 const TimePresetSeparator = " │ "
@@ -32,6 +20,18 @@ var DefaultTimePresets = []TUITimePresetConfig{
 	{Name: "1 week", MaxAge: "1w"},
 	{Name: "1 month", MaxAge: "30d"},
 	{Name: "1 year", MaxAge: "1y"},
+}
+
+// TUITimePresetsConfig controls the independent time filter beside the PR preset.
+type TUITimePresetsConfig struct {
+	Field   string                `koanf:"field"   yaml:"field"`
+	Filters []TUITimePresetConfig `koanf:"filters" yaml:"filters"`
+}
+
+type TUITimePresetConfig struct {
+	Name   string `koanf:"name"    yaml:"name"`
+	MaxAge string `koanf:"max_age" yaml:"max_age"`
+	Color  string `koanf:"color"   yaml:"color,omitempty"`
 }
 
 func ConfiguredTimeField(cfg *Config) string {

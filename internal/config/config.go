@@ -26,14 +26,6 @@ import (
 
 const envPrefix = "PRL_"
 
-func Path() (string, error) {
-	dir, err := shell.ConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "prl", "config.yaml"), nil
-}
-
 // Configuration key constants.
 const (
 	keyAuthors               = "authors"
@@ -76,637 +68,6 @@ const (
 	keyTUISortOrder          = "tui.sort.order"
 	keyVCS                   = "vcs"
 )
-
-// Defaults holds default values that can be overridden by CLI flags.
-type Defaults struct {
-	Authors     []string `koanf:"authors"`
-	Bots        bool     `koanf:"bots"`
-	Columns     []string `koanf:"columns"`
-	Limit       int      `koanf:"limit"`
-	Match       string   `koanf:"match"`
-	MergeMethod string   `koanf:"merge_method"`
-	Owners      []string `koanf:"owners"`
-	Output      string   `koanf:"output"`
-	Reverse     bool     `koanf:"reverse"`
-	Sort        string   `koanf:"sort"`
-	State       string   `koanf:"state"`
-}
-
-type FeaturesConfig struct {
-	EventStreams bool `koanf:"event_streams"`
-}
-
-// SpinnerConfig holds spinner style configuration.
-type SpinnerConfig struct {
-	Style  string   `koanf:"style"`
-	Colors []string `koanf:"colors"`
-}
-
-// TUIAutoRefreshConfig holds auto-refresh settings.
-type TUIAutoRefreshConfig struct {
-	Enabled bool `koanf:"enabled" yaml:"enabled"`
-}
-
-// TUISortConfig holds sort settings persisted between TUI runs.
-type TUISortConfig struct {
-	Key   string `json:"key"   koanf:"key"   yaml:"key"`
-	Order string `json:"order" koanf:"order" yaml:"order"`
-}
-
-// TUIFiltersConfig holds persisted filter overrides for TUI mode. The yaml tags
-// allow the same type to be marshalled into the state file as a mirror of the
-// config's tui.filters subtree (booleans as bools, "no filter" as null).
-type TUIFiltersConfig struct {
-	State    string `json:"state"    koanf:"state"    yaml:"state"`
-	Draft    *bool  `json:"draft"    koanf:"draft"    yaml:"draft"`
-	Bots     *bool  `json:"bots"     koanf:"bots"     yaml:"bots"`
-	Archived *bool  `json:"archived" koanf:"archived" yaml:"archived"`
-	CI       string `json:"ci"       koanf:"ci"       yaml:"ci"`
-	Review   string `json:"review"   koanf:"review"   yaml:"review"`
-	// Preset is the name of the active preset from tui.presets.filters.
-	Preset string `json:"preset" koanf:"preset" yaml:"preset,omitempty"`
-	Time   string `json:"time"   koanf:"time"   yaml:"time,omitempty"`
-}
-
-type TUIReviewProviderConfig struct {
-	Prompt  string   `koanf:"prompt"`
-	Models  []string `koanf:"models"`
-	Efforts []string `koanf:"efforts"`
-}
-
-type TUIReviewProvidersConfig struct {
-	Claude TUIReviewProviderConfig `koanf:"claude"`
-	Codex  TUIReviewProviderConfig `koanf:"codex"`
-	Gemini TUIReviewProviderConfig `koanf:"gemini"`
-}
-
-type TUIReviewDefaultConfig struct {
-	Provider string `koanf:"provider" yaml:"provider"`
-	Model    string `koanf:"model"    yaml:"model"`
-	Effort   string `koanf:"effort"   yaml:"effort"`
-}
-
-// reviewDefaultsExplicit records which tui.review.default keys the user set in
-// the config file or environment, so persisted TUI state never overrides an
-// explicit choice.
-type reviewDefaultsExplicit struct {
-	provider bool
-	model    bool
-	effort   bool
-}
-
-type TUIReviewConfig struct {
-	Default   TUIReviewDefaultConfig   `koanf:"default"`
-	Enabled   []string                 `koanf:"enabled"`
-	Providers TUIReviewProvidersConfig `koanf:"providers"`
-}
-
-func (c TUIReviewConfig) providerConfig(provider ReviewProvider) TUIReviewProviderConfig {
-	switch provider {
-	case ReviewProviderCodex:
-		return c.Providers.Codex
-	case ReviewProviderGemini:
-		return c.Providers.Gemini
-	case ReviewProviderClaude, ReviewProviderUnknown:
-		return c.Providers.Claude
-	}
-	return c.Providers.Claude
-}
-
-// TUIStacksConfig holds stacked PR display settings.
-type TUIStacksConfig struct {
-	Enabled bool `koanf:"enabled" yaml:"enabled"`
-}
-
-// TUIAnimationsConfig controls navigation and toast animations.
-type TUIAnimationsConfig struct {
-	Enabled bool `koanf:"enabled"`
-}
-
-// TUIConfig holds TUI-specific configuration.
-type TUIConfig struct {
-	Diff         TUIDiffConfig        `koanf:"diff"`
-	Animations   TUIAnimationsConfig  `koanf:"animations"`
-	AutoRefresh  TUIAutoRefreshConfig `koanf:"refresh"`
-	Review       TUIReviewConfig      `koanf:"review"`
-	Filters      TUIFiltersConfig     `koanf:"filters"`
-	Presets      TUIPresetsConfig     `koanf:"presets"`
-	Sort         TUISortConfig        `koanf:"sort"`
-	ScreenRepair bool                 `koanf:"screen_repair"`
-	Stacks       TUIStacksConfig      `koanf:"stacks"`
-	FoldedStacks []string             `koanf:"folded_stacks"`
-}
-
-// Config holds all prl configuration.
-type Config struct {
-	// Defaults
-	Default Defaults `koanf:"default"`
-
-	Features FeaturesConfig `koanf:"features"`
-
-	// Icon settings
-	Icons string `koanf:"icons"`
-
-	// Clone settings
-	VCS string `koanf:"vcs"`
-
-	// Spinner style
-	Spinner SpinnerConfig `koanf:"spinner"`
-
-	// TUI settings
-	TUI TUIConfig `koanf:"tui"`
-
-	// Plugin binary for completions and resolution (name or path).
-	// If empty, prl auto-discovers prl-plugin-* on PATH.
-	Plugin string `koanf:"plugin"`
-
-	// Owner exclusion
-	IgnoredOwners []string `koanf:"ignored_owners"`
-
-	// Team aliases
-	TeamAliases map[string]string `koanf:"team_aliases"`
-
-	// Teams maps team names to lists of GitHub usernames.
-	Teams map[string][]string `koanf:"teams"`
-
-	// Author display names (github_username -> Display Name)
-	Authors map[string]string `koanf:"authors"`
-
-	// reviewExplicit marks the review defaults pinned by the user rather than
-	// filled in from the hardcoded defaults; koanf never touches it.
-	reviewExplicit reviewDefaultsExplicit
-}
-
-func defaultConfig() map[string]any {
-	return map[string]any{
-		keyAuthors:            map[string]string{},
-		keyIcons:              constant.ValueAuto,
-		keyVCS:                constant.VCSGit,
-		keyDefaultAuthors:     []string{constant.ValueAtMe},
-		keyDefaultBots:        true,
-		keyDefaultColumns:     []string{},
-		keyDefaultLimit:       constant.DefaultLimit,
-		keyDefaultMatch:       constant.ColTitle,
-		keyDefaultMergeMethod: "squash",
-		keyDefaultOwners:      []string{},
-		keyDefaultOutput:      constant.ValueTable,
-		keyDefaultReverse:     false,
-		keyDefaultSort:        constant.ValueName,
-		keyDefaultState:       constant.ValueOpen,
-		keyEventStreams:       false,
-		keyPlugin:             "",
-		keyIgnoredOwners:      []string{},
-		keyTeamAliases:        map[string]string{},
-		keyTeams:              map[string][]string{},
-		keySpinnerStyle:       DefaultSpinner,
-		keyTUIAutoRefresh:     true,
-		keyTUIReviewDefaultEff: DefaultReviewEffort(
-			nil,
-			DefaultReviewProvider,
-			DefaultReviewModel(nil, DefaultReviewProvider),
-		),
-		keyTUIReviewDefaultProv:  string(DefaultReviewProvider),
-		keyTUIReviewDefaultModel: DefaultReviewModel(nil, DefaultReviewProvider),
-		keyTUIReviewClaudePrompt: defaultReviewPromptTemplate(ReviewProviderClaude),
-		keyTUIReviewCodexPrompt:  defaultReviewPromptTemplate(ReviewProviderCodex),
-		keyTUIReviewGeminiPrompt: defaultReviewPromptTemplate(ReviewProviderGemini),
-		keyTUIAnimationsEnabled:  true,
-		keyTUIScreenRepair:       false,
-		keyTUIFilterArchived:     nil,
-		keyTUIFilterBots:         nil,
-		keyTUIFilterCI:           "",
-		keyTUIFilterDraft:        nil,
-		keyTUIFilterReview:       "",
-		keyTUIFilterState:        "",
-		keyTUIStacksEnabled:      true,
-		keyTUISortKey:            "",
-		keyTUISortOrder:          "",
-		// Empty so buildSpinner can pick the background-adaptive default.
-		keySpinnerColors: []string{},
-	}
-}
-
-// Load loads configuration with the following priority:
-// 1. Hardcoded defaults
-// 2. YAML file at ~/.config/prl/config.yaml (optional)
-// 3. PRL_* env vars
-func Load() (*Config, error) {
-	k := koanf.New(".")
-
-	// userK holds only the file and env layers, so a key's presence there
-	// means the user pinned it rather than inherited the hardcoded default.
-	userK := koanf.New(".")
-
-	// 1. Hardcoded defaults
-	if err := k.Load(confmap.Provider(defaultConfig(), "."), nil); err != nil {
-		return nil, fmt.Errorf("loading defaults: %w", err)
-	}
-
-	// 2. YAML config file (optional)
-	if cp, cpErr := Path(); cpErr != nil {
-		clog.Debug().Err(cpErr).Msg("Failed to determine config path")
-	} else if ok, _ := xos.Exists(cp); ok {
-		if err := k.Load(file.Provider(cp), koanfyaml.Parser()); err != nil {
-			return nil, fmt.Errorf("loading config file %s: %w", cp, err)
-		}
-		if err := userK.Load(file.Provider(cp), koanfyaml.Parser()); err != nil {
-			return nil, fmt.Errorf("loading config file %s: %w", cp, err)
-		}
-	}
-
-	// 3. PRL_* env vars
-	envProvider := env.Provider(envPrefix, ".", func(s string) string {
-		return strings.ToLower(strings.TrimPrefix(s, envPrefix))
-	})
-	if err := k.Load(envProvider, nil); err != nil {
-		return nil, fmt.Errorf("loading environment variables: %w", err)
-	}
-	if err := userK.Load(envProvider, nil); err != nil {
-		return nil, fmt.Errorf("loading environment variables: %w", err)
-	}
-	if strings.EqualFold(k.String(keyDefaultOutput), "slack") {
-		clog.Warn().Msg(
-			"default.output=slack has been removed; using \"table\" (use `--send` to post via plugin)",
-		)
-		if err := k.Set(keyDefaultOutput, constant.ValueTable); err != nil {
-			return nil, fmt.Errorf("migrating default.output: %w", err)
-		}
-	}
-
-	var cfg Config
-	if err := k.Unmarshal("", &cfg); err != nil {
-		return nil, fmt.Errorf("unmarshalling config: %w", err)
-	}
-	cfg.reviewExplicit = reviewDefaultsExplicit{
-		provider: userK.Exists(keyTUIReviewDefaultProv),
-		model:    userK.Exists(keyTUIReviewDefaultModel),
-		effort:   userK.Exists(keyTUIReviewDefaultEff),
-	}
-
-	// Validate defaults
-	if cfg.Default.Limit <= 0 {
-		return nil, fmt.Errorf("default.limit must be > 0, got %d", cfg.Default.Limit)
-	}
-	if _, ok := ParseOutputFormat(cfg.Default.Output); !ok {
-		return nil, fmt.Errorf("invalid default.output %q", cfg.Default.Output)
-	}
-	if _, ok := github.ParseSortField(cfg.Default.Sort); !ok {
-		return nil, fmt.Errorf("invalid default.sort %q", cfg.Default.Sort)
-	}
-	if _, ok := github.ParseState(cfg.Default.State); !ok {
-		return nil, fmt.Errorf("invalid default.state %q", cfg.Default.State)
-	}
-	cfg.Default.Columns = NormalizeColumns(cfg.Default.Columns)
-	for _, col := range cfg.Default.Columns {
-		if !knownColumn(col) {
-			return nil, fmt.Errorf("invalid default.columns entry %q", col)
-		}
-	}
-	if cfg.Default.Match != "" {
-		switch cfg.Default.Match {
-		case constant.ColTitle, constant.KeyBody, "comments":
-		default:
-			return nil, fmt.Errorf(
-				"invalid default.match %q (expected title, body, or comments)",
-				cfg.Default.Match,
-			)
-		}
-	}
-
-	if err := cfg.TUI.Diff.validate(); err != nil {
-		return nil, err
-	}
-
-	// Validate tui.filters.*
-	if cfg.TUI.Filters.State != "" {
-		if _, ok := github.ParseState(cfg.TUI.Filters.State); !ok {
-			return nil, fmt.Errorf("invalid tui.filters.state %q", cfg.TUI.Filters.State)
-		}
-	}
-	if err := validatePresets(cfg.TUI.Presets.Filters); err != nil {
-		return nil, err
-	}
-	if err := validateTimePresets(cfg.TUI.Presets.Time); err != nil {
-		return nil, err
-	}
-	if cfg.TUI.Filters.CI != "" {
-		if _, ok := github.ParseCIFilter(cfg.TUI.Filters.CI); !ok {
-			return nil, fmt.Errorf("invalid tui.filters.ci %q", cfg.TUI.Filters.CI)
-		}
-	}
-	if cfg.TUI.Filters.Review != "" {
-		cfg.TUI.Filters.Review = NormalizeReviewFilterValue(cfg.TUI.Filters.Review)
-		switch cfg.TUI.Filters.Review {
-		case constant.ReviewFilterNone,
-			constant.ReviewFilterRequired,
-			constant.ReviewFilterSelfRequired,
-			constant.ReviewFilterApproved,
-			constant.ReviewFilterChanges:
-		default:
-			return nil, fmt.Errorf("invalid tui.filters.review %q", cfg.TUI.Filters.Review)
-		}
-	}
-	if len(cfg.TUI.Review.Enabled) > 0 {
-		normalized := make([]string, 0, len(cfg.TUI.Review.Enabled))
-		for _, raw := range cfg.TUI.Review.Enabled {
-			provider := NormalizeReviewProvider(raw)
-			if provider == ReviewProviderUnknown {
-				return nil, fmt.Errorf("invalid tui.review.enabled provider %q", raw)
-			}
-			normalized = append(normalized, string(provider))
-		}
-		cfg.TUI.Review.Enabled = xslices.Unique(normalized)
-	}
-	provider := NormalizeReviewProvider(cfg.TUI.Review.Default.Provider)
-	if provider == ReviewProviderUnknown {
-		return nil, fmt.Errorf(
-			"invalid tui.review.default.provider %q",
-			cfg.TUI.Review.Default.Provider,
-		)
-	}
-	if !IsChoiceValue(ReviewProviderChoices(&cfg), string(provider)) &&
-		cfg.TUI.Review.Default.Provider == string(DefaultReviewProvider) {
-		provider = ConfiguredReviewProvider(&cfg)
-	}
-	if !IsChoiceValue(ReviewProviderChoices(&cfg), string(provider)) {
-		return nil, fmt.Errorf(
-			"invalid tui.review.default.provider %q",
-			cfg.TUI.Review.Default.Provider,
-		)
-	}
-	cfg.TUI.Review.Default.Provider = string(provider)
-
-	for _, provider := range []ReviewProvider{
-		ReviewProviderClaude,
-		ReviewProviderCodex,
-		ReviewProviderGemini,
-	} {
-		pc := cfg.TUI.Review.providerConfig(provider)
-		if len(pc.Models) == 1 && pc.Models[0] == "" {
-			pc.Models = nil
-		}
-		if len(pc.Efforts) == 1 && pc.Efforts[0] == "" {
-			pc.Efforts = nil
-		}
-		switch provider {
-		case ReviewProviderClaude:
-			cfg.TUI.Review.Providers.Claude.Models = pc.Models
-			cfg.TUI.Review.Providers.Claude.Efforts = pc.Efforts
-		case ReviewProviderCodex:
-			cfg.TUI.Review.Providers.Codex.Models = pc.Models
-			cfg.TUI.Review.Providers.Codex.Efforts = pc.Efforts
-		case ReviewProviderGemini:
-			cfg.TUI.Review.Providers.Gemini.Models = pc.Models
-			cfg.TUI.Review.Providers.Gemini.Efforts = pc.Efforts
-		case ReviewProviderUnknown:
-			// The provider list above excludes unknown values.
-		}
-	}
-
-	model := cfg.TUI.Review.Default.Model
-	if model == "" {
-		model = DefaultReviewModel(&cfg, provider)
-	}
-	if !IsValidReviewModel(&cfg, provider, model) &&
-		model == DefaultReviewModel(nil, DefaultReviewProvider) {
-		model = DefaultReviewModel(&cfg, provider)
-	}
-	if !IsValidReviewModel(&cfg, provider, model) {
-		return nil, fmt.Errorf(
-			"invalid tui.review.default.model %q for provider %q",
-			cfg.TUI.Review.Default.Model,
-			provider,
-		)
-	}
-	cfg.TUI.Review.Default.Model = model
-
-	effort := cfg.TUI.Review.Default.Effort
-	if effort == "" {
-		effort = DefaultReviewEffort(&cfg, provider, model)
-	}
-	if effort != "" && !IsValidReviewEffort(&cfg, provider, model, effort) &&
-		effort == DefaultReviewEffort(
-			nil,
-			DefaultReviewProvider,
-			DefaultReviewModel(nil, DefaultReviewProvider),
-		) {
-		effort = DefaultReviewEffort(&cfg, provider, model)
-	}
-	if effort != "" && !IsValidReviewEffort(&cfg, provider, model, effort) {
-		return nil, fmt.Errorf(
-			"invalid tui.review.default.effort %q for provider %q model %q",
-			cfg.TUI.Review.Default.Effort,
-			provider,
-			model,
-		)
-	}
-	cfg.TUI.Review.Default.Effort = effort
-
-	if err := validateReviewPromptTemplate(cfg.TUI.Review.Providers.Claude.Prompt); err != nil {
-		return nil, fmt.Errorf("invalid tui.review.providers.claude.prompt: %w", err)
-	}
-	if err := validateReviewPromptTemplate(cfg.TUI.Review.Providers.Codex.Prompt); err != nil {
-		return nil, fmt.Errorf("invalid tui.review.providers.codex.prompt: %w", err)
-	}
-	if err := validateReviewPromptTemplate(cfg.TUI.Review.Providers.Gemini.Prompt); err != nil {
-		return nil, fmt.Errorf("invalid tui.review.providers.gemini.prompt: %w", err)
-	}
-
-	// Validate icons and VCS
-	iconMode, ok := ParseIconMode(cfg.Icons)
-	if !ok {
-		return nil, fmt.Errorf(
-			"invalid icons %q (expected %q, %q, or %q)",
-			cfg.Icons,
-			constant.ValueAuto,
-			valueUnicode,
-			valueNerd,
-		)
-	}
-	cfg.Icons = iconMode.String()
-
-	switch strings.ToLower(cfg.VCS) {
-	case constant.VCSGit, constant.VCSJJ:
-		cfg.VCS = strings.ToLower(cfg.VCS)
-	default:
-		return nil, fmt.Errorf(
-			"invalid vcs %q (expected %q or %q)",
-			cfg.VCS,
-			constant.VCSGit,
-			constant.VCSJJ,
-		)
-	}
-
-	return &cfg, nil
-}
-
-// saveConfigKey reads the config file, sets a dotted key (e.g. "tui.refresh.enabled")
-// to the given value, and writes it back preserving comments and formatting.
-func saveConfigKey(key string, value any) error {
-	cp, err := Path()
-	if err != nil {
-		return err
-	}
-
-	// Resolve symlinks so we write to the actual file.
-	if resolved, evalErr := filepath.EvalSymlinks(cp); evalErr == nil {
-		cp = resolved
-	}
-
-	// Read existing file, or start empty.
-	data, err := os.ReadFile(cp)
-	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("reading config: %w", err)
-	}
-
-	// Parse into an AST to preserve comments/formatting.
-	f, err := goyamlparser.ParseBytes(data, goyamlparser.ParseComments)
-	if err != nil {
-		return fmt.Errorf("parsing config: %w", err)
-	}
-
-	// Build the path from the dotted key.
-	path, pathErr := goyaml.PathString("$." + key)
-	if pathErr != nil {
-		return fmt.Errorf("building path: %w", pathErr)
-	}
-	// Try to read the existing value - if it fails, the key doesn't exist yet.
-	_, readErr := path.ReadNode(f)
-	if readErr == nil {
-		// Key exists - replace in-place.
-		replacement, marshalErr := marshalYAMLValue(value)
-		if marshalErr != nil {
-			return fmt.Errorf("marshalling key %s: %w", key, marshalErr)
-		}
-		if replaceErr := path.ReplaceWithReader(
-			f,
-			strings.NewReader(replacement),
-		); replaceErr != nil {
-			return fmt.Errorf("replacing key %s: %w", key, replaceErr)
-		}
-
-		//nolint:gosec // config file, not sensitive
-		return os.WriteFile(cp, []byte(xstrings.EnsureTrailingNewline(f.String())), 0o644)
-	}
-
-	if merged := mergeIntoAncestor(f, key, value); merged {
-		//nolint:gosec // config file, not sensitive
-		return os.WriteFile(cp, []byte(xstrings.EnsureTrailingNewline(f.String())), 0o644)
-	}
-
-	// No ancestor found - append as a new top-level section.
-	parts := strings.Split(key, ".")
-	nested := make(map[string]any)
-	cur := nested
-	for i, p := range parts {
-		if i == len(parts)-1 {
-			cur[p] = value
-		} else {
-			next := make(map[string]any)
-			cur[p] = next
-			cur = next
-		}
-	}
-	section, mErr := goyaml.Marshal(nested)
-	if mErr != nil {
-		return fmt.Errorf("marshalling new key: %w", mErr)
-	}
-	base := strings.TrimRight(f.String(), constant.Newline)
-	sectionBody := strings.TrimRight(string(section), constant.Newline)
-	out := sectionBody
-	if base != "" {
-		out = base + constant.Newline + constant.Newline + sectionBody
-	}
-
-	//nolint:gosec // config file, not sensitive
-	return os.WriteFile(cp, []byte(xstrings.EnsureTrailingNewline(out)), 0o644)
-}
-
-func marshalYAMLValue(value any) (string, error) {
-	encoded, err := goyaml.Marshal(value)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimRight(string(encoded), constant.Newline), nil
-}
-
-func indentBlock(content string, indent int) string {
-	return xstrings.Indent(content, strings.Repeat(" ", indent))
-}
-
-// mergeIntoAncestor finds the top-level ancestor of a dotted key in the YAML
-// AST, unmarshals it, deep-sets the missing suffix, re-marshals only that
-// top-level subtree, and splices it back into the AST. Other sections retain
-// their comments and formatting.
-func mergeIntoAncestor(f *goyamlast.File, key string, value any) bool {
-	parts := strings.Split(key, ".")
-	if len(parts) < 2 { //nolint:mnd // need at least key + one ancestor
-		return false
-	}
-
-	ancestorPath, pErr := goyaml.PathString("$." + parts[0])
-	if pErr != nil {
-		return false
-	}
-	original, aErr := ancestorPath.FilterFile(f)
-	if aErr != nil {
-		return false
-	}
-
-	// Top-level ancestor exists. Unmarshal the full document, set the target
-	// key, extract the top-level ancestor's subtree, and replace only that node.
-	var docMap map[string]any
-	if uErr := goyaml.Unmarshal([]byte(f.String()), &docMap); uErr != nil {
-		return false
-	}
-	if docMap == nil {
-		docMap = make(map[string]any)
-	}
-
-	// Deep-set the full dotted path into the decoded document.
-	cur := docMap
-	for i, seg := range parts {
-		if i == len(parts)-1 {
-			cur[seg] = value
-		} else {
-			if next, ok := cur[seg].(map[string]any); ok {
-				cur = next
-			} else {
-				next := make(map[string]any)
-				cur[seg] = next
-				cur = next
-			}
-		}
-	}
-
-	ancestorMap, ok := docMap[parts[0]].(map[string]any)
-	if !ok {
-		return false
-	}
-
-	updated, mErr := goyaml.Marshal(map[string]any{parts[0]: ancestorMap})
-	if mErr != nil {
-		return false
-	}
-	// Parse the complete section so its children already have the correct indentation.
-	// ReplaceWithReader shifts columns using the first child's colon, which can move
-	// shorter keys before column one when the first child's name changes.
-	section, err := goyamlparser.ParseBytes(updated, 0)
-	if err != nil {
-		return false
-	}
-	replacement, err := ancestorPath.FilterFile(section)
-	if err != nil {
-		return false
-	}
-	for _, n := range goyamlast.FilterFile(goyamlast.MappingValueType, f) {
-		if entry, ok := n.(*goyamlast.MappingValueNode); ok && entry.Value == original {
-			entry.Value = replacement
-			return true
-		}
-	}
-	return false
-}
 
 var DefaultYAML = func() string {
 	const promptBlockIndent = 10
@@ -1005,6 +366,437 @@ team_aliases: {}
 	)
 }()
 
+// Config holds all prl configuration.
+type Config struct {
+	// Defaults
+	Default Defaults `koanf:"default"`
+
+	Features FeaturesConfig `koanf:"features"`
+
+	// Icon settings
+	Icons string `koanf:"icons"`
+
+	// Clone settings
+	VCS string `koanf:"vcs"`
+
+	// Spinner style
+	Spinner SpinnerConfig `koanf:"spinner"`
+
+	// TUI settings
+	TUI TUIConfig `koanf:"tui"`
+
+	// Plugin binary for completions and resolution (name or path).
+	// If empty, prl auto-discovers prl-plugin-* on PATH.
+	Plugin string `koanf:"plugin"`
+
+	// Owner exclusion
+	IgnoredOwners []string `koanf:"ignored_owners"`
+
+	// Team aliases
+	TeamAliases map[string]string `koanf:"team_aliases"`
+
+	// Teams maps team names to lists of GitHub usernames.
+	Teams map[string][]string `koanf:"teams"`
+
+	// Author display names (github_username -> Display Name)
+	Authors map[string]string `koanf:"authors"`
+
+	// reviewExplicit marks the review defaults pinned by the user rather than
+	// filled in from the hardcoded defaults; koanf never touches it.
+	reviewExplicit reviewDefaultsExplicit
+}
+
+// ResolveTeamAlias resolves a team alias to its full name.
+func (c *Config) ResolveTeamAlias(team string) string {
+	lower := strings.ToLower(team)
+	if full, ok := c.TeamAliases[lower]; ok {
+		return full
+	}
+	return team
+}
+
+// Defaults holds default values that can be overridden by CLI flags.
+type Defaults struct {
+	Authors     []string `koanf:"authors"`
+	Bots        bool     `koanf:"bots"`
+	Columns     []string `koanf:"columns"`
+	Limit       int      `koanf:"limit"`
+	Match       string   `koanf:"match"`
+	MergeMethod string   `koanf:"merge_method"`
+	Owners      []string `koanf:"owners"`
+	Output      string   `koanf:"output"`
+	Reverse     bool     `koanf:"reverse"`
+	Sort        string   `koanf:"sort"`
+	State       string   `koanf:"state"`
+}
+
+type FeaturesConfig struct {
+	EventStreams bool `koanf:"event_streams"`
+}
+
+// SpinnerConfig holds spinner style configuration.
+type SpinnerConfig struct {
+	Style  string   `koanf:"style"`
+	Colors []string `koanf:"colors"`
+}
+
+// TUIAutoRefreshConfig holds auto-refresh settings.
+type TUIAutoRefreshConfig struct {
+	Enabled bool `koanf:"enabled" yaml:"enabled"`
+}
+
+// TUISortConfig holds sort settings persisted between TUI runs.
+type TUISortConfig struct {
+	Key   string `json:"key"   koanf:"key"   yaml:"key"`
+	Order string `json:"order" koanf:"order" yaml:"order"`
+}
+
+// TUIFiltersConfig holds persisted filter overrides for TUI mode. The yaml tags
+// allow the same type to be marshalled into the state file as a mirror of the
+// config's tui.filters subtree (booleans as bools, "no filter" as null).
+type TUIFiltersConfig struct {
+	State    string `json:"state"    koanf:"state"    yaml:"state"`
+	Draft    *bool  `json:"draft"    koanf:"draft"    yaml:"draft"`
+	Bots     *bool  `json:"bots"     koanf:"bots"     yaml:"bots"`
+	Archived *bool  `json:"archived" koanf:"archived" yaml:"archived"`
+	CI       string `json:"ci"       koanf:"ci"       yaml:"ci"`
+	Review   string `json:"review"   koanf:"review"   yaml:"review"`
+	// Preset is the name of the active preset from tui.presets.filters.
+	Preset string `json:"preset" koanf:"preset" yaml:"preset,omitempty"`
+	Time   string `json:"time"   koanf:"time"   yaml:"time,omitempty"`
+}
+
+type TUIReviewProviderConfig struct {
+	Prompt  string   `koanf:"prompt"`
+	Models  []string `koanf:"models"`
+	Efforts []string `koanf:"efforts"`
+}
+
+type TUIReviewProvidersConfig struct {
+	Claude TUIReviewProviderConfig `koanf:"claude"`
+	Codex  TUIReviewProviderConfig `koanf:"codex"`
+	Gemini TUIReviewProviderConfig `koanf:"gemini"`
+}
+
+type TUIReviewDefaultConfig struct {
+	Provider string `koanf:"provider" yaml:"provider"`
+	Model    string `koanf:"model"    yaml:"model"`
+	Effort   string `koanf:"effort"   yaml:"effort"`
+}
+
+// reviewDefaultsExplicit records which tui.review.default keys the user set in
+// the config file or environment, so persisted TUI state never overrides an
+// explicit choice.
+type reviewDefaultsExplicit struct {
+	provider bool
+	model    bool
+	effort   bool
+}
+
+type TUIReviewConfig struct {
+	Default   TUIReviewDefaultConfig   `koanf:"default"`
+	Enabled   []string                 `koanf:"enabled"`
+	Providers TUIReviewProvidersConfig `koanf:"providers"`
+}
+
+func (c TUIReviewConfig) providerConfig(provider ReviewProvider) TUIReviewProviderConfig {
+	switch provider {
+	case ReviewProviderCodex:
+		return c.Providers.Codex
+	case ReviewProviderGemini:
+		return c.Providers.Gemini
+	case ReviewProviderClaude, ReviewProviderUnknown:
+		return c.Providers.Claude
+	}
+	return c.Providers.Claude
+}
+
+// TUIStacksConfig holds stacked PR display settings.
+type TUIStacksConfig struct {
+	Enabled bool `koanf:"enabled" yaml:"enabled"`
+}
+
+// TUIAnimationsConfig controls navigation and toast animations.
+type TUIAnimationsConfig struct {
+	Enabled bool `koanf:"enabled"`
+}
+
+// TUIConfig holds TUI-specific configuration.
+type TUIConfig struct {
+	Diff         TUIDiffConfig        `koanf:"diff"`
+	Animations   TUIAnimationsConfig  `koanf:"animations"`
+	AutoRefresh  TUIAutoRefreshConfig `koanf:"refresh"`
+	Review       TUIReviewConfig      `koanf:"review"`
+	Filters      TUIFiltersConfig     `koanf:"filters"`
+	Presets      TUIPresetsConfig     `koanf:"presets"`
+	Sort         TUISortConfig        `koanf:"sort"`
+	ScreenRepair bool                 `koanf:"screen_repair"`
+	Stacks       TUIStacksConfig      `koanf:"stacks"`
+	FoldedStacks []string             `koanf:"folded_stacks"`
+}
+
+func Path() (string, error) {
+	dir, err := shell.ConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "prl", "config.yaml"), nil
+}
+
+// Load loads configuration with the following priority:
+// 1. Hardcoded defaults
+// 2. YAML file at ~/.config/prl/config.yaml (optional)
+// 3. PRL_* env vars
+func Load() (*Config, error) {
+	k := koanf.New(".")
+
+	// userK holds only the file and env layers, so a key's presence there
+	// means the user pinned it rather than inherited the hardcoded default.
+	userK := koanf.New(".")
+
+	// 1. Hardcoded defaults
+	if err := k.Load(confmap.Provider(defaultConfig(), "."), nil); err != nil {
+		return nil, fmt.Errorf("loading defaults: %w", err)
+	}
+
+	// 2. YAML config file (optional)
+	if cp, cpErr := Path(); cpErr != nil {
+		clog.Debug().Err(cpErr).Msg("Failed to determine config path")
+	} else if ok, _ := xos.Exists(cp); ok {
+		if err := k.Load(file.Provider(cp), koanfyaml.Parser()); err != nil {
+			return nil, fmt.Errorf("loading config file %s: %w", cp, err)
+		}
+		if err := userK.Load(file.Provider(cp), koanfyaml.Parser()); err != nil {
+			return nil, fmt.Errorf("loading config file %s: %w", cp, err)
+		}
+	}
+
+	// 3. PRL_* env vars
+	envProvider := env.Provider(envPrefix, ".", func(s string) string {
+		return strings.ToLower(strings.TrimPrefix(s, envPrefix))
+	})
+	if err := k.Load(envProvider, nil); err != nil {
+		return nil, fmt.Errorf("loading environment variables: %w", err)
+	}
+	if err := userK.Load(envProvider, nil); err != nil {
+		return nil, fmt.Errorf("loading environment variables: %w", err)
+	}
+	if strings.EqualFold(k.String(keyDefaultOutput), "slack") {
+		clog.Warn().Msg(
+			"default.output=slack has been removed; using \"table\" (use `--send` to post via plugin)",
+		)
+		if err := k.Set(keyDefaultOutput, constant.ValueTable); err != nil {
+			return nil, fmt.Errorf("migrating default.output: %w", err)
+		}
+	}
+
+	var cfg Config
+	if err := k.Unmarshal("", &cfg); err != nil {
+		return nil, fmt.Errorf("unmarshalling config: %w", err)
+	}
+	cfg.reviewExplicit = reviewDefaultsExplicit{
+		provider: userK.Exists(keyTUIReviewDefaultProv),
+		model:    userK.Exists(keyTUIReviewDefaultModel),
+		effort:   userK.Exists(keyTUIReviewDefaultEff),
+	}
+
+	// Validate defaults
+	if cfg.Default.Limit <= 0 {
+		return nil, fmt.Errorf("default.limit must be > 0, got %d", cfg.Default.Limit)
+	}
+	if _, ok := ParseOutputFormat(cfg.Default.Output); !ok {
+		return nil, fmt.Errorf("invalid default.output %q", cfg.Default.Output)
+	}
+	if _, ok := github.ParseSortField(cfg.Default.Sort); !ok {
+		return nil, fmt.Errorf("invalid default.sort %q", cfg.Default.Sort)
+	}
+	if _, ok := github.ParseState(cfg.Default.State); !ok {
+		return nil, fmt.Errorf("invalid default.state %q", cfg.Default.State)
+	}
+	cfg.Default.Columns = NormalizeColumns(cfg.Default.Columns)
+	for _, col := range cfg.Default.Columns {
+		if !knownColumn(col) {
+			return nil, fmt.Errorf("invalid default.columns entry %q", col)
+		}
+	}
+	if cfg.Default.Match != "" {
+		switch cfg.Default.Match {
+		case constant.ColTitle, constant.KeyBody, "comments":
+		default:
+			return nil, fmt.Errorf(
+				"invalid default.match %q (expected title, body, or comments)",
+				cfg.Default.Match,
+			)
+		}
+	}
+
+	if err := cfg.TUI.Diff.validate(); err != nil {
+		return nil, err
+	}
+
+	// Validate tui.filters.*
+	if cfg.TUI.Filters.State != "" {
+		if _, ok := github.ParseState(cfg.TUI.Filters.State); !ok {
+			return nil, fmt.Errorf("invalid tui.filters.state %q", cfg.TUI.Filters.State)
+		}
+	}
+	if err := validatePresets(cfg.TUI.Presets.Filters); err != nil {
+		return nil, err
+	}
+	if err := validateTimePresets(cfg.TUI.Presets.Time); err != nil {
+		return nil, err
+	}
+	if cfg.TUI.Filters.CI != "" {
+		if _, ok := github.ParseCIFilter(cfg.TUI.Filters.CI); !ok {
+			return nil, fmt.Errorf("invalid tui.filters.ci %q", cfg.TUI.Filters.CI)
+		}
+	}
+	if cfg.TUI.Filters.Review != "" {
+		cfg.TUI.Filters.Review = NormalizeReviewFilterValue(cfg.TUI.Filters.Review)
+		switch cfg.TUI.Filters.Review {
+		case constant.ReviewFilterNone,
+			constant.ReviewFilterRequired,
+			constant.ReviewFilterSelfRequired,
+			constant.ReviewFilterApproved,
+			constant.ReviewFilterChanges:
+		default:
+			return nil, fmt.Errorf("invalid tui.filters.review %q", cfg.TUI.Filters.Review)
+		}
+	}
+	if len(cfg.TUI.Review.Enabled) > 0 {
+		normalized := make([]string, 0, len(cfg.TUI.Review.Enabled))
+		for _, raw := range cfg.TUI.Review.Enabled {
+			provider := NormalizeReviewProvider(raw)
+			if provider == ReviewProviderUnknown {
+				return nil, fmt.Errorf("invalid tui.review.enabled provider %q", raw)
+			}
+			normalized = append(normalized, string(provider))
+		}
+		cfg.TUI.Review.Enabled = xslices.Unique(normalized)
+	}
+	provider := NormalizeReviewProvider(cfg.TUI.Review.Default.Provider)
+	if provider == ReviewProviderUnknown {
+		return nil, fmt.Errorf(
+			"invalid tui.review.default.provider %q",
+			cfg.TUI.Review.Default.Provider,
+		)
+	}
+	if !IsChoiceValue(ReviewProviderChoices(&cfg), string(provider)) &&
+		cfg.TUI.Review.Default.Provider == string(DefaultReviewProvider) {
+		provider = ConfiguredReviewProvider(&cfg)
+	}
+	if !IsChoiceValue(ReviewProviderChoices(&cfg), string(provider)) {
+		return nil, fmt.Errorf(
+			"invalid tui.review.default.provider %q",
+			cfg.TUI.Review.Default.Provider,
+		)
+	}
+	cfg.TUI.Review.Default.Provider = string(provider)
+
+	for _, provider := range []ReviewProvider{
+		ReviewProviderClaude,
+		ReviewProviderCodex,
+		ReviewProviderGemini,
+	} {
+		pc := cfg.TUI.Review.providerConfig(provider)
+		if len(pc.Models) == 1 && pc.Models[0] == "" {
+			pc.Models = nil
+		}
+		if len(pc.Efforts) == 1 && pc.Efforts[0] == "" {
+			pc.Efforts = nil
+		}
+		switch provider {
+		case ReviewProviderClaude:
+			cfg.TUI.Review.Providers.Claude.Models = pc.Models
+			cfg.TUI.Review.Providers.Claude.Efforts = pc.Efforts
+		case ReviewProviderCodex:
+			cfg.TUI.Review.Providers.Codex.Models = pc.Models
+			cfg.TUI.Review.Providers.Codex.Efforts = pc.Efforts
+		case ReviewProviderGemini:
+			cfg.TUI.Review.Providers.Gemini.Models = pc.Models
+			cfg.TUI.Review.Providers.Gemini.Efforts = pc.Efforts
+		case ReviewProviderUnknown:
+			// The provider list above excludes unknown values.
+		}
+	}
+
+	model := cfg.TUI.Review.Default.Model
+	if model == "" {
+		model = DefaultReviewModel(&cfg, provider)
+	}
+	if !IsValidReviewModel(&cfg, provider, model) &&
+		model == DefaultReviewModel(nil, DefaultReviewProvider) {
+		model = DefaultReviewModel(&cfg, provider)
+	}
+	if !IsValidReviewModel(&cfg, provider, model) {
+		return nil, fmt.Errorf(
+			"invalid tui.review.default.model %q for provider %q",
+			cfg.TUI.Review.Default.Model,
+			provider,
+		)
+	}
+	cfg.TUI.Review.Default.Model = model
+
+	effort := cfg.TUI.Review.Default.Effort
+	if effort == "" {
+		effort = DefaultReviewEffort(&cfg, provider, model)
+	}
+	if effort != "" && !IsValidReviewEffort(&cfg, provider, model, effort) &&
+		effort == DefaultReviewEffort(
+			nil,
+			DefaultReviewProvider,
+			DefaultReviewModel(nil, DefaultReviewProvider),
+		) {
+		effort = DefaultReviewEffort(&cfg, provider, model)
+	}
+	if effort != "" && !IsValidReviewEffort(&cfg, provider, model, effort) {
+		return nil, fmt.Errorf(
+			"invalid tui.review.default.effort %q for provider %q model %q",
+			cfg.TUI.Review.Default.Effort,
+			provider,
+			model,
+		)
+	}
+	cfg.TUI.Review.Default.Effort = effort
+
+	if err := validateReviewPromptTemplate(cfg.TUI.Review.Providers.Claude.Prompt); err != nil {
+		return nil, fmt.Errorf("invalid tui.review.providers.claude.prompt: %w", err)
+	}
+	if err := validateReviewPromptTemplate(cfg.TUI.Review.Providers.Codex.Prompt); err != nil {
+		return nil, fmt.Errorf("invalid tui.review.providers.codex.prompt: %w", err)
+	}
+	if err := validateReviewPromptTemplate(cfg.TUI.Review.Providers.Gemini.Prompt); err != nil {
+		return nil, fmt.Errorf("invalid tui.review.providers.gemini.prompt: %w", err)
+	}
+
+	// Validate icons and VCS
+	iconMode, ok := ParseIconMode(cfg.Icons)
+	if !ok {
+		return nil, fmt.Errorf(
+			"invalid icons %q (expected %q, %q, or %q)",
+			cfg.Icons,
+			constant.ValueAuto,
+			valueUnicode,
+			valueNerd,
+		)
+	}
+	cfg.Icons = iconMode.String()
+
+	switch strings.ToLower(cfg.VCS) {
+	case constant.VCSGit, constant.VCSJJ:
+		cfg.VCS = strings.ToLower(cfg.VCS)
+	default:
+		return nil, fmt.Errorf(
+			"invalid vcs %q (expected %q or %q)",
+			cfg.VCS,
+			constant.VCSGit,
+			constant.VCSJJ,
+		)
+	}
+
+	return &cfg, nil
+}
+
 func Init() error {
 	cp, err := Path()
 	if err != nil {
@@ -1031,11 +823,219 @@ func Init() error {
 	return nil
 }
 
-// ResolveTeamAlias resolves a team alias to its full name.
-func (c *Config) ResolveTeamAlias(team string) string {
-	lower := strings.ToLower(team)
-	if full, ok := c.TeamAliases[lower]; ok {
-		return full
+func defaultConfig() map[string]any {
+	return map[string]any{
+		keyAuthors:            map[string]string{},
+		keyIcons:              constant.ValueAuto,
+		keyVCS:                constant.VCSGit,
+		keyDefaultAuthors:     []string{constant.ValueAtMe},
+		keyDefaultBots:        true,
+		keyDefaultColumns:     []string{},
+		keyDefaultLimit:       constant.DefaultLimit,
+		keyDefaultMatch:       constant.ColTitle,
+		keyDefaultMergeMethod: "squash",
+		keyDefaultOwners:      []string{},
+		keyDefaultOutput:      constant.ValueTable,
+		keyDefaultReverse:     false,
+		keyDefaultSort:        constant.ValueName,
+		keyDefaultState:       constant.ValueOpen,
+		keyEventStreams:       false,
+		keyPlugin:             "",
+		keyIgnoredOwners:      []string{},
+		keyTeamAliases:        map[string]string{},
+		keyTeams:              map[string][]string{},
+		keySpinnerStyle:       DefaultSpinner,
+		keyTUIAutoRefresh:     true,
+		keyTUIReviewDefaultEff: DefaultReviewEffort(
+			nil,
+			DefaultReviewProvider,
+			DefaultReviewModel(nil, DefaultReviewProvider),
+		),
+		keyTUIReviewDefaultProv:  string(DefaultReviewProvider),
+		keyTUIReviewDefaultModel: DefaultReviewModel(nil, DefaultReviewProvider),
+		keyTUIReviewClaudePrompt: defaultReviewPromptTemplate(ReviewProviderClaude),
+		keyTUIReviewCodexPrompt:  defaultReviewPromptTemplate(ReviewProviderCodex),
+		keyTUIReviewGeminiPrompt: defaultReviewPromptTemplate(ReviewProviderGemini),
+		keyTUIAnimationsEnabled:  true,
+		keyTUIScreenRepair:       false,
+		keyTUIFilterArchived:     nil,
+		keyTUIFilterBots:         nil,
+		keyTUIFilterCI:           "",
+		keyTUIFilterDraft:        nil,
+		keyTUIFilterReview:       "",
+		keyTUIFilterState:        "",
+		keyTUIStacksEnabled:      true,
+		keyTUISortKey:            "",
+		keyTUISortOrder:          "",
+		// Empty so buildSpinner can pick the background-adaptive default.
+		keySpinnerColors: []string{},
 	}
-	return team
+}
+
+// saveConfigKey reads the config file, sets a dotted key (e.g. "tui.refresh.enabled")
+// to the given value, and writes it back preserving comments and formatting.
+func saveConfigKey(key string, value any) error {
+	cp, err := Path()
+	if err != nil {
+		return err
+	}
+
+	// Resolve symlinks so we write to the actual file.
+	if resolved, evalErr := filepath.EvalSymlinks(cp); evalErr == nil {
+		cp = resolved
+	}
+
+	// Read existing file, or start empty.
+	data, err := os.ReadFile(cp)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("reading config: %w", err)
+	}
+
+	// Parse into an AST to preserve comments/formatting.
+	f, err := goyamlparser.ParseBytes(data, goyamlparser.ParseComments)
+	if err != nil {
+		return fmt.Errorf("parsing config: %w", err)
+	}
+
+	// Build the path from the dotted key.
+	path, pathErr := goyaml.PathString("$." + key)
+	if pathErr != nil {
+		return fmt.Errorf("building path: %w", pathErr)
+	}
+	// Try to read the existing value - if it fails, the key doesn't exist yet.
+	_, readErr := path.ReadNode(f)
+	if readErr == nil {
+		// Key exists - replace in-place.
+		replacement, marshalErr := marshalYAMLValue(value)
+		if marshalErr != nil {
+			return fmt.Errorf("marshalling key %s: %w", key, marshalErr)
+		}
+		if replaceErr := path.ReplaceWithReader(
+			f,
+			strings.NewReader(replacement),
+		); replaceErr != nil {
+			return fmt.Errorf("replacing key %s: %w", key, replaceErr)
+		}
+
+		//nolint:gosec // config file, not sensitive
+		return os.WriteFile(cp, []byte(xstrings.EnsureTrailingNewline(f.String())), 0o644)
+	}
+
+	if merged := mergeIntoAncestor(f, key, value); merged {
+		//nolint:gosec // config file, not sensitive
+		return os.WriteFile(cp, []byte(xstrings.EnsureTrailingNewline(f.String())), 0o644)
+	}
+
+	// No ancestor found - append as a new top-level section.
+	parts := strings.Split(key, ".")
+	nested := make(map[string]any)
+	cur := nested
+	for i, p := range parts {
+		if i == len(parts)-1 {
+			cur[p] = value
+		} else {
+			next := make(map[string]any)
+			cur[p] = next
+			cur = next
+		}
+	}
+	section, mErr := goyaml.Marshal(nested)
+	if mErr != nil {
+		return fmt.Errorf("marshalling new key: %w", mErr)
+	}
+	base := strings.TrimRight(f.String(), constant.Newline)
+	sectionBody := strings.TrimRight(string(section), constant.Newline)
+	out := sectionBody
+	if base != "" {
+		out = base + constant.Newline + constant.Newline + sectionBody
+	}
+
+	//nolint:gosec // config file, not sensitive
+	return os.WriteFile(cp, []byte(xstrings.EnsureTrailingNewline(out)), 0o644)
+}
+
+func marshalYAMLValue(value any) (string, error) {
+	encoded, err := goyaml.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(string(encoded), constant.Newline), nil
+}
+
+func indentBlock(content string, indent int) string {
+	return xstrings.Indent(content, strings.Repeat(" ", indent))
+}
+
+// mergeIntoAncestor finds the top-level ancestor of a dotted key in the YAML
+// AST, unmarshals it, deep-sets the missing suffix, re-marshals only that
+// top-level subtree, and splices it back into the AST. Other sections retain
+// their comments and formatting.
+func mergeIntoAncestor(f *goyamlast.File, key string, value any) bool {
+	parts := strings.Split(key, ".")
+	if len(parts) < 2 { //nolint:mnd // need at least key + one ancestor
+		return false
+	}
+
+	ancestorPath, pErr := goyaml.PathString("$." + parts[0])
+	if pErr != nil {
+		return false
+	}
+	original, aErr := ancestorPath.FilterFile(f)
+	if aErr != nil {
+		return false
+	}
+
+	// Top-level ancestor exists. Unmarshal the full document, set the target
+	// key, extract the top-level ancestor's subtree, and replace only that node.
+	var docMap map[string]any
+	if uErr := goyaml.Unmarshal([]byte(f.String()), &docMap); uErr != nil {
+		return false
+	}
+	if docMap == nil {
+		docMap = make(map[string]any)
+	}
+
+	// Deep-set the full dotted path into the decoded document.
+	cur := docMap
+	for i, seg := range parts {
+		if i == len(parts)-1 {
+			cur[seg] = value
+		} else {
+			if next, ok := cur[seg].(map[string]any); ok {
+				cur = next
+			} else {
+				next := make(map[string]any)
+				cur[seg] = next
+				cur = next
+			}
+		}
+	}
+
+	ancestorMap, ok := docMap[parts[0]].(map[string]any)
+	if !ok {
+		return false
+	}
+
+	updated, mErr := goyaml.Marshal(map[string]any{parts[0]: ancestorMap})
+	if mErr != nil {
+		return false
+	}
+	// Parse the complete section so its children already have the correct indentation.
+	// ReplaceWithReader shifts columns using the first child's colon, which can move
+	// shorter keys before column one when the first child's name changes.
+	section, err := goyamlparser.ParseBytes(updated, 0)
+	if err != nil {
+		return false
+	}
+	replacement, err := ancestorPath.FilterFile(section)
+	if err != nil {
+		return false
+	}
+	for _, n := range goyamlast.FilterFile(goyamlast.MappingValueType, f) {
+		if entry, ok := n.(*goyamlast.MappingValueNode); ok && entry.Value == original {
+			entry.Value = replacement
+			return true
+		}
+	}
+	return false
 }

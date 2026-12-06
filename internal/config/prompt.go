@@ -11,12 +11,6 @@ import (
 	"github.com/gechr/x/set"
 )
 
-var aiReviewPromptPlaceholderPattern = regexp.MustCompile(`\{([a-zA-Z][a-zA-Z0-9]*)\}`)
-
-const aiReviewPromptSubmatchCount = 2
-
-type ReviewProvider string
-
 const (
 	ReviewProviderUnknown ReviewProvider = ""
 	ReviewProviderClaude  ReviewProvider = "claude"
@@ -24,6 +18,12 @@ const (
 	ReviewProviderGemini  ReviewProvider = "gemini"
 	DefaultReviewProvider                = ReviewProviderCodex
 )
+
+const aiReviewPromptSubmatchCount = 2
+
+var aiReviewPromptPlaceholderPattern = regexp.MustCompile(`\{([a-zA-Z][a-zA-Z0-9]*)\}`)
+
+type ReviewProvider string
 
 func NormalizeReviewProvider(provider string) ReviewProvider {
 	normalized := ReviewProvider(strings.ToLower(provider))
@@ -35,6 +35,20 @@ func NormalizeReviewProvider(provider string) ReviewProvider {
 	default:
 		return ReviewProviderUnknown
 	}
+}
+
+func ReviewPrompt(pr github.PullRequest, cfg *Config, provider ReviewProvider) string {
+	prompt, err := renderReviewPrompt(reviewPromptTemplate(cfg, provider), pr)
+	if err == nil {
+		return prompt
+	}
+
+	clog.Warn().
+		Err(err).
+		Str("provider", string(provider)).
+		Msg("Invalid AI review prompt template; falling back to default")
+	prompt, _ = renderReviewPrompt(defaultReviewPromptTemplate(provider), pr)
+	return prompt
 }
 
 func reviewPromptPlaceholderNames() []string {
@@ -85,20 +99,6 @@ func reviewPromptTemplate(cfg *Config, provider ReviewProvider) string {
 		}
 	}
 	return defaultReviewPromptTemplate(provider)
-}
-
-func ReviewPrompt(pr github.PullRequest, cfg *Config, provider ReviewProvider) string {
-	prompt, err := renderReviewPrompt(reviewPromptTemplate(cfg, provider), pr)
-	if err == nil {
-		return prompt
-	}
-
-	clog.Warn().
-		Err(err).
-		Str("provider", string(provider)).
-		Msg("Invalid AI review prompt template; falling back to default")
-	prompt, _ = renderReviewPrompt(defaultReviewPromptTemplate(provider), pr)
-	return prompt
 }
 
 func validateReviewPromptTemplate(template string) error {

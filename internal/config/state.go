@@ -55,15 +55,6 @@ type stateDocument struct {
 	TUI TUIState `yaml:"tui"`
 }
 
-// statePath returns the path to the TUI state file, honouring XDG_STATE_HOME.
-func statePath() (string, error) {
-	dir, err := shell.StateDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "prl", "state.yaml"), nil
-}
-
 // LoadTUIState reads persisted TUI state. A missing file is not an error and
 // returns a nil state, meaning "use config defaults".
 func LoadTUIState() (*TUIState, error) {
@@ -162,6 +153,20 @@ func ApplyTUIState(cfg *Config, st *TUIState) {
 	}
 }
 
+// WarnStateSaveErr logs a non-fatal state persistence failure.
+func WarnStateSaveErr(err error, what string) {
+	clog.Warn().Err(err).Msgf("Failed to persist %s", what)
+}
+
+// statePath returns the path to the TUI state file, honouring XDG_STATE_HOME.
+func statePath() (string, error) {
+	dir, err := shell.StateDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "prl", "state.yaml"), nil
+}
+
 // applyReviewState restores the last-chosen review provider/model/effort for
 // the keys the config doesn't pin. The remembered model and effort belong to
 // the remembered provider, so they only apply when that provider is the one
@@ -183,9 +188,4 @@ func applyReviewState(cfg *Config, saved TUIReviewDefaultConfig) {
 	if !cfg.reviewExplicit.effort && saved.Effort != "" {
 		cfg.TUI.Review.Default.Effort = saved.Effort
 	}
-}
-
-// WarnStateSaveErr logs a non-fatal state persistence failure.
-func WarnStateSaveErr(err error, what string) {
-	clog.Warn().Err(err).Msgf("Failed to persist %s", what)
 }

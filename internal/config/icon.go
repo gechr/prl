@@ -6,27 +6,19 @@ import (
 	"github.com/gechr/prl/internal/constant"
 )
 
-// IconMode determines which icon set is used.
-type IconMode int
-
 const (
 	IconAuto IconMode = iota
 	IconUnicode
 	IconNerd
 )
 
-func ParseIconMode(s string) (IconMode, bool) {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case constant.ValueAuto:
-		return IconAuto, true
-	case valueUnicode:
-		return IconUnicode, true
-	case valueNerd:
-		return IconNerd, true
-	default:
-		return 0, false
-	}
-}
+const (
+	valueNerd    = "nerd"
+	valueUnicode = "unicode"
+)
+
+// IconMode determines which icon set is used.
+type IconMode int
 
 func (m IconMode) String() string {
 	switch m {
@@ -41,7 +33,15 @@ func (m IconMode) String() string {
 	}
 }
 
-const (
-	valueNerd    = "nerd"
-	valueUnicode = "unicode"
-)
+func ParseIconMode(s string) (IconMode, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case constant.ValueAuto:
+		return IconAuto, true
+	case valueUnicode:
+		return IconUnicode, true
+	case valueNerd:
+		return IconNerd, true
+	default:
+		return 0, false
+	}
+}
