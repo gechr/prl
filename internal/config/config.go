@@ -233,7 +233,7 @@ tui:
   # while it is false.
   # Terms: mine, draft, approved (by you), approvable, mergeable, ready,
   #        conflict, broken (failing CI or merge conflicts),
-  #        blocked (not a draft, and broken or changes requested),
+  #        blocked (not a draft, and broken, changes requested or still blocked after approval),
   #        outdated (not a draft, and behind the base),
   #        scope:self (the search lists only your PRs, as with the default
   #        authors: ["@me"]; never with other authors or any --team),

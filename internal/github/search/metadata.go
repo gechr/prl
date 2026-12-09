@@ -521,6 +521,8 @@ func ResolveMergeStatus(
 		return github.MergeStatusCIError
 	case ciState == constant.ValueCIPending || ciState == constant.ValueCIExpected:
 		return github.MergeStatusCIPending
+	case mergeStateStatus == "BLOCKED" && reviewDecision != nil && *reviewDecision == constant.ReviewApproved:
+		return github.MergeStatusApprovedBlocked
 	case mergeStateStatus == valueMergeStateClean:
 		if reviewDecision != nil && *reviewDecision == constant.ReviewChanges {
 			return github.MergeStatusBlocked
@@ -1453,6 +1455,7 @@ func hydrateListMetadataBatch(
 	applyListAutomergeNodes(prs, automergeIDs, result.AutomergeNodes)
 	if req.MergeStatus {
 		applyListMergeStatusNodes(prs, result.MergeNodes, req.Automerge)
+		refineConversationBlocks(gql, prs)
 	}
 	applyListViewerReviewNodes(prs, result.Viewer.Login, result.ViewerReviewNodes)
 

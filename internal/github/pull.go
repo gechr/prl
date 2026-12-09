@@ -16,29 +16,33 @@ const (
 )
 
 const (
-	MergeStatusUnknown   MergeStatus = iota
-	MergeStatusReady                 // CI passing + approved
-	MergeStatusBlocked               // CI passing, awaiting review/approval
-	MergeStatusCIPending             // CI in progress
-	MergeStatusCIFailed              // CI failed or errored
-	MergeStatusConflict              // merge conflicts with base branch
-	MergeStatusCIError               // a workflow failed to start; no check failed
-	MergeStatusBehind                // CI passing + approved, but the base requires an up-to-date head
+	MergeStatusUnknown         MergeStatus = iota
+	MergeStatusReady                       // CI passing + approved
+	MergeStatusBlocked                     // CI passing, awaiting review/approval
+	MergeStatusCIPending                   // CI in progress
+	MergeStatusCIFailed                    // CI failed or errored
+	MergeStatusConflict                    // merge conflicts with base branch
+	MergeStatusCIError                     // a workflow failed to start; no check failed
+	MergeStatusBehind                      // CI passing + approved, but the base requires an up-to-date head
+	MergeStatusApprovedBlocked             // approved, but GitHub reports a merge blocker
+	MergeStatusConversations               // required review conversations remain open
 )
 
 const (
-	ResolvedClosed      ResolvedStatus = iota
-	ResolvedMerged                     // merged
-	ResolvedDraft                      // open + draft
-	ResolvedDraftCIFail                // open + draft + CI failed
-	ResolvedReady                      // open + CI pass + approved
-	ResolvedCIPending                  // open + CI in progress
-	ResolvedCIFailed                   // open + CI failed
-	ResolvedCIError                    // open + workflow failed to start
-	ResolvedBlocked                    // open + awaiting review
-	ResolvedConflict                   // open + merge conflicts
-	ResolvedBehind                     // open + CI pass + approved, but out of date
-	ResolvedUnknown                    // unknown state
+	ResolvedClosed          ResolvedStatus = iota
+	ResolvedMerged                         // merged
+	ResolvedDraft                          // open + draft
+	ResolvedDraftCIFail                    // open + draft + CI failed
+	ResolvedReady                          // open + CI pass + approved
+	ResolvedCIPending                      // open + CI in progress
+	ResolvedCIFailed                       // open + CI failed
+	ResolvedCIError                        // open + workflow failed to start
+	ResolvedBlocked                        // open + awaiting review
+	ResolvedConflict                       // open + merge conflicts
+	ResolvedBehind                         // open + CI pass + approved, but out of date
+	ResolvedUnknown                        // unknown state
+	ResolvedApprovedBlocked                // open + approved, but blocked from merging
+	ResolvedConversations                  // open + blocked by required conversation resolution
 )
 
 const (
@@ -91,8 +95,10 @@ func (m MergeStatus) String() string {
 		return constant.ValueUnknown
 	case MergeStatusReady:
 		return constant.ValueReady
-	case MergeStatusBlocked:
+	case MergeStatusBlocked, MergeStatusApprovedBlocked:
 		return constant.ValueBlocked
+	case MergeStatusConversations:
+		return constant.ValueUnresolvedConversations
 	case MergeStatusCIPending:
 		return valueMergeCIPending
 	case MergeStatusCIFailed:
@@ -311,6 +317,10 @@ func ResolveStatus(pr PullRequest) ResolvedStatus {
 		return ResolvedCIError
 	case MergeStatusBlocked:
 		return ResolvedBlocked
+	case MergeStatusApprovedBlocked:
+		return ResolvedApprovedBlocked
+	case MergeStatusConversations:
+		return ResolvedConversations
 	case MergeStatusConflict:
 		return ResolvedConflict
 	case MergeStatusBehind:

@@ -2533,6 +2533,15 @@ func (m tuiModel) renderDetailStatus(pr github.PullRequest) string {
 			render.ColorGitHubClosed,
 			render.StyleClosed,
 		)
+	case github.ResolvedConversations:
+		return statusBadge(
+			"Unresolved conversations",
+			"",
+			render.ColorConversation,
+			lg.NewStyle().Foreground(render.ColorConversation),
+		)
+	case github.ResolvedApprovedBlocked:
+		return statusBadge("Blocked", "", render.ColorGitHubAttention, render.StyleWarning)
 	case github.ResolvedBlocked:
 		if pr.ReviewDecisionLoaded && pr.ReviewDecision == constant.ReviewChanges {
 			return statusBadge(
@@ -3672,8 +3681,12 @@ func statusBadge(label, glyph string, background color.Color, fallback lg.Style)
 	if render.ActiveIcons.PillLeft == "" {
 		return fallback.Render(text)
 	}
+	foreground := render.ColorGitHubOnEmphasis
+	if background == render.ColorConversation && !render.PaletteIsLight {
+		foreground = render.ColorBlack
+	}
 	body := lg.NewStyle().
-		Foreground(render.ColorGitHubOnEmphasis).
+		Foreground(foreground).
 		Background(background).
 		Bold(true).
 		Render(text)

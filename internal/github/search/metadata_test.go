@@ -401,7 +401,7 @@ func TestHydrateListMetadataKeepsPartialResponseData(t *testing.T) {
 					{"id":"PR_1","headRefOid":"sha-1","mergeStateStatus":%q,"reviewDecision":%q,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":%q},"checkSuites":{"totalCount":1,"nodes":[null]}}}]}}
 				]},
 				"errors":[{"type":"FORBIDDEN","message":"Resource not accessible by personal access token","path":["mergeNodes",0,"commits","nodes",0,"commit","checkSuites","nodes",0]}]
-			}`, "BLOCKED", constant.ReviewApproved, constant.ValueCISuccess),
+			}`, valueMergeStateBehind, constant.ReviewApproved, constant.ValueCISuccess),
 		), nil
 	})
 
@@ -420,7 +420,7 @@ func TestHydrateListMetadataKeepsPartialResponseData(t *testing.T) {
 	require.Equal(t, constant.ReviewApproved, prs[0].ReviewDecision)
 	// Unreadable suites must defer to statusCheckRollup rather than pass
 	// themselves off as an authoritative "no CI here".
-	require.Equal(t, github.MergeStatusReady, prs[0].MergeStatus)
+	require.Equal(t, github.MergeStatusBehind, prs[0].MergeStatus)
 }
 
 func TestHydrateListMetadataRejectsNullOnlyNodes(t *testing.T) {
@@ -1134,6 +1134,34 @@ func TestResolveMergeStatus(t *testing.T) {
 		want             github.MergeStatus
 	}{
 		{"ci failed", constant.ValueCIFailure, &approved, "", github.MergeStatusCIFailed},
+		{
+			"approved but blocked",
+			constant.ValueCISuccess,
+			&approved,
+			"BLOCKED",
+			github.MergeStatusApprovedBlocked,
+		},
+		{
+			"blocked with pending checks",
+			constant.ValueCIPending,
+			&approved,
+			"BLOCKED",
+			github.MergeStatusCIPending,
+		},
+		{
+			"blocked with failing checks",
+			constant.ValueCIFailure,
+			&approved,
+			"BLOCKED",
+			github.MergeStatusCIFailed,
+		},
+		{
+			"blocked awaiting approval",
+			constant.ValueCISuccess,
+			nil,
+			"BLOCKED",
+			github.MergeStatusBlocked,
+		},
 		{
 			"clean with failed CI",
 			constant.ValueCIError,

@@ -15,7 +15,8 @@ func MatchesCI(pr PullRequest, ci CIStatus) bool {
 	switch ci {
 	case CISuccess:
 		return pr.MergeStatus == MergeStatusReady || pr.MergeStatus == MergeStatusBehind ||
-			pr.MergeStatus == MergeStatusBlocked
+			pr.MergeStatus == MergeStatusBlocked || pr.MergeStatus == MergeStatusApprovedBlocked ||
+			pr.MergeStatus == MergeStatusConversations
 	case CIFailure:
 		return pr.MergeStatus == MergeStatusCIFailed || pr.MergeStatus == MergeStatusCIError
 	case CIPending:
@@ -53,6 +54,8 @@ func MergeReason(pr PullRequest) string {
 			return constant.ReviewFilterChanges
 		}
 		return constant.ValueNeedsReview
+	case MergeStatusApprovedBlocked, MergeStatusConversations:
+		return pr.MergeStatus.String()
 	case MergeStatusConflict:
 		return valueMergeConflict
 	case MergeStatusBehind:

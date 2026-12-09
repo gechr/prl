@@ -220,6 +220,23 @@ func TestRender_RefContainsStateColor(t *testing.T) {
 	require.Equal(t, expected, rt.Rows[0].Cells[0].Text)
 }
 
+func TestConversationBlockColor(t *testing.T) {
+	light := PaletteIsLight
+	t.Cleanup(func() { InitPalette(light) })
+	pr := github.PullRequest{
+		State:       constant.ValueOpen,
+		MergeStatus: github.MergeStatusConversations,
+	}
+	for _, tc := range []struct {
+		light bool
+		want  string
+	}{{true, "#B44932"}, {false, "#FF9178"}} {
+		InitPalette(tc.light)
+		require.Equal(t, lipgloss.Color(tc.want), testPRL.prMergeStyle(pr).GetForeground())
+		require.Equal(t, constant.ValueBlocked, testPRL.renderMergeStatus(pr))
+	}
+}
+
 func TestRender_RefMergedColor(t *testing.T) {
 	models := testModels("owner")[1:2] // state = "merged"
 	defs := testPRL.AllColumnDefs(TableLayout{})

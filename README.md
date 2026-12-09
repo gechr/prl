@@ -437,7 +437,7 @@ authors:
     - `approvable`: not yours, not a draft, not yet approved, CI passing
     - `mergeable`: not a draft, approved, CI passing, no conflicts
     - `broken`: failing CI or merge conflicts
-    - `blocked`: open, not a draft, and `broken` or changes requested
+    - `blocked`: open, not a draft, with failing CI, merge conflicts, requested changes or a merge blocker after approval. A coral PR reference means the base branch requires a review conversation to be resolved.
     - `outdated`: open, not a draft, and behind a base branch that requires it to be up to date
     - `scope:self`: the search lists only your PRs, as with the default `authors: ["@me"]`; never with `--team`
     - `ci:<status>`, `review:<decision>`

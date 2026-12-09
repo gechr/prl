@@ -211,10 +211,10 @@ type PresetContext struct {
 // group. Terms:
 //
 //	mine, draft, approved (by you), approvable, mergeable, ready, conflict,
-//	broken (failing CI or merge conflicts), blocked (not a draft, and broken
-//	or changes requested), outdated (not a draft, and behind a base branch
-//	that requires it to be up to date), scope:self (the search lists only
-//	your PRs), ci:<success|failure|pending>,
+//	broken (failing CI or merge conflicts), blocked (open, not a draft, and
+//	broken, changes requested or still blocked after approval), outdated (not a
+//	draft, and behind a base branch that requires it to be up to date),
+//	scope:self (the search lists only your PRs), ci:<success|failure|pending>,
 //	review:<required|approved|changes_requested|none>
 func ParsePresetFilter(s string) (PresetFilter, error) {
 	return parsePresetExpr(s, presetTermMatcher)
@@ -369,6 +369,8 @@ func presetTermMatcher(name string) (PresetFilter, error) {
 			return !pr.IsDraft && strings.EqualFold(pr.State, constant.ValueOpen) &&
 				(github.MatchesCI(pr, github.CIFailure) ||
 					pr.MergeStatus == github.MergeStatusConflict ||
+					pr.MergeStatus == github.MergeStatusApprovedBlocked ||
+					pr.MergeStatus == github.MergeStatusConversations ||
 					github.ReviewStatus(pr) == constant.ReviewFilterChanges)
 		}, nil
 	case presetTermOutdated:

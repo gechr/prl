@@ -655,6 +655,10 @@ func (a *Runner) FetchPRDetailFirstPage(nodeID string) (PRDetailFirstPage, error
 		result.Node.ReviewDecision,
 		result.Node.MergeStateStatus,
 	)
+	if mergeStatus == github.MergeStatusApprovedBlocked &&
+		slices.Contains(search.ConversationBlocks(a.GQL, []string{nodeID}), nodeID) {
+		mergeStatus = github.MergeStatusConversations
+	}
 	if result.Node.MergeStateStatus == constant.ValueMergeStateDirty {
 		mergeStatus = github.MergeStatusConflict
 	}

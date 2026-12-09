@@ -2,8 +2,9 @@ package constant
 
 // Review status strings shown in the PR table.
 const (
-	ValueNeedsReview  = "needs_review"
-	ValueReadyToMerge = "ready_to_merge"
+	ValueUnresolvedConversations = "unresolved_conversations"
+	ValueNeedsReview             = "needs_review"
+	ValueReadyToMerge            = "ready_to_merge"
 )
 
 // Filter, state and sort values shared across commands and the TUI.

@@ -65,6 +65,7 @@ var (
 	colorDismiss       color.Color // help dismiss
 	colorFilterTag     color.Color // filter tag
 	colorDefault       color.Color // default choice
+	ColorConversation  color.Color // unresolved review conversations
 	colorCheckDuration color.Color // check duration
 	ColorCursorLine    color.Color // active list or filter row
 	colorHelpKeyDim    color.Color // edit help key
@@ -232,6 +233,10 @@ func (p *Renderer) prMergeStyle(pr github.PullRequest) lg.Style {
 		return p.Theme.Red.Bold(true)
 	case github.ResolvedCIError:
 		return p.Theme.Red.Italic(true)
+	case github.ResolvedConversations:
+		return lg.NewStyle().Foreground(ColorConversation)
+	case github.ResolvedApprovedBlocked:
+		return StyleWarning
 	case github.ResolvedBlocked:
 		return *p.Theme.Blue
 	case github.ResolvedConflict:
@@ -267,7 +272,11 @@ func (p *Renderer) renderMergeStatus(pr github.PullRequest) string {
 		return constant.ValueBlocked
 	case github.MergeStatusCIFailed, github.MergeStatusCIError:
 		return constant.ValueBlocked
-	case github.MergeStatusBlocked, github.MergeStatusConflict, github.MergeStatusBehind:
+	case github.MergeStatusBlocked,
+		github.MergeStatusApprovedBlocked,
+		github.MergeStatusConversations,
+		github.MergeStatusConflict,
+		github.MergeStatusBehind:
 		return constant.ValueBlocked
 	case github.MergeStatusUnknown:
 		return constant.ValueUnknown
@@ -327,6 +336,7 @@ func InitPalette(isLight bool) {
 	colorDismiss = ld(lg.Color("167"), lg.Color("210"))
 	colorFilterTag = ld(lg.Color("30"), lg.Color("116"))
 	colorDefault = ld(lg.Color("26"), lg.Color("75"))
+	ColorConversation = ld(lg.Color("#B44932"), lg.Color("#FF9178"))
 	colorCheckDuration = ld(lg.Color("244"), lg.Color("245"))
 	colorHelpKeyDim = ld(lg.Color("243"), lg.Color("248"))
 

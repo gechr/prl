@@ -45,6 +45,11 @@ func TestPresetFilterMatches(t *testing.T) {
 	changesRequested := open
 	changesRequested.ReviewDecision = constant.ReviewChanges
 
+	blockedAfterApproval := ready
+	blockedAfterApproval.MergeStatus = github.MergeStatusApprovedBlocked
+	conversations := ready
+	conversations.MergeStatus = github.MergeStatusConversations
+
 	behind := ready
 	behind.MergeStatus = github.MergeStatusBehind
 	behind.Behind = true
@@ -83,6 +88,10 @@ func TestPresetFilterMatches(t *testing.T) {
 		{"broken", failing, false, true},
 		{"broken", pending, false, false},
 		{"broken", changesRequested, false, false},
+		{"blocked", blockedAfterApproval, false, true},
+		{"blocked", conversations, false, true},
+		{"mergeable", blockedAfterApproval, false, false},
+		{"mergeable", conversations, false, false},
 		{"blocked", failing, false, true},
 		{"blocked", conflicted, false, true},
 		{"blocked", changesRequested, false, true},
