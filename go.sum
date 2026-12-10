@@ -548,6 +548,8 @@ github.com/ldez/usetesting v0.5.1 h1:QR0HCphHq3+xHOC4OAjENktRLsONLr3jcKgtKBKNJ3A
 github.com/ldez/usetesting v0.5.1/go.mod h1:K1Tu2s/X08TVE2QN/hwjvtmfy4GTDhQ552eAlYUeRtA=
 github.com/leonklingele/grouper v1.1.2 h1:o1ARBDLOmmasUaNDesWqWCIFH3u7hoFlM84YrjT3mIY=
 github.com/leonklingele/grouper v1.1.2/go.mod h1:6D0M/HVkhs2yRKRFZUoGjeDy7EZTfFBE9gl4kjmIGkA=
+github.com/lrstanley/go-nf v0.0.0-20261202014224-faf6ebe0fc25 h1:ovp76CoZ8xY0xarlSD3/+MQHaaq5Ondr1O1N/JL+tx0=
+github.com/lrstanley/go-nf v0.0.0-20261202014224-faf6ebe0fc25/go.mod h1:MW7vmvMkwop4wD5DgTS5dzykKwN/r+3OWcxfzAANOrw=
 github.com/lucasb-eyer/go-colorful v1.4.1 h1:1EO+WB73+EH8EVbzlrG3KLAfEypQWVHIBqlTf+2hNss=
 github.com/lucasb-eyer/go-colorful v1.4.1/go.mod h1:R4dSotOR9KMtayYi1e77YzuveK+i7ruzyGqttikkLy0=
 github.com/macabu/inamedparam v0.2.0 h1:VyPYpOc10nkhI2qeNUdh3Zket4fcZjEWe35poddBCpE=

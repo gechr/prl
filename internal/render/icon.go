@@ -1,9 +1,13 @@
 package render
 
 import (
-	"os"
+	"context"
 
 	"github.com/gechr/prl/internal/config"
+	"github.com/lrstanley/go-nf"
+	"github.com/lrstanley/go-nf/glyphs/cod"
+	"github.com/lrstanley/go-nf/glyphs/oct"
+	"github.com/lrstanley/go-nf/glyphs/ple"
 )
 
 var IconsUnicode = IconSet{
@@ -40,36 +44,36 @@ var IconsUnicode = IconSet{
 }
 
 var IconsNerd = IconSet{
-	Approved:          "\u2714",
-	Rejected:          "\u2718",
-	Dismissed:         "\uf468", // nf-oct-circle_slash
-	Commented:         "\uf41f", // nf-oct-comment
-	Copilot:           "\uf4b8", // nf-oct-copilot
-	CIInProgress:      "\uf46a", // nf-oct-sync
-	CISkipped:         "\uf517", // nf-oct-skip
-	CITimedOut:        "\uf43a", // nf-oct-clock
-	CIActionRequired:  "\uf421", // nf-oct-alert
-	CINeutral:         "\uf48b", // nf-oct-dash
-	CIStale:           "\uf4ee", // nf-oct-moon
-	CIUnknown:         "\uf420", // nf-oct-question
-	Check:             "\u2714",
-	Cross:             "\u2718",
-	Warning:           "\uf421", // nf-oct-alert
-	PillLeft:          "\ue0b6", // nf-ple-left_half_circle_thick
-	PillRight:         "\ue0b4", // nf-ple-right_half_circle_thick
-	StackExpanded:     "\uf47c", // nf-oct-chevron_down
-	StackCollapsed:    "\uf460", // nf-oct-chevron_right
-	SortAscending:     "\ueab7", // nf-cod-chevron_up
-	SortDescending:    "\ueab4", // nf-cod-chevron_down
-	StatusMerged:      "\uf419", // nf-oct-git_merge
-	StatusDraft:       "\uf4dd", // nf-oct-git_pull_request_draft
-	StatusClosed:      "\uf4dc", // nf-oct-git_pull_request_closed
-	StatusReady:       "\uf407", // nf-oct-git_pull_request
-	StatusCIPending:   "\uf43a", // nf-oct-clock
-	StatusCIFailed:    "\u2718",
-	StatusNeedsReview: "\uf441", // nf-oct-eye
-	StatusConflict:    "\uf421", // nf-oct-alert
-	StatusUnknown:     "\uf420", // nf-oct-question
+	Approved:          "✔",
+	Rejected:          "✘",
+	Dismissed:         string(oct.CircleSlash),
+	Commented:         string(oct.Comment),
+	Copilot:           string(oct.Copilot),
+	CIInProgress:      string(oct.Sync),
+	CISkipped:         string(oct.Skip),
+	CITimedOut:        string(oct.Clock),
+	CIActionRequired:  string(oct.Alert),
+	CINeutral:         string(oct.Dash),
+	CIStale:           string(oct.Moon),
+	CIUnknown:         string(oct.Question),
+	Check:             "✔",
+	Cross:             "✘",
+	Warning:           string(oct.Alert),
+	PillLeft:          string(ple.LeftHalfCircleThick),
+	PillRight:         string(ple.RightHalfCircleThick),
+	StackExpanded:     string(oct.ChevronDown),
+	StackCollapsed:    string(oct.ChevronRight),
+	SortAscending:     string(cod.ChevronUp),
+	SortDescending:    string(cod.ChevronDown),
+	StatusMerged:      string(oct.GitMerge),
+	StatusDraft:       string(oct.GitPullRequestDraft),
+	StatusClosed:      string(oct.GitPullRequestClosed),
+	StatusReady:       string(oct.GitPullRequest),
+	StatusCIPending:   string(oct.Clock),
+	StatusCIFailed:    "✘",
+	StatusNeedsReview: string(oct.Eye),
+	StatusConflict:    string(oct.Alert),
+	StatusUnknown:     string(oct.Question),
 }
 
 var ActiveIcons = IconsUnicode
@@ -107,10 +111,23 @@ type IconSet struct {
 	StatusUnknown     string
 }
 
+// nerdFontDetectors decide whether auto mode picks Nerd Font icons. They are
+// go-nf's defaults minus the font scans, which only show that a Nerd Font is
+// installed, not that the terminal renders with it.
+var nerdFontDetectors = []nf.InstallDetector{
+	nf.DetectorEnvVar("NERD_FONTS"),
+	nf.DetectorEnvVar("NERDFONTS"),
+	nf.DetectorEnvVar("NERDFONT"),
+	nf.DetectorEnvVar("NF_FONTS"),
+	nf.DetectorTerminal(),
+}
+
 func ResolveIconMode(m config.IconMode) config.IconMode {
 	switch m {
 	case config.IconAuto:
-		if os.Getenv("NERD_FONTS") != "" {
+		// An unparsable env var counts as unset, so the error is ignored.
+		status, _ := nf.DetectInstalled(context.Background(), nerdFontDetectors...)
+		if status == nf.StatusEnabled {
 			return config.IconNerd
 		}
 		return config.IconUnicode

@@ -40,14 +40,57 @@ func TestIconModeStringUnknown(t *testing.T) {
 	require.Equal(t, constant.ValueUnknown, config.IconMode(-1).String())
 }
 
+// clearNerdFontEnv unsets every variable the auto icon mode reads, so the
+// terminal running the tests can't change the result.
+func clearNerdFontEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"NERD_FONTS", "NERDFONTS", "NERDFONT", "NF_FONTS",
+		"KITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR", "WEZTERM_PANE",
+		"TERM", "TERM_PROGRAM",
+	} {
+		t.Setenv(name, "")
+	}
+}
+
 func TestResolveIconMode(t *testing.T) {
-	t.Setenv("NERD_FONTS", "")
+	clearNerdFontEnv(t)
 	require.Equal(t, config.IconUnicode, render.ResolveIconMode(config.IconAuto))
 
 	t.Setenv("NERD_FONTS", "1")
 	require.Equal(t, config.IconNerd, render.ResolveIconMode(config.IconAuto))
 	require.Equal(t, config.IconUnicode, render.ResolveIconMode(config.IconUnicode))
 	require.Equal(t, config.IconNerd, render.ResolveIconMode(config.IconNerd))
+}
+
+func TestResolveIconModeAuto(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want config.IconMode
+	}{
+		{"unset", nil, config.IconUnicode},
+		{"enabled", map[string]string{"NERD_FONTS": "true"}, config.IconNerd},
+		{"alias", map[string]string{"NF_FONTS": "yes"}, config.IconNerd},
+		{"disabled", map[string]string{"NERD_FONTS": "0"}, config.IconUnicode},
+		{"invalid", map[string]string{"NERD_FONTS": "bogus"}, config.IconUnicode},
+		{"terminal", map[string]string{"TERM_PROGRAM": "ghostty"}, config.IconNerd},
+		{
+			"disabled beats terminal",
+			map[string]string{"NERD_FONTS": "off", "TERM": "xterm-kitty"},
+			config.IconUnicode,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clearNerdFontEnv(t)
+			for name, value := range tt.env {
+				t.Setenv(name, value)
+			}
+			require.Equal(t, tt.want, render.ResolveIconMode(config.IconAuto))
+		})
+	}
 }
 
 func TestNerdIconsHaveSingleCellWidth(t *testing.T) {
@@ -117,7 +160,7 @@ func TestNerdCrossIconsUseUnicodeHeavyBallotX(t *testing.T) {
 }
 
 func TestIconsFor(t *testing.T) {
-	t.Setenv("NERD_FONTS", "")
+	clearNerdFontEnv(t)
 	require.Equal(t, render.IconsUnicode, render.IconsFor(config.IconAuto))
 	require.Equal(t, render.IconsUnicode, render.IconsFor(config.IconUnicode))
 	require.Equal(t, render.IconsNerd, render.IconsFor(config.IconNerd))

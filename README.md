@@ -300,7 +300,8 @@ features:
   event_streams: false
 
 # Options: auto, unicode, nerd
-# auto selects nerd when NERD_FONTS is non-empty; otherwise it selects unicode.
+# auto selects nerd in kitty, Ghostty and WezTerm; otherwise it selects unicode.
+# Set NERD_FONTS to true or false to override auto.
 icons: auto
 
 vcs: git
@@ -416,7 +417,7 @@ authors:
 ```
 
 - `plugin`: if empty, auto-discovers `prl-plugin-*` on `PATH`
-- `icons`: `auto` selects Nerd Font icons when `NERD_FONTS` is non-empty and Unicode icons otherwise; use `nerd` or `unicode` to choose explicitly
+- `icons`: `auto` selects Nerd Font icons in kitty, Ghostty and WezTerm and Unicode icons otherwise; set `NERD_FONTS` to `true` or `false` to override `auto`, or use `nerd` or `unicode` to choose explicitly
 - `vcs`: controls whether `--clone` uses `git` or `jj`
 - `features.event_streams`: set to `true` to refresh on GitHub PR events in `--watch` and `--interactive`. In the TUI, `R` toggles periodic polling. Event updates stay active with polling off. Requires an account with [Event Streams preview access](https://docs.github.com/en/integrations/how-tos/using-github-event-streams). The TUI listens to the first eight GitHub.com PRs on screen, following the current filter and scroll position. After the visible set settles for one second, new listeners attach and read current PR status. In a detail or diff view, the open PR takes priority for one of those eight listeners. Events refresh the open view in the background. On revisit, entries older than three minutes also refresh to catch changes outside the event stream, such as description edits. The list applies queued updates when you return. Watch mode listens to the first eight GitHub.com PRs in the result set. An event refreshes status fields on the affected PRs. After a push, prl rechecks up to twice while GitHub still reports a conflict or checks have yet to appear. Event batches are spaced at least seven seconds apart, including across repeated pushes. The TUI also spaces event-driven list reads at least seven seconds apart when review delays a read. With polling enabled, periodic searches also discover new matches, recheck search filters, and catch missed changes. prl reconnects and renews expired subscriptions automatically.
 - `tui.diff.word_wrap`, `tui.refresh`, `tui.sort`, `tui.filters`, `tui.stacks.enabled`: starting defaults you manage. Interactive changes in the TUI (toggling auto-refresh, sorting columns, applying filters) are **not** written back to `config.yaml`. They're saved to a separate state file at `$XDG_STATE_HOME/prl/state.yaml` (default `~/.local/state/prl/state.yaml`), which mirrors the `tui:` subtree and takes precedence over config. This keeps your version-controlled config stable while remembering your last session.

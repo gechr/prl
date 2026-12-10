@@ -301,7 +301,8 @@ tui:
 
 # Icon style used throughout output.
 # Options: auto, unicode, nerd
-# auto uses nerd icons when NERD_FONTS is non-empty; otherwise it uses unicode.
+# auto uses nerd icons in kitty, Ghostty and WezTerm; otherwise it uses unicode.
+# Set NERD_FONTS to true or false to override auto.
 icons: %[13]s
 
 # VCS used for --clone.
