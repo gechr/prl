@@ -1317,7 +1317,7 @@ func TestScrollbarTrackClickJumpsConfirmViewport(t *testing.T) {
 	m.syncConfirmDialog()
 	h := newTUIHarness(t, m)
 	h.Wait("First message").AssertNot("Last message")
-	h.Locate(reel.Contains("╵")).
+	scrollbarBottom(h).
 		LeftClick().
 		Wait("Last message").
 		AssertNot("First message")
@@ -2299,7 +2299,7 @@ func testViewportScrollbar(t *testing.T, m tuiModel, first, last string) {
 	require.Equal(t, cansi.ModeSet, h.ModeSetting(cansi.ModeMouseAnyEvent))
 
 	top := h.Locate(reel.Contains("┃"))
-	bottom := h.Locate(reel.Contains("╵"))
+	bottom := scrollbarBottom(h)
 	bottom.LeftClick().Wait(last).AssertNot(first)
 	bottom.LeftDrag(top).Wait(first).AssertNot(last)
 

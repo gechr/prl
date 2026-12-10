@@ -21,6 +21,7 @@ const (
 	panes             = 2
 	signWidth         = 2                           // sign and following space
 	minSplitWidth     = panes * (1 + signWidth + 1) // rail, sign, space and text per pane
+	wheelColumns      = 3                           // match Bloom's viewport wheel step
 )
 
 type ChangeStyle struct {
@@ -520,19 +521,24 @@ func (v *View) pane(
 	pos bloom.ViewportPos,
 	scroll func(bloom.ViewportPos) tea.Cmd,
 ) bloom.ViewportNode {
-	pos.X = min(v.column, p.maxColumn())
-	return bloom.Viewport(p.buffer).Style(v.options.Panel).
+	maxColumn := p.maxColumn()
+	sharedLimit := max(v.left.maxColumn(), v.right.maxColumn())
+	pos.X = min(v.column, maxColumn)
+	node := bloom.Viewport(p.buffer).Style(v.options.Panel).
 		ID(id).
 		At(pos).
 		Wrap(p.wrap).
 		OnScroll(func(next bloom.ViewportPos) tea.Cmd {
 			if next.X != pos.X {
-				v.column = next.X
+				if maxColumn == sharedLimit {
+					v.column = next.X
+				}
+				return nil
 			}
-			next.X = 0
 			if scroll == nil {
 				return nil
 			}
+			next.X = 0
 			return scroll(next)
 		}).
 		Gutter(p.gutter, func(r bloom.GutterRow) string {
@@ -570,6 +576,17 @@ func (v *View) pane(
 				return v.options.Base
 			}
 		})
+	if v.options.NoWrap && maxColumn < sharedLimit {
+		// The narrower pane uses the same wheel range as the native scrollbar.
+		return node.On(on.Scroll(func(dx, _ int) tea.Cmd {
+			if dx == 0 {
+				return on.Pass
+			}
+			v.column = min(max(v.column+dx*wheelColumns, 0), sharedLimit)
+			return nil
+		}))
+	}
+	return node
 }
 
 func (v *View) change(sign byte) ChangeStyle {

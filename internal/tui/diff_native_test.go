@@ -111,7 +111,7 @@ func TestNativeDiffEdgeAndGapLabels(t *testing.T) {
 					require.Equal(t, " ", screen.Cells[y][width-2].Content)
 					require.Contains(
 						t,
-						[]string{"│", "┃", "╵"},
+						[]string{"│", "┃"},
 						screen.Cells[y][width-1].Content,
 					)
 					require.Nil(t, screen.Cells[y][width-2].Style.Bg.Color)
@@ -212,7 +212,7 @@ func TestNativeDiffDragScrollAndScrollbarGap(t *testing.T) {
 	const width = 90
 	m := nativeDiffModel(t, width, config.TUIDiffConfig{})
 	h := newTUIHarness(t, m)
-	track := h.Locate(reel.Contains("╵"))
+	track := scrollbarBottom(h)
 	track.Offset(-1, 0).LeftClick().Assert("new version")
 	track.LeftClick().Wait("line 39")
 	h.Key("g").Wait("new version")
@@ -273,6 +273,12 @@ func TestNativeDiffClipsAndPansLongLines(t *testing.T) {
 				10*time.Millisecond,
 			)
 			h.LeftClick(0, track.Y).Wait("before ").AssertNot("new-end")
+			if layout == "split" {
+				first.Wheel(vt.MouseWheelRight, reel.Repeat(50)).
+					Wait("new-end")
+				require.Equal(t, "━", h.Session().Screen().Cells[track.Y][m.width-3].Content)
+				h.LeftClick(0, track.Y).Wait("before ").AssertNot("new-end")
+			}
 			h.Assert("soft wrap").Key("w").Wait("new-end").Assert("hard wrap").AssertNot("━")
 			h.Key("w").Wait("━").Assert("soft wrap").AssertNot("new-end")
 			h.Resize(320, m.height).Wait("new-end").AssertNot("━")
@@ -538,7 +544,7 @@ func TestInlineSelectionSurvivesThreadRefresh(t *testing.T) {
 	}
 }
 
-func TestDiffScrollbarCaps(t *testing.T) {
+func TestDiffScrollbarsReachTrackEnds(t *testing.T) {
 	previous := render.ActiveIcons
 	render.UseIcons(render.IconsNerd)
 	t.Cleanup(func() { render.UseIcons(previous) })
@@ -551,18 +557,22 @@ func TestDiffScrollbarCaps(t *testing.T) {
 		)
 	m.setDiffContent(diffFetchedMsg{key: m.diffKey, diff: raw, patch: parseDiff(cfg, raw, "")})
 	h := newTUIHarness(t, m)
-	h.Wait("┃").Assert("╵").AssertNot("╻").Assert("━━").AssertNot("╺")
+	h.Wait("┃").Assert("│").Assert("━━")
 	top := h.Locate(reel.Contains("┃"))
-	bottom := h.Locate(reel.Contains("╵"))
+	bottom := scrollbarBottom(h)
 	left := h.Locate(reel.Contains("━"))
-	right := h.Locate(reel.Contains("╴"))
+	right := left.Offset(m.width-3, 0)
 	require.Equal(t, cellStyle(h, top), cellStyle(h, left))
 	require.Equal(t, cellStyle(h, bottom), cellStyle(h, right))
-	right.LeftClick().Wait("╶").AssertNot("╸").Assert("end")
+	right.LeftClick().Wait("end")
+	require.Equal(t, "━", h.Session().Screen().Cells[right.Y][right.X].Content)
 	left.LeftClick().Wait("old")
+	require.Equal(t, "━", h.Session().Screen().Cells[left.Y][left.X].Content)
 
-	bottom.LeftClick().Wait("╷").AssertNot("╹").AssertNot("old")
+	bottom.LeftClick().WaitNot("old")
+	require.Equal(t, "┃", h.Session().Screen().Cells[bottom.Y][bottom.X].Content)
 	top.LeftClick().Wait("old")
+	require.Equal(t, "┃", h.Session().Screen().Cells[top.Y][top.X].Content)
 }
 
 func nativeDiffModel(t *testing.T, width int, cfg config.TUIDiffConfig) tuiModel {

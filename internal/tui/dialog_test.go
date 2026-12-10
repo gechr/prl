@@ -195,7 +195,7 @@ func TestLongInfoPromptScrollsWithPinnedButton(t *testing.T) {
 	m.showInfo("First item " + strings.Repeat("has details ", 30) + "last item")
 	h := newTUIHarness(t, openPlainConfirm(t, m))
 	h.Wait("First item").Assert(" OK ").AssertNot("last item")
-	h.Locate(reel.Contains("╵")).LeftClick().Wait("last item").Assert(" OK ")
+	scrollbarBottom(h).LeftClick().Wait("last item").Assert(" OK ")
 	h.Locate(reel.Contains(" OK ")).LeftClick().WaitNot("last item")
 }
 

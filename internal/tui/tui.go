@@ -3449,17 +3449,17 @@ func Run(
 		return nil
 	}
 	var prog *tea.Program
-	sw := scrollwheel.New(resolveWheelTarget, func(msg tea.Msg) {
+	wheelFilter, stopWheel := newWheelFilter(func(msg tea.Msg) {
 		if prog != nil {
 			prog.Send(msg)
 		}
 	})
-	defer sw.Stop()
+	defer stopWheel()
 
 	opts := []tea.ProgramOption{
 		tea.WithEnvironment(terminalEnv),
 		tea.WithFPS(tuiRenderFPS),
-		tea.WithFilter(textFieldWheelFilter(sw.Filter)),
+		tea.WithFilter(wheelFilter),
 	}
 	if cli.Color == clog.ColorNever || cli.Color == clog.ColorAlways {
 		opts = append(opts, tea.WithColorProfile(lg.Writer.Profile))

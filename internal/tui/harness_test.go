@@ -10,7 +10,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"getsteep.dev/steep"
 	"getsteep.dev/steep/reel"
-	"github.com/gechr/primer/scrollwheel"
 	"github.com/gechr/prl/internal/author"
 	"github.com/gechr/prl/internal/config"
 	"github.com/gechr/prl/internal/constant"
@@ -26,6 +25,20 @@ func cellStyle(h *steep.Harness, at steep.Location) reel.CellStyle {
 		return reel.CellStyle{}
 	}
 	return cell.Style
+}
+
+func scrollbarBottom(h *steep.Harness) steep.Location {
+	top := h.Locate(reel.Contains("┃"))
+	rows := h.Session().Screen().Cells
+	bottom := top.Y
+	for y := top.Y + 1; y < len(rows); y++ {
+		cell := rows[y][top.X]
+		if cell == nil || (cell.Content != "│" && cell.Content != "┃") {
+			break
+		}
+		bottom = y
+	}
+	return top.Offset(0, bottom-top.Y)
 }
 
 func requireScreenColor(t *testing.T, actual reel.ScreenColor, expected color.Color) {
@@ -94,14 +107,14 @@ func newTUIHarness(t *testing.T, m tuiModel) *steep.Harness {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	var h *steep.Harness
-	wheel := scrollwheel.New(resolveWheelTarget, func(msg tea.Msg) { h.SendProgram(msg) })
+	wheelFilter, stopWheel := newWheelFilter(func(msg tea.Msg) { h.SendProgram(msg) })
 	h = steep.NewHarness(
 		t,
 		m,
 		steep.WithWindowSize(m.width, m.height),
 		steep.WithColor(steep.ColorTrueColor),
-		steep.WithProgramOptions(tea.WithFilter(textFieldWheelFilter(wheel.Filter))),
+		steep.WithProgramOptions(tea.WithFilter(wheelFilter)),
 	)
-	t.Cleanup(wheel.Stop)
+	t.Cleanup(stopWheel)
 	return h
 }
