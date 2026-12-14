@@ -2,37 +2,42 @@ package config
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	xslices "github.com/gechr/x/slices"
 )
 
 const (
-	ClaudeReviewModelSonnet    = "sonnet"
-	ClaudeReviewModelOpus      = "opus"
-	ClaudeReviewModelFable     = "fable"
-	CodexReviewModel62Sol      = "gpt-6.2-sol"
-	CodexReviewModel62Astra    = "gpt-6.2-astra"
-	CodexReviewModel61Terra    = "gpt-6.1-terra"
-	CodexReviewModel61Sol      = "gpt-6.1-sol"
-	CodexReviewModel6Astra     = "gpt-6-astra"
-	CodexReviewModel6Sol       = "gpt-6-sol"
-	CodexReviewModel6Luna      = "gpt-6-luna"
-	CodexReviewModel56Sol      = "gpt-5.6-sol"
-	CodexReviewModel56Terra    = "gpt-5.6-terra"
-	CodexReviewModel56Luna     = "gpt-5.6-luna"
-	ClaudeReviewEffortLow      = "low"
-	ClaudeReviewEffortMedium   = "medium"
-	ClaudeReviewEffortHigh     = "high"
-	ClaudeReviewEffortXHigh    = "xhigh"
-	ClaudeReviewEffortMax      = "max"
-	ClaudeReviewEffortAuto     = "auto"
-	CodexReviewEffortLow       = "low"
-	CodexReviewEffortMedium    = "medium"
-	CodexReviewEffortHigh      = "high"
-	CodexReviewEffortXHigh     = "xhigh"
-	CodexReviewEffortMax       = "max"
-	CodexReviewEffortUltra     = "ultra"
+	ClaudeReviewModelSonnet  = "sonnet"
+	ClaudeReviewModelOpus    = "opus"
+	ClaudeReviewModelFable   = "fable"
+	CodexReviewModel63Astra  = "gpt-6.3-astra"
+	CodexReviewModel62Sol    = "gpt-6.2-sol"
+	CodexReviewModel62Astra  = "gpt-6.2-astra"
+	CodexReviewModel61Terra  = "gpt-6.1-terra"
+	CodexReviewModel61Sol    = "gpt-6.1-sol"
+	CodexReviewModel6Astra   = "gpt-6-astra"
+	CodexReviewModel6Sol     = "gpt-6-sol"
+	CodexReviewModel6Luna    = "gpt-6-luna"
+	CodexReviewModel56Sol    = "gpt-5.6-sol"
+	CodexReviewModel56Terra  = "gpt-5.6-terra"
+	CodexReviewModel56Luna   = "gpt-5.6-luna"
+	ClaudeReviewEffortLow    = "low"
+	ClaudeReviewEffortMedium = "medium"
+	ClaudeReviewEffortHigh   = "high"
+	ClaudeReviewEffortXHigh  = "xhigh"
+	ClaudeReviewEffortMax    = "max"
+	ClaudeReviewEffortAuto   = "auto"
+
+	CodexReviewEffortLow        = "low"
+	CodexReviewEffortMedium     = "medium"
+	CodexReviewEffortHigh       = "high"
+	CodexReviewEffortXHigh      = "xhigh"
+	CodexReviewEffortMax        = "max"
+	CodexReviewEffortUltra      = "ultra"
+	CodexReviewEffortPersistent = "persistent"
+
 	GeminiReviewEffortLow      = "low"
 	GeminiReviewEffortMedium   = "medium"
 	GeminiReviewEffortHigh     = "high"
@@ -74,6 +79,7 @@ var claudeReviewConfig = reviewProviderConfig{
 
 var codexReviewConfig = reviewProviderConfig{
 	Models: []Choice{
+		{Label: CodexReviewModel63Astra, Value: CodexReviewModel63Astra},
 		{Label: CodexReviewModel62Sol, Value: CodexReviewModel62Sol},
 		{Label: CodexReviewModel62Astra, Value: CodexReviewModel62Astra},
 		{Label: CodexReviewModel61Terra, Value: CodexReviewModel61Terra},
@@ -81,11 +87,9 @@ var codexReviewConfig = reviewProviderConfig{
 		{Label: CodexReviewModel6Astra, Value: CodexReviewModel6Astra},
 		{Label: CodexReviewModel6Sol, Value: CodexReviewModel6Sol},
 		{Label: CodexReviewModel6Luna, Value: CodexReviewModel6Luna},
-		{Label: CodexReviewModel56Sol, Value: CodexReviewModel56Sol},
-		{Label: CodexReviewModel56Terra, Value: CodexReviewModel56Terra},
 		{Label: CodexReviewModel56Luna, Value: CodexReviewModel56Luna},
 	},
-	defaultModel: CodexReviewModel62Astra,
+	defaultModel: CodexReviewModel63Astra,
 }
 
 var claudeEffortRules = []reviewEffortRule{
@@ -157,6 +161,13 @@ var codexLunaEffortChoices = []Choice{
 }
 
 var codexEffortRules = []reviewEffortRule{
+	{
+		pattern: CodexReviewModel63Astra,
+		choices: append(codexUltraEffortChoices, Choice{
+			Label: CodexReviewEffortPersistent, Value: CodexReviewEffortPersistent,
+		}),
+		def: CodexReviewEffortHigh,
+	},
 	{
 		pattern: CodexReviewModel62Sol,
 		choices: codexUltraEffortChoices,
@@ -341,7 +352,23 @@ func IsValidReviewEffort(cfg *Config, provider ReviewProvider, model, effort str
 	return false
 }
 
+// Use Codex's suggested upgrades unless a custom model list explicitly keeps the old ID.
+func upgradeReviewModel(cfg *Config, provider ReviewProvider, model string) string {
+	if provider != ReviewProviderCodex ||
+		(cfg != nil && slices.Contains(cfg.TUI.Review.Providers.Codex.Models, model)) {
+		return model
+	}
+	switch model {
+	case CodexReviewModel56Sol:
+		return CodexReviewModel62Sol
+	case CodexReviewModel56Terra:
+		return CodexReviewModel61Terra
+	}
+	return model
+}
+
 func NormalizeReviewModel(cfg *Config, provider ReviewProvider, model string) string {
+	model = upgradeReviewModel(cfg, provider, model)
 	if IsValidReviewModel(cfg, provider, model) {
 		return model
 	}

@@ -978,10 +978,11 @@ func TestCodexEffortRulesUseGlobFallback(t *testing.T) {
 	)
 }
 
-func TestCodex56ModelsIncludeMaxEffort(t *testing.T) {
+func TestCodexReviewModels(t *testing.T) {
 	require.Equal(
 		t,
 		[]config.Choice{
+			{Label: config.CodexReviewModel63Astra, Value: config.CodexReviewModel63Astra},
 			{Label: config.CodexReviewModel62Sol, Value: config.CodexReviewModel62Sol},
 			{Label: config.CodexReviewModel62Astra, Value: config.CodexReviewModel62Astra},
 			{Label: config.CodexReviewModel61Terra, Value: config.CodexReviewModel61Terra},
@@ -989,15 +990,13 @@ func TestCodex56ModelsIncludeMaxEffort(t *testing.T) {
 			{Label: config.CodexReviewModel6Astra, Value: config.CodexReviewModel6Astra},
 			{Label: config.CodexReviewModel6Sol, Value: config.CodexReviewModel6Sol},
 			{Label: config.CodexReviewModel6Luna, Value: config.CodexReviewModel6Luna},
-			{Label: config.CodexReviewModel56Sol, Value: config.CodexReviewModel56Sol},
-			{Label: config.CodexReviewModel56Terra, Value: config.CodexReviewModel56Terra},
 			{Label: config.CodexReviewModel56Luna, Value: config.CodexReviewModel56Luna},
 		},
 		config.ReviewModelChoices(nil, config.ReviewProviderCodex),
 	)
 	require.Equal(
 		t,
-		config.CodexReviewModel62Astra,
+		config.CodexReviewModel63Astra,
 		config.DefaultReviewModel(nil, config.ReviewProviderCodex),
 	)
 	require.Equal(
@@ -1014,7 +1013,7 @@ func TestCodex56ModelsIncludeMaxEffort(t *testing.T) {
 	require.Equal(
 		t,
 		config.CodexReviewEffortHigh,
-		config.DefaultReviewEffort(nil, config.ReviewProviderCodex, config.CodexReviewModel56Sol),
+		config.DefaultReviewEffort(nil, config.ReviewProviderCodex, config.CodexReviewModel56Luna),
 	)
 }
 
@@ -1053,7 +1052,7 @@ func TestCodexSolAndLunaEfforts(t *testing.T) {
 	}
 }
 
-func TestBuildAIReviewCommandUsesCodex62AstraByDefault(t *testing.T) {
+func TestBuildAIReviewCommandUsesCodex63AstraByDefault(t *testing.T) {
 	pr := prtest.Review()
 	cmd := buildAIReviewCommand(
 		pr,
@@ -1065,7 +1064,7 @@ func TestBuildAIReviewCommandUsesCodex62AstraByDefault(t *testing.T) {
 	require.Equal(
 		t,
 		expectedAIReviewBaseCommand(pr)+
-			`codex --sandbox read-only -m gpt-6.2-astra -c model_reasoning_effort=high "$(/bin/cat /tmp/prl-prompt.txt)"; rm -f /tmp/prl-prompt.txt`,
+			`codex --sandbox read-only -m gpt-6.3-astra -c model_reasoning_effort=high "$(/bin/cat /tmp/prl-prompt.txt)"; rm -f /tmp/prl-prompt.txt`,
 		cmd,
 	)
 }
@@ -1150,16 +1149,39 @@ func TestGeminiEffortRulesUseCatchAllGlob(t *testing.T) {
 	)
 }
 
+func TestCodexPersistentEffort(t *testing.T) {
+	for _, model := range config.ReviewModelChoices(nil, config.ReviewProviderCodex) {
+		require.Equal(
+			t,
+			model.Value == config.CodexReviewModel63Astra,
+			config.IsValidReviewEffort(
+				nil,
+				config.ReviewProviderCodex,
+				model.Value,
+				config.CodexReviewEffortPersistent,
+			),
+			model.Value,
+		)
+	}
+
+	cmd := buildAIReviewCommand(prtest.Review(), "/tmp/prl-prompt.txt", nil, Options{
+		Provider: config.ReviewProviderCodex,
+		Model:    config.CodexReviewModel63Astra,
+		Effort:   config.CodexReviewEffortPersistent,
+	})
+	require.Equal(t, expectedAIReviewBaseCommand(prtest.Review())+
+		`codex --sandbox read-only -m gpt-6.3-astra -c model_reasoning_effort=persistent "$(/bin/cat /tmp/prl-prompt.txt)"; rm -f /tmp/prl-prompt.txt`, cmd)
+}
+
 func TestCodexUltraEffortCommands(t *testing.T) {
 	for _, model := range []string{
+		config.CodexReviewModel63Astra,
 		config.CodexReviewModel62Sol,
 		config.CodexReviewModel62Astra,
 		config.CodexReviewModel61Terra,
 		config.CodexReviewModel61Sol,
 		config.CodexReviewModel6Astra,
 		config.CodexReviewModel6Sol,
-		config.CodexReviewModel56Sol,
-		config.CodexReviewModel56Terra,
 	} {
 		t.Run(model, func(t *testing.T) {
 			require.True(t, config.IsValidReviewModel(nil, config.ReviewProviderCodex, model))

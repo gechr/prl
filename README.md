@@ -351,9 +351,10 @@ tui:
           URL: {prURL}
       codex:
         # Optional: override the available model/effort choices.
-        # models: [gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-sol, gpt-6-luna, gpt-5.6-sol, gpt-5.6-terra, gpt-5.6-luna]
+        # models: [gpt-6.3-astra, gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-sol, gpt-6-luna, gpt-5.6-luna]
         # efforts: [low, medium, high, xhigh, max, ultra]
-        # All listed models support ultra except gpt-6-luna and gpt-5.6-luna.
+        # Built-in efforts include ultra except on gpt-6-luna and gpt-5.6-luna.
+        # Only gpt-6.3-astra also supports persistent.
         prompt: |
           Review PR #{prNumber} in {ownerWithRepo}.
 
@@ -449,6 +450,7 @@ authors:
 - `tui.presets.time.filters`: replaces the default time ranges with entries containing `name`, `max_age` and optional `color`. All Time is always available and is the initial selection. Durations use `gechr/x/human.ParseDuration`, supporting `10m`, `1h`, `1d`, `1w`, `30d`, `1y` and compounds such as `1w2d`. The default month is 30 days and year is 365 days. Filtering applies to the loaded results alongside other filters.
 - `tui.filters.time`: initial time range by name, before a saved session takes precedence
 - AI review placeholders: `{prNumber}`, `{repo}`, `{owner}`, `{ownerWithRepo}`, `{prURL}`, `{prRef}`, `{title}`
+- Codex reviews default to `gpt-6.3-astra` with `high` effort. Saved selections and configured defaults for `gpt-5.6-sol` and `gpt-5.6-terra` now use `gpt-6.2-sol` and `gpt-6.1-terra`, respectively. An explicit `tui.review.providers.codex.models` list can still include the older IDs.
 - Gemini reviews require the Antigravity CLI (`agy`). The default is Gemini 4 Neon with high effort. Model and effort selections map to its model slugs (for example, `gemini-4-neon` with `xhigh` selects `gemini-4-neon-xhigh`) and `--effort` flag.
 
 ## Plugins

@@ -193,9 +193,10 @@ tui:
       codex:
         # Optional overrides for the available model/effort choices.
         # If omitted, prl uses the built-in Codex review options.
-        # models: [gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-sol, gpt-6-luna, gpt-5.6-sol, gpt-5.6-terra, gpt-5.6-luna]
+        # models: [gpt-6.3-astra, gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol, gpt-6-astra, gpt-6-sol, gpt-6-luna, gpt-5.6-luna]
         # efforts: [low, medium, high, xhigh, max, ultra]
-        # All listed models support ultra except gpt-6-luna and gpt-5.6-luna.
+        # Built-in efforts include ultra except on gpt-6-luna and gpt-5.6-luna.
+        # Only gpt-6.3-astra also supports persistent.
         # Default prompt for Codex AI review.
         # Available placeholders:
         #   %[10]s
@@ -721,7 +722,7 @@ func Load() (*Config, error) {
 		}
 	}
 
-	model := cfg.TUI.Review.Default.Model
+	model := upgradeReviewModel(&cfg, provider, cfg.TUI.Review.Default.Model)
 	if model == "" {
 		model = DefaultReviewModel(&cfg, provider)
 	}

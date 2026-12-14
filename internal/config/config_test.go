@@ -111,6 +111,41 @@ func TestLoadConfigRejectsInvalidReviewDefaultModelForProvider(t *testing.T) {
 	require.EqualError(t, err, `invalid tui.review.default.model "banana" for provider "codex"`)
 }
 
+func TestDeprecatedCodexReviewModels(t *testing.T) {
+	for old, replacement := range map[string]string{
+		"gpt-5.6-sol":   "gpt-6.2-sol",
+		"gpt-5.6-terra": "gpt-6.1-terra",
+	} {
+		t.Run(old, func(t *testing.T) {
+			t.Setenv("HOME", t.TempDir())
+			cp, err := config.Path()
+			require.NoError(t, err)
+			require.NoError(t, os.MkdirAll(filepath.Dir(cp), 0o755))
+			data := `tui:
+  review:
+    default:
+      provider: codex
+      model: ` + old + `
+      effort: ultra
+`
+			require.NoError(t, os.WriteFile(cp, []byte(data), 0o600))
+
+			cfg, err := config.Load()
+			require.NoError(t, err)
+			require.Equal(t, replacement, cfg.TUI.Review.Default.Model)
+			require.Equal(t, "ultra", cfg.TUI.Review.Default.Effort)
+			require.Equal(
+				t,
+				replacement,
+				config.NormalizeReviewModel(cfg, config.ReviewProviderCodex, old),
+			)
+
+			cfg.TUI.Review.Providers.Codex.Models = []string{replacement, old}
+			require.Equal(t, old, config.NormalizeReviewModel(cfg, config.ReviewProviderCodex, old))
+		})
+	}
+}
+
 func TestLoadConfigRejectsInvalidReviewDefaultEffortForProviderAndModel(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 

@@ -474,6 +474,8 @@ func reviewEffortValueStyles() map[string]lg.Style {
 		config.ClaudeReviewEffortXHigh: lg.NewStyle().Foreground(lg.Color("1")),
 		config.ClaudeReviewEffortMax: lg.NewStyle().
 			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
+		config.CodexReviewEffortPersistent: lg.NewStyle().Bold(true).
+			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
 		config.CodexReviewEffortUltra: lg.NewStyle().Bold(true).
 			Foreground(ld(lg.Color("#d70000"), lg.Color("#ff0000"))),
 	}
@@ -495,14 +497,12 @@ func reviewModelValueStyles() map[string]lg.Style {
 		config.ClaudeReviewModelSonnet: lg.NewStyle().Foreground(lg.Color("2")),
 		config.ClaudeReviewModelOpus:   lg.NewStyle().Foreground(lg.Color("3")),
 		config.ClaudeReviewModelFable:  lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel63Astra: lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
 		config.CodexReviewModel62Sol:   lg.NewStyle().Foreground(lg.Color("1")),
 		config.CodexReviewModel62Astra: lg.NewStyle().Bold(true).Foreground(lg.Color("1")),
 		config.CodexReviewModel61Terra: lg.NewStyle().
 			Foreground(ld(lg.Color("130"), lg.Color("208"))),
-		config.CodexReviewModel56Luna: lg.NewStyle().Foreground(lg.Color("3")),
-		config.CodexReviewModel56Terra: lg.NewStyle().
-			Foreground(ld(lg.Color("130"), lg.Color("208"))),
-		config.CodexReviewModel56Sol:      lg.NewStyle().Foreground(lg.Color("1")),
+		config.CodexReviewModel56Luna:     lg.NewStyle().Foreground(lg.Color("3")),
 		config.CodexReviewModel6Sol:       lg.NewStyle().Foreground(lg.Color("1")),
 		config.CodexReviewModel6Luna:      lg.NewStyle().Foreground(lg.Color("3")),
 		config.CodexReviewModel61Sol:      lg.NewStyle().Foreground(lg.Color("1")),
