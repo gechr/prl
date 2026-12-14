@@ -177,19 +177,18 @@ func TestDiffToastGroupsSelectedPRs(t *testing.T) {
 	for i := range m.rows {
 		key := m.rowKeyAt(i)
 		keys = append(keys, key)
-		m.selected[key] = true
 		m.diffInFlight[key] = true
 	}
 
+	m, _ = updateModel(t, m, tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	m, _ = pressKey(t, m, tuiKeybindDiff)
 	require.Equal(t, 1, m.toasts.Count)
 	require.Equal(t, "Diffing 4 PRs", ansi.Strip(m.toasts.Latest().Text))
 	id := m.toasts.Latest().ID
 	opened, _ := updateModel(t, m, diffFetchedMsg{key: keys[0]})
-	require.Equal(t, 1, opened.toasts.Count)
-	require.Equal(t, id, opened.toasts.Latest().ID)
-	require.False(t, opened.toasts.Latest().Pending)
-	require.Equal(t, "Reviewing 4 PRs", ansi.Strip(opened.toasts.Latest().Text))
+	require.Equal(t, tuiViewDiff, opened.view)
+	require.Equal(t, keys[0], opened.diffKey)
+	require.Zero(t, opened.toasts.Count)
 
 	m, _ = updateModel(t, m, diffFetchedMsg{key: keys[0], err: errors.New("diff unavailable")})
 	require.Equal(t, 1, m.toasts.Count)

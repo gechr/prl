@@ -155,10 +155,10 @@ func (m *tuiModel) clearDiffLoading() {
 	m.diffAwaitKey, m.diffAwaitFrom = "", 0
 }
 
-func (m *tuiModel) finishDiffToast(action, ref string, isErr bool) tea.Cmd {
+func (m *tuiModel) finishDiffError(action string) tea.Cmd {
 	id := m.diffToast
 	m.diffToast = 0
-	return m.finishToast(id, m.toastResultText(action, ref, "", isErr), isErr)
+	return m.finishToast(id, action+" "+m.diffOpenErr.Error(), true)
 }
 
 func (m tuiModel) diffCurrent(pr github.PullRequest, cached diffFetchedMsg) bool {
@@ -191,11 +191,8 @@ func (m *tuiModel) showDiff(msg diffFetchedMsg, from fx.Direction) tea.Cmd {
 		return m.resumeOpenReview() // PR no longer in list
 	}
 	var notice tea.Cmd
-	switch {
-	case m.diffOpenErr != nil:
-		notice = m.finishDiffToast("Diff skipped:", m.diffOpenErr.Error(), true)
-	case m.diffOpenCount > 1:
-		notice = m.finishDiffToast("Reviewing", diffPRCount(m.diffOpenCount), false)
+	if m.diffOpenErr != nil {
+		notice = m.finishDiffError("Diff skipped:")
 	}
 	m.clearDiffLoading()
 	m.refreshTerminalSize()
@@ -298,7 +295,7 @@ func (m tuiModel) handleDiffOpenError(
 	}
 	var flashCmd tea.Cmd
 	if grouped {
-		flashCmd = m.finishDiffToast("Diff failed:", m.diffOpenErr.Error(), true)
+		flashCmd = m.finishDiffError("Diff failed:")
 		m.clearDiffLoading()
 	} else {
 		flashCmd = flashResult(&m, "Diff failed:", err.Error(), "", true)
