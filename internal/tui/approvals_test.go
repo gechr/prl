@@ -442,6 +442,35 @@ func TestApproveMergeBlocksAnotherApprovalUntilCompletion(t *testing.T) {
 	}
 }
 
+func TestDiffApproveMergeAdvancesBeforeCompletion(t *testing.T) {
+	first, next := prtest.PR(1), prtest.PR(2)
+	m := diffTestModel(first, next)
+	firstKey, nextKey := m.diffKey, github.MakePRKey(next)
+	m.cacheDiffForTest(firstKey, "reviewed")
+	m.cacheDiffForTest(nextKey, "other")
+	m.actions = actiontest.Runner(t, func(req *http.Request) (*http.Response, error) {
+		if req.Method == http.MethodGet {
+			return githubtest.JSONResponse(req, http.StatusOK, githubtest.ReviewComparison), nil
+		}
+		return githubtest.JSONResponse(req, http.StatusOK, "{}"), nil
+	})
+
+	m, cmd := pressKey(t, m, tuiKeybindApproveMerge)
+	require.Equal(t, nextKey, m.diffKey)
+	require.Equal(t, 1, m.actionsInFlight)
+	require.Contains(t, m.pendingApprovals, firstKey)
+
+	// Returning to the original diff must not let its completion advance again.
+	m, _ = pressKey(t, m, tuiKeybindPrev)
+	require.Equal(t, firstKey, m.diffKey)
+	m, _ = updateModel(t, m, actionDone(t, cmd))
+	require.Zero(t, m.actionsInFlight)
+	require.Empty(t, m.pendingApprovals)
+	require.Equal(t, constant.ValueMerged, m.confirmed.get(firstKey).State)
+	require.Equal(t, firstKey, m.diffKey)
+	require.Equal(t, []github.PRKey{nextKey}, m.diffQueue)
+}
+
 func TestApproveMergeFailureKeepsSuccessfulApproval(t *testing.T) {
 	var posts atomic.Int32
 	actions := actiontest.ApproveRunner(t, false, &posts)
@@ -455,15 +484,21 @@ func TestApproveMergeFailureKeepsSuccessfulApproval(t *testing.T) {
 	var ok bool
 	m, ok = model.(tuiModel)
 	require.True(t, ok)
-	require.NotNil(t, cmd)
+	done := actionDone(t, cmd)
+	msg, ok := done.msg.(actionMsg)
+	require.True(t, ok)
+	require.Error(t, msg.err)
 
-	m, _ = updateModel(t, m, cmd())
+	m, _ = updateModel(t, m, done)
 
 	require.EqualValues(t, 1, posts.Load())
 	require.Empty(t, m.pendingApprovals)
-	require.True(t, github.IsViewerApproved(m.rows[0].Item.PR))
+	pr := m.rows[0].Item.PR
+	require.True(t, github.IsViewerApproved(pr))
 	require.False(t, isShown(m, key))
 	require.True(t, m.toasts.Latest().IsErr)
+	want := fmt.Sprintf("Merge failed: %s: %v", pr.Ref(), github.WithErrorDetail(msg.err))
+	require.Equal(t, want, ansi.Strip(m.toasts.Latest().Text))
 }
 
 func TestApproveMergeBatchSettlesApprovalAndMergeFailures(t *testing.T) {

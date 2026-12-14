@@ -79,7 +79,11 @@ func (m tuiModel) toastResultText(action, ref, url string, isErr bool) string {
 	if isErr {
 		return fmt.Sprintf("%s %s", action, ref)
 	}
-	return m.styles.statusAction.Render(action) + " " + toast.Subject(ref, url)
+	style := m.styles.statusAction
+	if action == tuiActionEnqueued.String() {
+		style = style.Foreground(render.ColorGitHubQueued)
+	}
+	return style.Render(action) + " " + toast.Subject(ref, url)
 }
 
 func (m *tuiModel) finishToast(id toast.ID, text string, isErr bool) tea.Cmd {

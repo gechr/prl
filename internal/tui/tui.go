@@ -1498,7 +1498,7 @@ func (m tuiModel) handleActionResult(msg actionMsg) (tea.Model, tea.Cmd) {
 		return m, flashCmd
 	}
 	// A completed action may belong to a PR the user has already navigated away from.
-	if m.view == tuiViewDiff && !m.diffLoading && m.diffKey == msg.key {
+	if !msg.navigated && m.view == tuiViewDiff && !m.diffLoading && m.diffKey == msg.key {
 		nextCmd := m.advanceOrExitDiff()
 		return m, tea.Batch(flashCmd, nextCmd)
 	}
@@ -1515,8 +1515,8 @@ func (m *tuiModel) actionFlash(msg actionMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		detail := fmt.Sprint(github.WithErrorDetail(msg.err))
-		if msg.action == tuiActionClosed && msg.ref != "" {
-			return flashResult(m, "Close failed:", msg.ref+": "+detail, "", true)
+		if (msg.action == tuiActionClosed || msg.navigated) && msg.ref != "" {
+			return flashResult(m, msg.action.Verb()+" failed:", msg.ref+": "+detail, "", true)
 		}
 		return flashResult(
 			m,

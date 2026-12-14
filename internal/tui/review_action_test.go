@@ -83,6 +83,39 @@ func TestReviewConfirmationRejectsChanges(t *testing.T) {
 	}
 }
 
+func TestDiffApproveMergeShowsEnqueuedAfterAdvancing(t *testing.T) {
+	first, next := prtest.PR(1), prtest.PR(2)
+	first.ViewerApproved = true
+	m := diffTestModel(first, next)
+	m.cfg = &config.Config{}
+	m.cacheDiffForTest(m.diffKey, "reviewed")
+	m.cacheDiffForTest(github.MakePRKey(next), "other")
+	pending, release := holdTUIRequest()
+	defer release()
+	transport := githubtest.RoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		switch req.Method {
+		case http.MethodGet:
+			return githubtest.JSONResponse(req, http.StatusOK, githubtest.ReviewComparison), nil
+		case http.MethodPut:
+			return githubtest.JSONResponse(req, http.StatusMethodNotAllowed, "{}"), nil
+		default:
+			<-pending
+			return githubtest.JSONResponse(req, http.StatusOK, `{"data":{}}`), nil
+		}
+	})
+	m.actions = actiontest.Runner(t, transport)
+	gql, err := api.NewGraphQLClient(githubtest.ClientOptions(transport))
+	require.NoError(t, err)
+	m.actions.GQL = gql
+
+	h := newTUIHarness(t, m)
+	header := "[2/2] " + next.Ref()
+	result := action.ResultEnqueued + " " + first.Ref()
+	h.Wait("[1/2] " + first.Ref()).Key("A").Wait(header).AssertNot(result)
+	release()
+	h.Wait(result).Assert(header)
+}
+
 func TestReviewedApprovalAndMergePinEveryWrite(t *testing.T) {
 	pr := prtest.PR(1)
 	const head = "reviewed"

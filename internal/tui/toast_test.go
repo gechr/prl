@@ -235,6 +235,22 @@ func TestSingleDiffDismissesLoadingToast(t *testing.T) {
 	require.Equal(t, previous, m.toasts.Latest().ID)
 }
 
+func TestEnqueuedToastUsesGitHubAttentionColor(t *testing.T) {
+	for light, want := range map[bool]string{true: "#9a6700", false: "#d29922"} {
+		t.Run(want, func(t *testing.T) {
+			previous := render.PaletteIsLight
+			render.InitPalette(light)
+			t.Cleanup(func() { render.InitPalette(previous) })
+			pr := prtest.PR(1)
+			m := listTUIModel(pr)
+			m.actionFlash(actionMsg{action: tuiActionEnqueued, ref: pr.Ref()})
+			h := newTUIHarness(t, m)
+			label := h.Locate(reel.Contains("Enqueued " + pr.Ref()))
+			requireScreenColor(t, cellStyle(h, label).Fg, lg.Color(want))
+		})
+	}
+}
+
 func TestStatusToastUsesFormBackground(t *testing.T) {
 	for name, background := range map[string]string{"dark": "#17212b", "light": "#f1f4f7"} {
 		t.Run(name, func(t *testing.T) {

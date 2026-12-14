@@ -1231,7 +1231,8 @@ func (m tuiModel) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		revision := m.reviewedRevision()
 		cmd := m.trackActionWithToast(approveMergeTargetsCmd(m.actions, targets, revision), toast)
 		m.beginApprovalTargets(targets, false, revision)
-		return m, cmd
+		navCmd := m.advanceOrExitDiff()
+		return m, tea.Batch(cmd, navCmd)
 	}
 	return m, nil
 }

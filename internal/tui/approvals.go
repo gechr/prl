@@ -485,6 +485,7 @@ func approveMergeTargetsCmd(
 				action:    action,
 				outcome:   approval.outcome,
 				approvals: []approvalResult{approval},
+				navigated: true,
 				err:       err,
 			}
 		}

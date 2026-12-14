@@ -40,6 +40,7 @@ var (
 	ColorReplyText        color.Color // dark pink text on filled reply buttons
 	ColorToastHighlight   color.Color // moving highlight around a pending toast
 	ColorBlack            color.Color // button text on colored bg
+	ColorGitHubQueued     color.Color // foreground for queued PRs
 	ColorGitHubOnEmphasis color.Color // text on GitHub state-label backgrounds
 
 	// GitHub Primer state-label backgrounds.
@@ -314,6 +315,7 @@ func InitPalette(isLight bool) {
 	ColorReplyText = lg.Color("#400021")
 	ColorToastHighlight = ld(ColorReplyText, ColorTitle)
 	ColorBlack = lg.Color("#000000") // button text on colored bg
+	ColorGitHubQueued = ld(lg.Color("#9a6700"), lg.Color("#d29922"))
 	ColorGitHubOnEmphasis = lg.Color("#ffffff")
 	ColorGitHubAccent = ld(lg.Color("#0969da"), lg.Color("#1f6feb"))
 	ColorGitHubAttention = ld(lg.Color("#9a6700"), lg.Color("#9e6a03"))
