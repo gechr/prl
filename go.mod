@@ -8,28 +8,28 @@ tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 require (
 	bloomfx.dev/bloom v0.0.0-alpha.18
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.3.0
+	charm.land/bubbletea/v2 v2.4.1
 	charm.land/glamour/v2 v2.1.0
 	charm.land/huh/v2 v2.0.3
 	charm.land/lipgloss/v2 v2.1.1
 	getsteep.dev/steep v0.0.0-alpha.20
 	getsteep.dev/steep/reel v0.0.0-alpha.20
-	github.com/alecthomas/chroma/v3 v3.1.0
+	github.com/alecthomas/chroma/v3 v3.1.1
 	github.com/alecthomas/kong v1.17.0
 	github.com/atotto/clipboard v0.1.4
 	github.com/aymanbagabas/go-udiff v0.4.2
 	github.com/charmbracelet/colorprofile v0.4.3
-	github.com/charmbracelet/x/ansi v0.12.0
-	github.com/cli/cli/v2 v2.107.0
+	github.com/charmbracelet/x/ansi v0.12.1
+	github.com/cli/cli/v2 v2.108.0
 	github.com/cli/go-gh/v2 v2.17.1
 	github.com/gechr/clib v0.9.2
-	github.com/gechr/clive v0.5.0
-	github.com/gechr/clog v0.19.1
+	github.com/gechr/clive v0.5.1
+	github.com/gechr/clog v0.19.2
 	github.com/gechr/conductor v0.2.1
 	github.com/gechr/forge v0.0.10
 	github.com/gechr/gorules v0.0.5
 	github.com/gechr/primer v0.3.1
-	github.com/gechr/x v0.8.1
+	github.com/gechr/x v0.8.2
 	github.com/goccy/go-yaml v1.19.2
 	github.com/gofrs/flock v0.13.2
 	github.com/knadh/koanf/parsers/yaml v1.1.1
@@ -41,7 +41,7 @@ require (
 	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	github.com/sourcegraph/go-diff v0.11.0
 	github.com/stretchr/testify v1.12.1
-	github.com/yuin/goldmark v1.8.7
+	github.com/yuin/goldmark v1.8.8
 	golang.org/x/net v0.65.0
 )
 
@@ -289,7 +289,7 @@ require (
 	golang.org/x/crypto v0.61.0 // indirect
 	golang.org/x/exp/typeparams v0.0.0-20260811152304-ee035b5b010f // indirect
 	golang.org/x/image v0.48.0 // indirect
-	golang.org/x/mod v0.43.0 // indirect
+	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect

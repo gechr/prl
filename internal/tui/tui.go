@@ -2854,9 +2854,9 @@ func (m tuiModel) diffHelpPairs() []key.Hint {
 			key.Hint{Key: inlineKey, Desc: "cancel"},
 		)
 	}
-	wrapAction := "hard wrap"
+	wrapAction := "wrap (hard)"
 	if m.diffConfig().WrapMode() == bloom.WrapNone {
-		wrapAction = "soft wrap"
+		wrapAction = "wrap (soft)"
 	}
 	pairs := []key.Hint{
 		{Key: key.ArrowsVertical, Desc: tuiHelpScroll},

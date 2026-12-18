@@ -1179,7 +1179,7 @@ func TestViewDiffShowsWrappedContinuationRows(t *testing.T) {
 			"+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"+
 			"aaaaaaaa\n\n"+
 			"────────────────────────────────────────────────────────────────────────────────\n"+
-			" ↕ scroll  hard wrap  automerge  Draft  approve  Approve/merge  unsubscribe\n"+
+			" ↕ scroll  wrap (hard)  automerge  Draft  approve  Approve/merge  unsubscribe\n"+
 			footer,
 		out,
 	)
