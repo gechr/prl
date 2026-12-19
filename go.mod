@@ -22,14 +22,14 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/cli/cli/v2 v2.108.0
 	github.com/cli/go-gh/v2 v2.17.1
-	github.com/gechr/clib v0.9.2
-	github.com/gechr/clive v0.5.1
-	github.com/gechr/clog v0.19.2
-	github.com/gechr/conductor v0.2.1
-	github.com/gechr/forge v0.0.10
-	github.com/gechr/gorules v0.0.5
-	github.com/gechr/primer v0.3.1
-	github.com/gechr/x v0.8.2
+	github.com/gechr/clib v0.9.3
+	github.com/gechr/clive v0.5.2
+	github.com/gechr/clog v0.19.3
+	github.com/gechr/conductor v0.2.2
+	github.com/gechr/forge v0.0.11
+	github.com/gechr/gorules v0.0.6
+	github.com/gechr/primer v0.3.2
+	github.com/gechr/x v0.8.5
 	github.com/goccy/go-yaml v1.19.2
 	github.com/gofrs/flock v0.13.2
 	github.com/knadh/koanf/parsers/yaml v1.1.1
@@ -168,7 +168,7 @@ require (
 	github.com/hashicorp/go-version v1.9.0 // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/hashicorp/hcl v1.0.0 // indirect
-	github.com/hashicorp/hcl/v2 v2.25.0 // indirect
+	github.com/hashicorp/hcl/v2 v2.26.0 // indirect
 	github.com/henvic/httpretty v0.2.0 // indirect
 	github.com/hexops/gotextdiff v1.0.3 // indirect
 	github.com/huandu/xstrings v1.6.6 // indirect
@@ -294,7 +294,7 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
-	golang.org/x/tools v0.53.0 // indirect
+	golang.org/x/tools v0.54.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/ini.v1 v1.67.0 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
